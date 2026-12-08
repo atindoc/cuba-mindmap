@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+if [ -f "$script_dir/desktop.py" ]; then
+    exec /usr/bin/python "$script_dir/desktop.py" "$@"
+fi
+exec /usr/bin/python "$script_dir/../share/cuba-mindmap/desktop.py" "$@"

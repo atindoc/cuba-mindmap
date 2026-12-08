@@ -1,0 +1,3849 @@
+const icons = {
+  check: '<path d="m5 12 4 4 10-10"/>',
+  blogRipple: '<circle cx="12" cy="12" r="2.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="5.7" opacity=".75"/><circle cx="12" cy="12" r="9.4" opacity=".36"/>',
+  comment: '<path d="M6 5h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6l-4.5 3v-3H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M8 10h8m-8 3h5"/>',
+  tagEntry: '<path d="m3 8 4 4-4 4m7 0h12"/>',
+  style: '<path d="M3 12h18" stroke-width="2.45"/>',
+  stroke: '<path d="M21 12H4m5-5-5 5 5 5"/>',
+  branchLeft: '<path d="M15.6 5.8c-2.7 1.2-5.4 3.3-7.6 6.1 2 2.5 4.5 4.5 7.7 6.3"/>',
+  branchRight: '<path d="M8.4 5.8c2.7 1.2 5.4 3.3 7.6 6.1-2 2.5-4.5 4.5-7.7 6.3"/>',
+  shape: '<rect x="3" y="6" width="18" height="12" rx="4"/>',
+  paper: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16"/>',
+  left: '<path d="m14 6-6 6 6 6"/>',
+  right: '<path d="m10 6 6 6-6 6"/>',
+  tidy: '<path d="m5 20 12-12 3 3L8 23zm9-9 3 3m3-11v4m-2-2h4M6 3v5M3.5 5.5h5M3 12h3m-1.5-1.5v3"/>',
+  lasso: '<path d="M10 18c-5 0-7-3-7-7 0-5 5-8 11-8 4 0 7 3 7 7 0 4-4 7-9 7-3 0-5 1-5 3 0 1 1 2 2 2s2-1 2-2-1-2-3-2"/>',
+  pen: '<path d="m16 4 4 4-9 9-5 1 1-5zm-3 3 4 4M5 21h14"/>',
+  scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 12 12M8 16 20 4"/>',
+  focusView: '<path fill="currentColor" stroke="none" d="M18.8 5.4C15.6 2.9 10.3 3 6.8 5.7 2.9 8.7 2.7 14.4 5.9 18 9 21.6 15.1 21.7 18.7 18.3 21.4 15.7 22 11.5 19.9 8.7 21.3 12.3 19.2 16.2 16.5 18 13.2 20.2 8.9 19.2 6.7 16.2 4.3 12.9 5.2 8.9 8.1 6.6 11.1 4.2 15.4 4 18.8 5.4Z"/>',
+  locate: '<circle cx="12" cy="12" r="6"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3"/><circle cx="12" cy="12" r="1" fill="currentColor"/>',
+  crop: '<path d="M6 3v15h15M3 6h15v15"/>',
+  expand: '<path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/>',
+  select: '<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M4 12h.01M12 4h.01M20 12h.01M12 20h.01"/>',
+  undo: '<path d="m8 5-5 5 5 5m-5-5h11a5 5 0 0 1 0 10h-3"/>',
+  redo: '<path d="m16 5 5 5-5 5m5-5H10a5 5 0 0 0 0 10h3"/>',
+  trash: '<path d="M4 6h16M9 6V3h6v3M6 6l1 14h10l1-14M10 10v6m4-6v6"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/>',
+  photo: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m4 17 5-4 3 2 4-5 4 5"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  link: '<path d="m10 13 4-4m-5 7-2 2a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0m2-1 2-2a3.5 3.5 0 0 1 5 5l-4 4a3.5 3.5 0 0 1-5 0"/>',
+  book: '<path d="M12 6c-2-2-5-2-9-1v14c4-1 7-1 9 1 2-2 5-2 9-1V5c-4-1-7-1-9 1zm0 0v14"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  keyboard: '<rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M6.5 9h.1m3.5 0h.1m3.6 0h.1m3.6 0h.1M6.5 12.5h.1m3.5 0h.1m3.6 0h.1m3.6 0h.1M8 15.5h8"/>',
+  download: '<path d="M12 3v12m-4-4 4 4 4-4M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/>',
+  plus: '<path d="M5 12h14m-7-7v14"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  branch: '<path d="M5 4v10a3 3 0 0 0 3 3h11m-4-4h8m-4-4v8"/>',
+};
+function icon(name) {
+  return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">' + icons[name] + '</svg>';
+}
+document.querySelectorAll('[data-icon]').forEach(element => {
+  element.innerHTML = icon(element.dataset.icon);
+});
+
+const $ = id => document.getElementById(id);
+const board = $('board');
+const layer = $('node-layer');
+const ink = $('ink');
+const ctx = ink.getContext('2d');
+const menu = $('menu');
+const catalog = globalThis.cubaBlogIndex ?? [];
+const STORAGE = 'cuba.workspace.v2';
+const LEGACY = 'cuba.map.v1';
+const colors = ['#a36937', '#547e72', '#845c91', '#ae6658', '#57758f'];
+const pigments = ['#e4bb6c', '#acd1b6', '#d9b8e3', '#ecb3a0', '#adc9de'];
+const keys = {
+  newMap: { label: '新建脑图', bind: 'Ctrl+N' },
+  openFolder: { label: '打开脑图保存文件夹', bind: 'Ctrl+O' },
+  organize: { label: '一键整理', bind: 'I' },
+  zen: { label: 'Zen mode', bind: 'Z' },
+  edit: { label: '编辑标题／继续输入', bind: 'Enter' },
+  child: { label: '创建子节点', bind: 'Tab' },
+  parent: { label: '选中父节点', bind: 'Shift+Tab' },
+  source: { label: '打开／关闭博客', bind: 'D' },
+  comment: { label: '编辑节点评论', bind: 'O' },
+  search: { label: '搜索选中节点', bind: 'S' },
+  branchLeft: { label: '分支向左', bind: 'ArrowLeft' },
+  branchRight: { label: '分支向右', bind: 'ArrowRight' },
+  lasso: { label: '套索', bind: 'L' },
+  cut: { label: '剪切知识点', bind: 'Ctrl+X' },
+  paste: { label: '粘贴知识点', bind: 'Ctrl+V' },
+  remove: { label: '删除选中项', bind: 'Delete' },
+};
+const uid = () => crypto.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
+
+function blank(title) {
+  return { id: uid(), title, nodes: [], edges: [] };
+}
+
+function demoMap() {
+  const intro = 'https://atomgreen.cn/posts/golang/Golang-Microservices-31-40/#';
+  const implementation = 'https://atomgreen.cn/posts/golang/Golang-Microservices-41-50/#';
+  const map = blank('gRPC', '微服务');
+  map.nodes = [
+    { id: 'grpc', x: -20, y: -12, title: 'gRPC', color: 0, main: true, url: intro + '38-grpc-introduction' },
+    { id: 'proto', x: -241, y: -136, title: 'Trip Proto', color: 1, url: intro + '40-defining-the-trip-proto' },
+    { id: 'generated', x: -288, y: 63, title: '生成代码', color: 1, url: intro + '39-protocol-buffer-file-generation-process' },
+    { id: 'gateway', x: 224, y: -123, title: 'Gateway Client', color: 2, url: implementation + '41-implementing-the-gateway-trip-grpc-client' },
+    { id: 'service', x: 242, y: 110, title: 'Trip Server', color: 3, url: implementation + '42-gprc-server-implementation-on-trip-service' },
+    { id: 'island', x: -110, y: 190, title: '超时与重试', color: 4 },
+  ];
+  map.edges = [
+    { id: 'contract', from: 'grpc', to: 'proto', label: '定义接口' },
+    { id: 'compile', from: 'proto', to: 'generated', label: '编译' },
+    { id: 'call', from: 'gateway', to: 'service', label: '发起 RPC' },
+    { id: 'client', from: 'grpc', to: 'gateway', label: '' },
+    { id: 'server', from: 'grpc', to: 'service', label: '' },
+  ];
+  return map;
+}
+
+function migrate(root) {
+  if (!root?.id || !Array.isArray(root.children)) return null;
+  const map = blank(root.title || '我的脑图', '未分组');
+  function walk(node, parent, x, y, index, count, depth) {
+    const side = node.side ?? (x < 0 ? -1 : 1);
+    const offset = (index - (count - 1) / 2) * (depth === 1 ? 145 : 72);
+    const position = node.position ?? { x: x + (parent ? side * 205 : 0), y: y + offset };
+    map.nodes.push({ id: node.id, title: node.title, ...position, color: node.color ?? parent?.color ?? 0, main: !parent,
+      ...(node.description ? { legacyNote: node.description } : {}) });
+    if (parent) map.edges.push({ id: uid(), from: parent.id, to: node.id, label: '', branch: true });
+    node.children.forEach((child, i) => walk(child, map.nodes.find(item => item.id === node.id), position.x, position.y, i, node.children.length, depth + 1));
+  }
+  walk(root, null, 0, 0, 0, 1, 0);
+  return map;
+}
+
+function load() {
+  let legacy;
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE));
+    if (saved?.maps?.length) return saved;
+  } catch {
+    // Fall back to the legacy map if the workspace cannot be read.
+  }
+  try {
+    legacy = migrate(JSON.parse(localStorage.getItem(LEGACY)));
+  } catch {
+    // The editor can still be used if local storage is unavailable.
+  }
+  const first = legacy ?? demoMap();
+  return { maps: [first], current: first.id, shortcuts: {} };
+}
+
+let workspace = load();
+let map = workspace.maps.find(item => item.id === workspace.current) ?? workspace.maps[0];
+let selected = null;
+let commentDraft = null;
+let activeEdge = null;
+let clickAnchor = null;
+let branchLink = null;
+let returningBranch = null;
+let pulledPhoto = null;
+let activeTag = null;
+const multiple = new Set();
+let selectionMode = false;
+let menuSelection = false;
+let focusMode = false;
+let focusModeNode = null;
+let visibleNodes = null;
+let selectionTool = 'box';
+const undoStack = [];
+const redoStack = [];
+let edit = null;
+let historyBaseline = projectState();
+let pendingDelete = null;
+let clipboard = null;
+let capturingKey = null;
+let drag = null;
+let edgeDrag = null;
+let preventClick = false;
+let view = { x: 0, y: 0, scale: 1 };
+let cameraMotion = null;
+let viewport = { width: 0, height: 0, ratio: 1 };
+const nodes = new Map();
+const branchNodes = new Set();
+const leafParents = new Map();
+
+function projectState() {
+  const draft = edit?.draft ? edit.id : null;
+  const maps = draft ? workspace.maps.map(item => item.id === map.id ? {
+    ...item, nodes: item.nodes.filter(node => node.id !== draft),
+    edges: item.edges.filter(edge => edge.from !== draft && edge.to !== draft),
+  } : item) : workspace.maps;
+  return { maps: JSON.stringify(maps), current: workspace.current };
+}
+function historyButtons() {
+  $('undo').disabled = !undoStack.length;
+  $('redo').disabled = !redoStack.length;
+}
+function replay(redo = false) {
+  finishComment();
+  finishCrop(false, false);
+  branchLink = null;
+  pulledPhoto = null;
+  finishEdit();
+  const [from, to] = redo ? [redoStack, undoStack] : [undoStack, redoStack];
+  const previous = from.pop();
+  if (!previous) return;
+  to.push(projectState());
+  const sameProject = map.id === previous.current;
+  workspace.maps = JSON.parse(previous.maps);
+  workspace.current = previous.current;
+  map = workspace.maps.find(item => item.id === previous.current) ?? workspace.maps[0];
+  selected = activeEdge = clickAnchor = null;
+  multiple.clear();
+  setSelectionMode(false);
+  pendingDelete = null;
+  hideSidebar();
+  persist(false);
+  render();
+  if (!sameProject) fit();
+  renderProjects();
+  focusBoard();
+}
+function persist(record = true) {
+  const current = projectState();
+  if (record && current.maps !== historyBaseline.maps) {
+    undoStack.push(historyBaseline);
+    if (undoStack.length > 100) undoStack.shift();
+    redoStack.length = 0;
+  }
+  historyBaseline = current;
+  historyButtons();
+  try {
+    localStorage.setItem(STORAGE, JSON.stringify({ ...workspace, maps: JSON.parse(current.maps) }));
+    $('status').hidden = true;
+  } catch {
+    $('status').textContent = '本机保存失败';
+    $('status').hidden = false;
+  }
+}
+
+function byId(id) { return map.nodes.find(node => node.id === id); }
+function edgeById(id) { return map.edges.find(edge => edge.id === id); }
+function labelOf(node) { return node.title || '未命名'; }
+function focusBoard() { board.focus({ preventScroll: true }); }
+function clamp(value, low, high) { return Math.max(low, Math.min(high, value)); }
+
+function measure(node, value = labelOf(node)) {
+  if (node.media) return { width: node.media.width ?? 184, height: node.media.height ?? 135 };
+  const fontSize = node.main ? 30 : 20;
+  ctx.font = (node.main ? '700 ' : '550 ') + fontSize + 'px "Noto Serif CJK SC", "Songti SC", Georgia, serif';
+  const lines = value.split('\n');
+  const longest = Math.max(...lines.map(line => ctx.measureText(line).width));
+  const width = clamp(longest + (node.main ? 60 : 36), node.main ? 184 : 84, node.main ? 410 : 300);
+  const wrapped = lines.reduce((sum, line) => sum + Math.max(1, Math.ceil(ctx.measureText(line).width / (width - 26))), 0);
+  return { width, height: Math.max(node.main ? 104 : 45, wrapped * fontSize * 1.2 + (node.main ? 40 : 14)) };
+}
+
+function roughness(id) {
+  let hash = 0;
+  for (const char of id) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) | 0;
+  return ((hash >>> 0) % 101) / 50 - 1;
+}
+
+const routeCache = new Map();
+let routeRevision = 0;
+let boxesRevision = -1;
+let routeBoxes = [];
+
+function routingBoxes() {
+  if (boxesRevision === routeRevision) return routeBoxes;
+  boxesRevision = routeRevision;
+  routeBoxes = [...nodes.values()].filter(({ node }) => isVisible(node.id) && !photoOwner(node)).map(({ node, width, height }) => ({
+    id: node.id,
+    left: node.x - width / 2 - 7, right: node.x + width / 2 + 7,
+    top: node.y - height / 2 - 7, bottom: node.y + height / 2 + captionSpace(node) + 7,
+  }));
+  return routeBoxes;
+}
+
+function insideBox(point, box) {
+  return point.x > box.left && point.x < box.right && point.y > box.top && point.y < box.bottom;
+}
+
+function lineBlocked(a, b, boxes) {
+  for (const box of boxes) {
+    if (Math.max(a.x, b.x) <= box.left || Math.min(a.x, b.x) >= box.right ||
+      Math.max(a.y, b.y) <= box.top || Math.min(a.y, b.y) >= box.bottom) continue;
+    let enter = 0, exit = 1;
+    for (const [start, end, min, max] of [[a.x, b.x, box.left, box.right], [a.y, b.y, box.top, box.bottom]]) {
+      if (end === start) {
+        if (start <= min || start >= max) { enter = 1; exit = 0; }
+        continue;
+      }
+      const first = (min - start) / (end - start), second = (max - start) / (end - start);
+      enter = Math.max(enter, Math.min(first, second));
+      exit = Math.min(exit, Math.max(first, second));
+    }
+    if (enter < exit) return true;
+  }
+  return false;
+}
+
+function pointDistance(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function port(item, nx, ny, toward, arrow = false, offset) {
+  const { node, width, height } = item;
+  const clearance = arrow ? 4 : 1;
+  let x, y;
+  const shape = nodePaint(node).shape;
+  if (!node.media && shape === 'ellipse') {
+    const rx = width / 2 - 2, ry = height / 2 - 3;
+    const aimX = toward.x - node.x, aimY = toward.y - node.y;
+    const angle = Number.isFinite(offset) ? Math.asin(offset) : nx
+      ? clamp(Math.atan2(aimY / ry, Math.max(.15, Math.abs(aimX) / rx)), -.51, .51)
+      : clamp(Math.atan2(aimX / rx, Math.max(.15, Math.abs(aimY) / ry)), -.49, .49);
+    const localX = nx ? nx * (rx + clearance) * Math.cos(angle) : rx * Math.sin(angle);
+    const localY = ny ? ny * (ry + clearance) * Math.cos(angle) : ry * Math.sin(angle);
+    const lean = -.045;
+    x = node.x + localX * Math.cos(lean) - localY * Math.sin(lean);
+    y = node.y + localX * Math.sin(lean) + localY * Math.cos(lean);
+  } else {
+    const inset = node.media ? 0 : shape === 'underline' ? 6 : 2;
+    x = node.x + nx * (width / 2 - inset + clearance) + (ny ? (offset ?? 0) * (width / 2 - 4) : 0);
+    y = node.y + ny * (height / 2 + clearance) + (nx ? (offset ?? 0) * (height / 2 - 4) : 0);
+  }
+  return { x, y, nx, ny, escape: {
+    x: nx ? node.x + nx * (width / 2 + 20) : x,
+    y: ny ? node.y + ny * (height / 2 + 20) : y,
+  } };
+}
+
+function cubicSamples(a, c1, c2, b) {
+  const count = clamp(Math.ceil((pointDistance(a, c1) + pointDistance(c1, c2) + pointDistance(c2, b)) / 11), 14, 160);
+  return Array.from({ length: count + 1 }, (_, i) => {
+    const t = i / count, u = 1 - t;
+    return { x: u ** 3 * a.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t ** 3 * b.x,
+      y: u ** 3 * a.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t ** 3 * b.y };
+  });
+}
+
+function roundedRoute(path) {
+  const clean = path.filter((point, i) => !i || pointDistance(point, path[i - 1]) > .1);
+  const commands = [];
+  const samples = [clean[0]];
+  for (let i = 1; i < clean.length - 1; i++) {
+    const a = clean[i - 1], p = clean[i], b = clean[i + 1];
+    const inLength = pointDistance(a, p), outLength = pointDistance(p, b);
+    const radius = Math.min(11, inLength * .3, outLength * .3);
+    const start = { x: p.x + (a.x - p.x) * radius / inLength, y: p.y + (a.y - p.y) * radius / inLength };
+    const end = { x: p.x + (b.x - p.x) * radius / outLength, y: p.y + (b.y - p.y) * radius / outLength };
+    commands.push(['lineTo', start.x, start.y], ['quadraticCurveTo', p.x, p.y, end.x, end.y]);
+    samples.push(start);
+    for (let j = 1; j <= 6; j++) {
+      const t = j / 6, u = 1 - t;
+      samples.push({ x: u * u * start.x + 2 * u * t * p.x + t * t * end.x, y: u * u * start.y + 2 * u * t * p.y + t * t * end.y });
+    }
+  }
+  const end = clean.at(-1);
+  commands.push(['lineTo', end.x, end.y]);
+  samples.push(end);
+  return { commands, samples };
+}
+
+function gridRoute(start, goal, boxes) {
+  const nearby = boxes.filter(box => box.right > Math.min(start.x, goal.x) - 160 &&
+    box.left < Math.max(start.x, goal.x) + 160 && box.bottom > Math.min(start.y, goal.y) - 160 &&
+    box.top < Math.max(start.y, goal.y) + 160).slice(0, 24);
+  const values = (a, b, edges) => [...new Set([a, b, ...edges])].sort((x, y) => x - y);
+  const xs = values(start.x, goal.x, nearby.flatMap(box => [box.left - 14, box.right + 14]));
+  const ys = values(start.y, goal.y, nearby.flatMap(box => [box.top - 14, box.bottom + 14]));
+  const key = (i, j, direction) => (i * ys.length + j) * 3 + direction;
+  const h = (x, y) => Math.abs(goal.x - x) + Math.abs(goal.y - y);
+  const queue = [{ i: xs.indexOf(start.x), j: ys.indexOf(start.y), direction: 2, cost: 0, estimate: h(start.x, start.y) }];
+  const best = new Map();
+  for (let steps = 0; queue.length && steps < 600; steps++) {
+    let winner = 0;
+    for (let k = 1; k < queue.length; k++) if (queue[k].estimate < queue[winner].estimate) winner = k;
+    const current = queue.splice(winner, 1)[0];
+    const point = { x: xs[current.i], y: ys[current.j] };
+    if (point.x === goal.x && point.y === goal.y) {
+      const result = [];
+      for (let item = current; item; item = item.previous) result.push({ x: xs[item.i], y: ys[item.j] });
+      return simplifyRoute(result.reverse());
+    }
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const i = current.i + di, j = current.j + dj;
+      if (i < 0 || j < 0 || i >= xs.length || j >= ys.length) continue;
+      const next = { x: xs[i], y: ys[j] };
+      const direction = di ? 0 : 1;
+      const cost = current.cost + pointDistance(point, next) + (current.direction !== 2 && current.direction !== direction ? 27 : 0);
+      const id = key(i, j, direction);
+      if (cost >= (best.get(id) ?? Infinity) || lineBlocked(point, next, boxes)) continue;
+      best.set(id, cost);
+      queue.push({ i, j, direction, cost, estimate: cost + h(next.x, next.y), previous: current });
+    }
+  }
+  return null;
+}
+
+function simplifyRoute(path) {
+  const compact = [];
+  for (const point of path) {
+    const last = compact.at(-1);
+    const before = compact.at(-2);
+    if (last && pointDistance(point, last) < .1) continue;
+    if (before && ((before.x === last.x && last.x === point.x) || (before.y === last.y && last.y === point.y))) compact.pop();
+    compact.push(point);
+  }
+  return compact;
+}
+
+function chooseRoute(edge, from, to) {
+  const dx = to.node.x - from.node.x, dy = to.node.y - from.node.y;
+  if (Math.hypot(dx, dy) < 12) return null;
+  const sx = Math.sign(dx) || 1, sy = Math.sign(dy) || 1;
+  const xRoom = Math.abs(dx) - (from.width + to.width) / 2;
+  const yRoom = Math.abs(dy) - (from.height + to.height) / 2;
+  const horiz = xRoom >= 12 && (edge.branch || Math.abs(dx) >= Math.abs(dy) * .77 || yRoom < 14);
+  const automaticPorts = horiz ? [[sx, 0], [0, sy], [0, -sy], [-sx, 0]] : [[0, sy], [sx, 0], [-sx, 0], [0, -sy]];
+  const preferred = edge.startSide;
+  const aPorts = edge.startPort ? [edge.startPort] : preferred === -1 || preferred === 1
+    ? edge.fixedStart ? [[preferred, 0]] : [[preferred, 0], ...automaticPorts.filter(([x]) => x !== preferred)] : automaticPorts;
+  const bPorts = horiz ? [[-sx, 0], [0, -sy], [0, sy], [sx, 0]] : [[0, -sy], [-sx, 0], [sx, 0], [0, sy]];
+  const all = routingBoxes();
+  const obstacles = all.filter(box => box.id !== edge.from && box.id !== edge.to);
+  const endpoints = all.filter(box => box.id === edge.from || box.id === edge.to);
+  const routedBoxes = [...obstacles, ...endpoints];
+  const displayBoxes = obstacles.map(box => ({ left: box.left + 7, right: box.right - 7, top: box.top + 7, bottom: box.bottom - 7 }));
+  let best = null, fallback = null;
+  const clear = (samples, boxes) => samples.every((point, i) => !i || !lineBlocked(samples[i - 1], point, boxes));
+  const evaluate = (route, a, b, score) => {
+    if (best && best.score <= score) return;
+    if (!clear(route.samples, displayBoxes)) return;
+    best = { ...route, a, b, score };
+  };
+  const pairs = [];
+  for (const [ia, ap] of aPorts.entries()) for (const [ib, bp] of bPorts.entries()) {
+    const a = port(from, ap[0], ap[1], to.node, false, edge.startOffset);
+    const b = port(to, bp[0], bp[1], from.node, true);
+    const facing = (b.x - a.x) * a.nx + (b.y - a.y) * a.ny;
+    const approaching = (a.x - b.x) * b.nx + (a.y - b.y) * b.ny;
+    const handle = clamp(Math.max(facing, approaching) * .53, 17, 175);
+    const c1 = { x: a.x + a.nx * handle, y: a.y + a.ny * handle };
+    const c2 = { x: b.x + b.nx * handle, y: b.y + b.ny * handle };
+    const samples = cubicSamples(a, c1, c2, b);
+    const direct = { samples, commands: [['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, b.x, b.y]] };
+    const bias = (ia + ib) * (edge.branch ? 52 : 27);
+    if (!fallback) fallback = { ...direct, a, b };
+    if (facing > 7 && approaching > 7) {
+      evaluate(direct, a, b, pointDistance(a, b) + bias);
+      if (best && !ia && !ib) return best;
+    }
+    if (insideBox(a.escape, endpoints.find(box => box.id === edge.to)) ||
+      insideBox(b.escape, endpoints.find(box => box.id === edge.from)) ||
+      lineBlocked(a, a.escape, obstacles) || lineBlocked(b, b.escape, obstacles)) continue;
+    pairs.push({ a, b, bias });
+  }
+  for (const { a, b, bias } of pairs) {
+    const u = a.escape, v = b.escape;
+    if (best && pointDistance(a, b) + bias + 18 >= best.score) continue;
+    const midX = (u.x + v.x) / 2, midY = (u.y + v.y) / 2;
+    const lanesX = [midX, ...obstacles.flatMap(box => [box.left - 13, box.right + 13])];
+    const lanesY = [midY, ...obstacles.flatMap(box => [box.top - 13, box.bottom + 13])];
+    const options = [
+      [{ x: v.x, y: u.y }], [{ x: u.x, y: v.y }],
+      ...lanesX.sort((a, b) => Math.abs(a - midX) - Math.abs(b - midX)).slice(0, 18)
+        .map(x => [{ x, y: u.y }, { x, y: v.y }]),
+      ...lanesY.sort((a, b) => Math.abs(a - midY) - Math.abs(b - midY)).slice(0, 18)
+        .map(y => [{ x: u.x, y }, { x: v.x, y }]),
+    ];
+    for (const middle of options) {
+      if (!clear([u, ...middle, v], routedBoxes)) continue;
+      const path = [a, ...simplifyRoute([u, ...middle, v]), b];
+      const score = path.reduce((sum, point, i) => sum + (i ? pointDistance(point, path[i - 1]) : 0), bias + path.length * 9);
+      if (!best || score < best.score) evaluate(roundedRoute(path), a, b, score);
+    }
+  }
+  if (!best) for (const { a, b, bias } of pairs.slice(0, 5)) {
+    const path = gridRoute(a.escape, b.escape, routedBoxes);
+    if (path) evaluate(roundedRoute([a, ...path, b]), a, b, bias + path.length * 18 + pointDistance(a, b));
+  }
+  return best ?? fallback;
+}
+
+function edgeGeometry(edge) {
+  if (!isVisible(edge.from) || !isVisible(edge.to) || (focusMode && edge.to === focusModeNode)) return null;
+  if (photoOwner(byId(edge.from)) || photoOwner(byId(edge.to))) return null;
+  const key = [edge.from, edge.to, Boolean(edge.branch), edge.startSide ?? 'auto', Boolean(edge.fixedStart), edge.startPort, edge.startOffset].join('/');
+  const cached = routeCache.get(edge.id);
+  if (cached?.revision === routeRevision && cached.key === key) return cached.geometry;
+  const from = nodes.get(edge.from), to = nodes.get(edge.to);
+  const route = from && to ? chooseRoute(edge, from, to) : null;
+  let geometry = null;
+  if (route) {
+    const { a, b, samples, commands } = route;
+    const middle = samples[Math.floor(samples.length / 2)];
+    geometry = { x: a.x, y: a.y, nx: a.nx, ny: a.ny, endX: b.x, endY: b.y, tx: -b.nx, ty: -b.ny, midX: middle.x, midY: middle.y, commands, samples };
+  }
+  routeCache.set(edge.id, { revision: routeRevision, key, geometry });
+  return geometry;
+}
+
+const palettes = {
+  original: { ink: colors, brush: pigments },
+  bright: { ink: ['#bc491e', '#00835f', '#7439c4', '#ba295d', '#1e62c7'], brush: ['#ffd04f', '#69e7ab', '#cd9cf4', '#ff9acc', '#7ac5ff'] },
+  cool: { ink: ['#37629a', '#297966', '#66548a', '#41697d', '#4269ab'], brush: ['#aac7ed', '#a5d1c7', '#cdc0e7', '#a4cddf', '#a9b7e7'] },
+  warm: { ink: ['#a95f28', '#a74742', '#826137', '#9c4e71', '#8b6049'], brush: ['#f5cf82', '#edafa0', '#e6c680', '#eac0d2', '#efbd9e'] },
+  mono: { ink: ['#373737', '#585858', '#484848', '#666', '#2c2c2c'], brush: ['#d5d5d5', '#dedede', '#cfcfcf', '#e2e2e2', '#c5c5c5'] },
+};
+const paperKinds = new Set(['cream', 'white', 'blue', 'mint', 'dark']);
+const gridKinds = new Set(['dots', 'lines', 'blank']);
+const shapeKinds = new Set(['underline', 'rect', 'round', 'diamond', 'ellipse']);
+const styleMenu = $('style-menu');
+
+function mapAppearance() { return map.appearance ?? {}; }
+
+function canvasPaper() {
+  const paper = mapAppearance().paper;
+  return paperKinds.has(paper) ? paper : 'cream';
+}
+
+function nodePaint(node, includeLocalColor = true) {
+  const global = mapAppearance();
+  const local = node?.appearance ?? {};
+  const scheme = palettes[global.palette] ?? palettes.original;
+  const index = (node?.color ?? 0) % scheme.ink.length;
+  const custom = (includeLocalColor && local.color) || global.color;
+  const dark = canvasPaper() === 'dark';
+  const shape = local.shape ?? global.shape;
+  return {
+    color: custom || (dark ? scheme.brush[index] : scheme.ink[index]),
+    brush: custom || scheme.brush[index],
+    custom: Boolean(custom),
+    shape: node?.main ? 'ellipse' : shapeKinds.has(shape) ? shape : 'underline',
+    fill: local.fill ?? global.fill ?? 'brush',
+  };
+}
+
+function linePaint(edge) {
+  const source = byId(edge.from), target = byId(edge.to);
+  const style = edge.appearance ?? {};
+  const base = nodePaint(source?.main ? target : source, false);
+  const defaults = mapAppearance();
+  const width = style.width ?? source?.appearance?.width ?? defaults.width;
+  const size = Number(width) || (source?.main ? 1.65 : 1.25);
+  const type = style.stroke ?? source?.appearance?.stroke ?? defaults.stroke;
+  return { color: style.color ?? source?.appearance?.lineColor ?? defaults.color ?? base.color, width: size, dash: type === 'dash' ? [7, 5] : type === 'dot' ? [1, 5] : [] };
+}
+
+let appearanceMode = 'node';
+const inkSwatches = [
+  ['朱红', '#c53432'], ['柿橙', '#b65b12'], ['金黄', '#9a700c'], ['草绿', '#327447'],
+  ['青绿', '#00867c'], ['海蓝', '#315ddb'], ['葡萄紫', '#7846b4'], ['玫红', '#ac3d71'], ['墨黑', '#37363a'],
+];
+
+function styleNodes() {
+  const ids = multiple.size ? multiple : selected ? [selected] : [];
+  return [...ids].map(byId).filter(node => node && !node.media);
+}
+
+function createStyleSample(id, value, label, extra, handler) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset.value = value;
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.innerHTML = '<span aria-hidden="true"></span>';
+  if (extra) button.style.setProperty('--sample-color', extra);
+  button.addEventListener('click', handler);
+  $(id).append(button);
+}
+
+function setAppearanceField(target, field, value) {
+  target.appearance ??= {};
+  if (value === null || value === 'auto') delete target.appearance[field];
+  else target.appearance[field] = value;
+  if (!Object.keys(target.appearance).length) delete target.appearance;
+}
+
+function nextAppearance(mode) {
+  return workspace.nextStyle?.[mode]?.appearance ?? {};
+}
+
+function newAppearance(mode) {
+  const source = nextAppearance(mode);
+  return Object.keys(source).length ? { appearance: { ...source } } : {};
+}
+
+function applyStyle(field, value) {
+  const edge = edgeById(activeEdge);
+  const selectedNodes = styleNodes();
+  if (!(appearanceMode === 'line' && edge) && selectedNodes.length === 0) {
+    workspace.nextStyle ??= {};
+    workspace.nextStyle[appearanceMode] ??= {};
+    setAppearanceField(workspace.nextStyle[appearanceMode], field, value);
+    persist(false);
+    updateStyleControls();
+    return;
+  }
+  if (appearanceMode === 'line' && edge) {
+    setAppearanceField(edge, field, value);
+  } else if (appearanceMode === 'line') {
+    const ids = new Set(selectedNodes.map(node => node.id));
+    for (const node of selectedNodes) setAppearanceField(node, field === 'color' ? 'lineColor' : field, value);
+    for (const edge of map.edges) if (ids.has(edge.from)) setAppearanceField(edge, field, value);
+  } else {
+    for (const node of selectedNodes) {
+      if (field === 'shape' && node.main) continue;
+      setAppearanceField(node, field, value);
+    }
+  }
+  if (field === 'shape') routeRevision++;
+  persist();
+  render();
+}
+
+function applyPaper(field, value) {
+  setAppearanceField(map, field, value);
+  persist();
+  render();
+}
+
+function setSampleActive(group, value) {
+  for (const item of $(group).children) item.setAttribute('aria-pressed', String(item.dataset.value === value));
+}
+
+function renderStylePreview(overrides = {}) {
+  if (!styleMenu.open) return;
+  const preview = $('style-preview');
+  const pen = preview.getContext('2d');
+  const w = preview.width / 2, h = preview.height / 2;
+  const node = styleNodes()[0];
+  const connected = edgeById(activeEdge) ?? (node && map.edges.find(edge => edge.from === node.id));
+  const sampleNode = node ?? { color: 0, appearance: nextAppearance('node') };
+  const paint = nodePaint(sampleNode);
+  const line = connected ? linePaint(connected) : {
+    color: node?.appearance?.lineColor ?? nextAppearance('line').color ?? nodePaint(sampleNode, false).color,
+    width: Number(node?.appearance?.width ?? nextAppearance('line').width) || 1.25,
+    dash: [],
+  };
+  if (!connected) {
+    const stroke = node?.appearance?.stroke ?? nextAppearance('line').stroke ?? mapAppearance().stroke;
+    line.dash = stroke === 'dash' ? [7, 5] : stroke === 'dot' ? [1, 5] : [];
+  }
+  const isLine = appearanceMode === 'line';
+  if (overrides.width !== undefined) line.width = Number(overrides.width);
+  if (overrides.color) {
+    if (isLine) line.color = overrides.color;
+    else paint.color = paint.brush = overrides.color;
+  }
+  preview.setAttribute('aria-label', isLine ? '连线风格预览' : '节点风格预览');
+  pen.setTransform(2, 0, 0, 2, 0, 0);
+  pen.clearRect(0, 0, w, h);
+  pen.lineJoin = 'round';
+  pen.lineCap = 'round';
+  if (isLine) {
+    const tip = w * .23;
+    pen.strokeStyle = line.color;
+    pen.lineWidth = line.width;
+    pen.setLineDash(line.dash);
+    pen.beginPath();
+    pen.moveTo(w * .77, h * .5);
+    pen.lineTo(tip, h * .5);
+    pen.stroke();
+    pen.setLineDash([]);
+    pen.beginPath();
+    pen.moveTo(tip + 7, h * .5 - 4.5);
+    pen.lineTo(tip, h * .5);
+    pen.lineTo(tip + 7, h * .5 + 4.5);
+    pen.stroke();
+    return;
+  }
+  const x = w / 2, y = h / 2;
+  if (paint.fill === 'solid') {
+    outlineNode(paint.shape, x, y, 94, 41, 0, pen);
+    pen.fillStyle = paint.brush;
+    pen.globalAlpha = .4;
+    pen.fill();
+    pen.globalAlpha = 1;
+  } else if (paint.fill === 'brush') {
+    pen.lineWidth = paint.shape === 'diamond' ? 9 : 15;
+    pen.strokeStyle = paint.brush;
+    pen.globalAlpha = .55;
+    const half = paint.shape === 'diamond' ? 20 : 34;
+    pen.beginPath();
+    pen.moveTo(x - half, y + 1);
+    pen.quadraticCurveTo(x, y - 2, x + half, y);
+    pen.stroke();
+    pen.globalAlpha = 1;
+  }
+  pen.strokeStyle = paint.color;
+  pen.lineWidth = 1.25;
+  if (paint.shape === 'underline') {
+    pen.beginPath();
+    pen.moveTo(x - 43, y + 13);
+    pen.quadraticCurveTo(x - 2, y + 12, x + 43, y + 13);
+  } else outlineNode(paint.shape, x, y, 94, 41, 0, pen);
+  pen.stroke();
+}
+
+function updateWidthPreview(value) {
+  const width = $('style-width');
+  const track = (Number(value) - Number(width.min)) / (Number(width.max) - Number(width.min)) * 100;
+  width.style.setProperty('--track', track + '%');
+  width.setAttribute('aria-valuetext', Number(value) + ' 像素');
+  $('stroke-samples').style.setProperty('--sample-width', Math.max(1, Number(value)) + 'px');
+}
+
+function updateStyleControls() {
+  const defaults = mapAppearance();
+  board.dataset.paper = canvasPaper();
+  board.dataset.grid = gridKinds.has(defaults.grid) ? defaults.grid : 'dots';
+  setSampleActive('paper-swatches', board.dataset.paper);
+  setSampleActive('paper-patterns', board.dataset.grid);
+  if (!styleMenu.open) return;
+
+  const edge = edgeById(activeEdge);
+  const selectedNodes = styleNodes();
+  const node = selectedNodes[0];
+  const target = appearanceMode === 'line' && edge ? edge : node;
+  const local = target ? target.appearance ?? {} : nextAppearance(appearanceMode);
+  const line = appearanceMode === 'line';
+  $('style-line-controls').hidden = !line;
+  $('style-node-controls').hidden = line;
+  $('style-line-tab').setAttribute('aria-pressed', String(line));
+  $('style-node-tab').setAttribute('aria-pressed', String(!line));
+  const color = line && target && !edge ? local.lineColor : local.color;
+  const fallbackColor = target ? (line && edge ? linePaint(edge).color : nodePaint(node).color) : '#a36937';
+  $('style-color').value = color || fallbackColor;
+  $('style-color-reset').disabled = !color;
+  setSampleActive('style-swatches', color);
+  setSampleActive('stroke-samples', local.stroke ?? defaults.stroke ?? 'solid');
+  const width = line && edge ? linePaint(edge).width : Number(local.width ?? defaults.width) || 1.25;
+  $('style-width').value = width;
+  updateWidthPreview(width);
+  setSampleActive('shape-samples', node?.main ? 'ellipse' : local.shape ?? defaults.shape ?? 'underline');
+  for (const button of $('shape-samples').children) button.disabled = Boolean(target) && !selectedNodes.some(node => !node.main);
+  setSampleActive('fill-samples', local.fill ?? defaults.fill ?? 'brush');
+  renderStylePreview();
+}
+
+for (const [value, label] of [['cream', '暖白'], ['white', '纯白'], ['blue', '雾蓝'], ['mint', '浅绿'], ['dark', '深墨']]) {
+  createStyleSample('paper-swatches', value, label, null, () => applyPaper('paper', value));
+}
+for (const [value, label] of [['dots', '点阵'], ['lines', '网格'], ['blank', '纯色']]) {
+  createStyleSample('paper-patterns', value, label, null, () => applyPaper('grid', value));
+}
+for (const [value, label] of [['solid', '实线'], ['dash', '虚线'], ['dot', '点线']]) {
+  createStyleSample('stroke-samples', value, label, null, () => applyStyle('stroke', value));
+}
+for (const [value, label] of [['underline', '无边框'], ['round', '圆角框'], ['ellipse', '椭圆']]) {
+  createStyleSample('shape-samples', value, label, null, () => applyStyle('shape', value));
+}
+for (const [value, label] of [['none', '无填充'], ['brush', '笔刷'], ['solid', '色块']]) {
+  createStyleSample('fill-samples', value, label, null, () => applyStyle('fill', value));
+}
+for (const [label, color] of inkSwatches) createStyleSample('style-swatches', color, label, color, () => applyStyle('color', color));
+
+$('style-width').addEventListener('input', event => {
+  updateWidthPreview(event.target.value);
+  renderStylePreview({ width: event.target.value });
+});
+$('style-width').addEventListener('change', event => applyStyle('width', event.target.value));
+$('style-width-less').addEventListener('click', () => applyStyle('width', clamp(Number($('style-width').value) - .25, .75, 5)));
+$('style-width-more').addEventListener('click', () => applyStyle('width', clamp(Number($('style-width').value) + .25, .75, 5)));
+$('style-color').addEventListener('input', event => renderStylePreview({ color: event.target.value }));
+$('style-color').addEventListener('change', event => applyStyle('color', event.target.value));
+$('style-color-reset').addEventListener('click', () => applyStyle('color', null));
+$('style-line-tab').addEventListener('click', () => { appearanceMode = 'line'; updateStyleControls(); });
+$('style-node-tab').addEventListener('click', () => { appearanceMode = 'node'; updateStyleControls(); });
+styleMenu.addEventListener('toggle', () => {
+  if (!styleMenu.open) return;
+  closeSubmenu('project-list', 'projects');
+  closeSubmenu('selection-choices', 'selection-menu');
+  closeSubmenu('search-engines', 'search-engine-menu');
+  closeSubmenu('paper-options', 'paper-menu');
+  appearanceMode = activeEdge ? 'line' : 'node';
+  updateStyleControls();
+});
+
+function drawEdge(edge, g) {
+  const { x, y, commands } = g;
+  const paint = linePaint(edge);
+  const highlighted = edge.id === activeEdge;
+  function trace(offsetX = 0, offsetY = 0) {
+    ctx.beginPath();
+    ctx.moveTo(x + offsetX, y + offsetY);
+    for (const [method, ...parts] of commands) {
+      ctx[method](...parts.map((part, i) => part + (i % 2 ? offsetY : offsetX)));
+    }
+    ctx.stroke();
+  }
+  if (highlighted) {
+    ctx.strokeStyle = '#b69ac6';
+    ctx.globalAlpha = .32;
+    ctx.lineWidth = paint.width + 4;
+    trace();
+    ctx.globalAlpha = 1;
+  }
+  ctx.strokeStyle = paint.color;
+  ctx.lineWidth = paint.width;
+  ctx.setLineDash(paint.dash);
+  trace();
+  const wobble = roughness(edge.id);
+  ctx.globalAlpha = .25;
+  ctx.lineWidth = .7;
+  trace(wobble * .8, .8);
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+}
+
+function drawArrow(edge, g) {
+  const { endX, endY, tx, ty } = g;
+  const paint = linePaint(edge);
+  ctx.strokeStyle = paint.color;
+  const tip = 7 + paint.width;
+  ctx.lineWidth = Math.max(1.25, paint.width * .89);
+  ctx.beginPath();
+  ctx.moveTo(endX - tx * tip - ty * 3.6, endY - ty * tip + tx * 3.6);
+  ctx.lineTo(endX, endY);
+  ctx.lineTo(endX - tx * tip + ty * 3.6, endY - ty * tip - tx * 3.6);
+  ctx.stroke();
+}
+
+function outlineNode(shape, x, y, width, height, extra = 0, pen = ctx) {
+  const w = Math.max(2, width / 2 - 2 + extra);
+  const h = Math.max(2, height / 2 - 3 + extra);
+  pen.beginPath();
+  if (shape === 'ellipse') pen.ellipse(x, y, w, h, -.045, 0, 2 * Math.PI);
+  else if (shape === 'diamond') {
+    pen.moveTo(x, y - h);
+    pen.lineTo(x + w, y);
+    pen.lineTo(x, y + h);
+    pen.lineTo(x - w, y);
+    pen.closePath();
+  } else pen.roundRect(x - w, y - h, w * 2, h * 2, shape === 'rect' ? 1 : [8, 10, 7, 9]);
+}
+
+function drawNode({ node, width, height }) {
+  const { x, y } = node;
+  const paint = nodePaint(node);
+  const active = node.id === selected || multiple.has(node.id) || drag?.target === node.id;
+  const branch = branchNodes.has(node.id);
+  const underline = y + height * .33;
+  const left = x - width * .44, right = x + width * .44;
+  const brushVisible = paint.fill === 'brush' && !node.main && (paint.shape !== 'underline' || branch || node.pack || active);
+  if (!node.media) {
+    if (paint.fill === 'solid') {
+      ctx.fillStyle = paint.brush;
+      ctx.globalAlpha = canvasPaper() === 'dark' ? .24 : .45;
+      outlineNode(paint.shape, x, y, width, height);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    } else if (brushVisible) {
+      ctx.strokeStyle = paint.brush;
+      ctx.globalAlpha = canvasPaper() === 'dark' ? .26 : paint.custom ? .25 : active ? .7 : .5;
+      ctx.lineWidth = height * (paint.shape === 'diamond' ? .30 : .47);
+      const span = paint.shape === 'diamond' ? width * .26 : width * .44 - 7;
+      ctx.beginPath();
+      ctx.moveTo(x - span, y + 3);
+      ctx.quadraticCurveTo(x - 3, y - 1 + roughness(node.id) * 2, x + span, y + 3);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    ctx.strokeStyle = node.main && !paint.custom && (mapAppearance().palette ?? 'original') === 'original'
+      ? canvasPaper() === 'dark' ? '#e1ab81' : '#976440' : paint.color;
+    if (paint.shape !== 'underline') {
+      ctx.lineWidth = node.main ? active ? 2 : 1.6 : 1.25;
+      outlineNode(paint.shape, x, y, width, height);
+      ctx.stroke();
+    } else {
+      ctx.lineWidth = .95;
+      ctx.beginPath();
+      ctx.moveTo(left, underline);
+      ctx.quadraticCurveTo(x, underline + roughness(node.id) * 3, right, underline);
+      ctx.stroke();
+      if (!branch && !node.pack && !active) {
+        const parent = leafParents.get(node.id);
+        const tip = parent?.x > x ? left - 6 : right + 6;
+        ctx.fillStyle = paint.brush;
+        ctx.beginPath();
+        ctx.arc(tip, underline, 2.25, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+  }
+  if (active) {
+    const drift = roughness(node.id);
+    ctx.strokeStyle = '#e6ad2c';
+    for (const distance of [3, 5]) {
+      ctx.globalAlpha = distance === 3 ? .88 : .3;
+      ctx.lineWidth = distance === 3 ? 1.95 : 1.35;
+      ctx.shadowColor = distance === 3 ? '#ab761d42' : 'transparent';
+      ctx.shadowBlur = distance === 3 ? 4 : 0;
+      ctx.shadowOffsetY = distance === 3 ? 2 : 0;
+      outlineNode(node.media ? 'round' : paint.shape, x + drift, y, width, height, distance);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = ctx.shadowOffsetY = 0;
+  }
+}
+
+function edgeAt(event) {
+  const point = worldPoint(event);
+  let found = null;
+  let distance = (8 / view.scale) ** 2;
+  for (const edge of map.edges) {
+    const route = edgeGeometry(edge);
+    if (!route) continue;
+    for (let i = 1; i < route.samples.length; i++) {
+      const a = route.samples[i - 1], b = route.samples[i];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const span = dx * dx + dy * dy;
+      if (!span) continue;
+      const t = clamp(((point.x - a.x) * dx + (point.y - a.y) * dy) / span, 0, 1);
+      const delta = (point.x - a.x - dx * t) ** 2 + (point.y - a.y - dy * t) ** 2;
+      if (delta < distance) { distance = delta; found = edge.id; }
+    }
+  }
+  return found;
+}
+
+function draw() {
+  const { width, height, ratio } = viewport;
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  ctx.translate(view.x, view.y);
+  ctx.scale(view.scale, view.scale);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const edge of map.edges) {
+    const geometry = edgeGeometry(edge);
+    if (geometry) drawEdge(edge, geometry);
+  }
+  for (const item of nodes.values()) if (isVisible(item.node.id) && !photoOwner(item.node)) drawNode(item);
+  for (const edge of map.edges) {
+    const route = edgeGeometry(edge);
+    if (route) drawArrow(edge, route);
+  }
+  if (branchLink || returningBranch) drawBranchGuide(branchLink ?? returningBranch);
+  if (drag?.points?.length > 1) {
+    ctx.beginPath();
+    drag.points.forEach((point, index) => index ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y));
+    ctx.closePath();
+    ctx.lineWidth = 1 / view.scale;
+    ctx.strokeStyle = '#725984';
+    ctx.fillStyle = '#b997c418';
+    ctx.setLineDash([4 / view.scale, 4 / view.scale]);
+    ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  layer.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')';
+  layoutPhotos();
+  const item = nodes.get(selected);
+  drawBranchDirection(item);
+  const tags = $('map-tags');
+  tags.hidden = !item || !tags.childElementCount || !isVisible(item.node.id);
+  if (!tags.hidden) {
+    const anchor = nodeFooter(item);
+    tags.style.left = anchor.x + 'px';
+    tags.style.top = anchor.y + 'px';
+  }
+  positionComments(tags.hidden ? 0 : (tags.offsetHeight || 0) + 5);
+}
+
+function nodeFooter(item) {
+  return item.photoFooter ?? { x: item.node.x, y: item.node.y + item.height / 2 + captionSpace(item.node) + 10 };
+}
+
+function syncCommentButton(item) {
+  if (!item.node.comment) {
+    item.comment?.remove();
+    item.comment = null;
+    return;
+  }
+  if (!item.comment) {
+    item.comment = actionButton('查看评论', () => toggleComment(item.node.id), 'comment');
+    item.comment.classList.add('node-comment');
+    layer.append(item.comment);
+  }
+  item.comment.title = item.node.comment;
+}
+
+function positionComments(tagSpace) {
+  for (const item of nodes.values()) {
+    if (!item.comment && commentDraft?.node.id !== item.node.id) continue;
+    const { x, y } = nodeFooter(item);
+    const top = y + (selected === item.node.id ? tagSpace : 0);
+    const open = commentDraft?.node.id === item.node.id;
+    if (item.comment) {
+      item.comment.hidden = item.element.hidden || open;
+      Object.assign(item.comment.style, { left: x + 'px', top: top + 'px' });
+    }
+    if (open) Object.assign(commentDraft.element.style, { left: x + 'px', top: top + 'px' });
+  }
+}
+
+function finishComment(cancel = false) {
+  if (!commentDraft) return;
+  const { node, element, input } = commentDraft;
+  commentDraft = null;
+  element.remove();
+  const value = input.value.trim();
+  if (!cancel && value !== (node.comment ?? '')) {
+    if (value) node.comment = value;
+    else delete node.comment;
+    persist();
+  }
+  const item = nodes.get(node.id);
+  if (item) syncCommentButton(item);
+  draw();
+}
+
+function toggleComment(id = selected) {
+  const open = commentDraft?.node.id === id;
+  finishComment();
+  if (open) { focusBoard(); return; }
+  finishEdit();
+  const node = byId(id);
+  if (!node) return;
+  selectNode(id);
+  const element = document.createElement('div');
+  element.className = 'comment-card';
+  const input = document.createElement('textarea');
+  input.setAttribute('aria-label', '节点评论');
+  input.maxLength = 280;
+  input.rows = 3;
+  input.value = node.comment ?? '';
+  element.append(input);
+  layer.append(element);
+  commentDraft = { node, element, input };
+  input.addEventListener('blur', () => { if (commentDraft?.input === input) finishComment(); });
+  input.addEventListener('keydown', event => {
+    if (event.isComposing || (event.key !== 'Escape' && (event.key !== 'Enter' || event.shiftKey))) return;
+    event.preventDefault();
+    event.stopPropagation();
+    finishComment(event.key === 'Escape');
+    focusBoard();
+  });
+  draw();
+  input.focus();
+}
+
+function editFocus() {
+  return byId(map.focusId) ?? map.nodes.find(node => node.main) ?? map.nodes[0];
+}
+
+function directionRoot() {
+  return editFocus();
+}
+
+function branchArrowPoint(node, side) {
+  const { width } = nodes.get(node.id) ?? measure(node);
+  const x = node.x + side * (width / 2 + 18 / view.scale);
+  const collides = map.edges.some(edge => {
+    if (edge.from !== node.id && edge.to !== node.id) return false;
+    const route = edgeGeometry(edge);
+    return route?.samples.some(point => Math.abs(point.x - x) * view.scale < 13 &&
+      Math.abs(point.y - node.y) * view.scale < 11);
+  });
+  return { x, y: node.y + (collides ? 19 / view.scale : 0) };
+}
+
+function setBranchDirection(side, startLink = false) {
+  const node = directionRoot();
+  if (!node) return;
+  if (node.branchSide !== side) {
+    node.branchSide = side;
+    persist();
+  }
+  if (startLink && !(branchLink?.from === node.id && branchLink.side === side)) {
+    returningBranch = null;
+    branchLink = { from: node.id, side, point: branchArrowPoint(node, side) };
+  } else cancelBranchLink();
+  draw();
+  focusBoard();
+}
+
+function cancelBranchLink() {
+  const link = branchLink;
+  branchLink = null;
+  const node = byId(link?.from);
+  if (!node) return;
+  const end = branchArrowPoint(node, link.side);
+  const origin = link.point;
+  const duration = clamp(150 + pointDistance(origin, end) * view.scale * .24, 150, 290);
+  const started = performance.now();
+  returningBranch = link;
+  function retract(now) {
+    if (returningBranch !== link) return;
+    const t = clamp((now - started) / duration, 0, 1);
+    const remaining = (1 - t) ** 2 * (1 + 2 * t);
+    link.point = { x: end.x + (origin.x - end.x) * remaining, y: end.y + (origin.y - end.y) * remaining };
+    link.opacity = .88 * Math.min(1, (1 - t) * 5);
+    if (t < 1) requestAnimationFrame(retract);
+    else returningBranch = null;
+    draw();
+  }
+  requestAnimationFrame(retract);
+}
+
+function finishBranchLink(id) {
+  if (!id || id === branchLink?.from || hasEdge(branchLink?.from, id)) {
+    cancelBranchLink();
+    draw();
+    return;
+  }
+  const link = branchLink;
+  branchLink = null;
+  const added = connect(link.from, id);
+  if (added) {
+    added.startSide = link.side;
+    added.fixedStart = true;
+    persist();
+  }
+  selectNode(id);
+  draw();
+  focusBoard();
+}
+
+for (const [id, side] of [['branch-left', -1], ['branch-right', 1]]) {
+  const button = $(id);
+  let gesture;
+  button.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false, armed: branchLink?.side === side };
+    button.setPointerCapture(event.pointerId);
+    if (!gesture.armed) setBranchDirection(side, true);
+  });
+  button.addEventListener('pointermove', event => {
+    if (gesture?.id !== event.pointerId || !branchLink) return;
+    if (Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < 4 && !gesture.moved) return;
+    gesture.moved = true;
+    branchLink.point = worldPoint(event);
+    draw();
+  });
+  button.addEventListener('pointerup', event => {
+    if (gesture?.id !== event.pointerId) return;
+    if (gesture.moved && branchLink) {
+      const point = worldPoint(event);
+      finishBranchLink(hitNode(point.x, point.y, new Set([branchLink.from])));
+    } else if (gesture.armed) cancelBranchLink();
+    gesture = null;
+  });
+  button.addEventListener('pointercancel', () => { gesture = null; cancelBranchLink(); });
+  button.addEventListener('click', event => { if (!event?.detail) setBranchDirection(side, true); });
+}
+
+function drawBranchGuide(link) {
+  const start = nodes.get(link.from);
+  if (!start) return;
+  const { side, point } = link;
+  const anchor = port(start, side, 0, point);
+  const reach = Math.min(175, pointDistance(anchor, point) * .46);
+  const tip = 7 / view.scale, wing = 4.5 / view.scale;
+  ctx.strokeStyle = side === -1 ? '#7561bd' : '#128477';
+  ctx.globalAlpha = link.opacity ?? .88;
+  ctx.lineWidth = 1.9 / view.scale;
+  ctx.beginPath();
+  ctx.moveTo(anchor.x, anchor.y);
+  ctx.bezierCurveTo(anchor.x + reach * side, anchor.y, point.x - reach * side, point.y, point.x, point.y);
+  ctx.moveTo(point.x - side * tip, point.y - wing);
+  ctx.quadraticCurveTo(point.x - side * tip * .55, point.y - wing * .55, point.x, point.y);
+  ctx.quadraticCurveTo(point.x - side * tip * .55, point.y + wing * .55, point.x - side * tip, point.y + wing);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+board.addEventListener('pointermove', event => {
+  if (!branchLink || drag?.moved) return;
+  branchLink.point = worldPoint(event);
+  draw();
+});
+
+function drawBranchDirection(selectedItem) {
+  const choices = $('branch-direction');
+  const root = directionRoot();
+  const isSelected = root?.id === selectedItem?.node.id;
+  const item = root && nodes.get(root.id);
+  choices.hidden = !item || !isVisible(root.id) || (!isSelected && !root.branchSide) || Boolean(edit || drag?.moved || multiple.size);
+  if (choices.hidden) return;
+  for (const [id, side, action] of [['branch-left', -1, 'branchLeft'], ['branch-right', 1, 'branchRight']]) {
+    const button = $(id);
+    const moving = branchLink ?? returningBranch;
+    const linking = branchLink?.from === root.id && branchLink.side === side;
+    const rest = branchArrowPoint(root, side);
+    button.hidden = !isSelected && root.branchSide !== side;
+    button.style.left = view.x + rest.x * view.scale + 'px';
+    button.style.top = view.y + rest.y * view.scale + 'px';
+    button.setAttribute('aria-pressed', String(root.branchSide === side));
+    button.classList.toggle('arrow-in-flight', moving?.from === root.id && moving.side === side);
+    button.title = linking ? '取消连线' : (side === -1 ? '从左侧连线' : '从右侧连线');
+    button.setAttribute('aria-keyshortcuts', keyFor(action));
+  }
+}
+
+function positionNode(item, text) {
+  Object.assign(item, measure(item.node, text));
+  const { element, node, width, height } = item;
+  if (cropEdit?.item === item) updateCropArea();
+  const routeKey = [node.x, node.y, width, height, captionSpace(node)].join('/');
+  if (item.routeKey !== routeKey) {
+    item.routeKey = routeKey;
+    routeRevision++;
+  }
+  element.style.left = node.x - width / 2 + 'px';
+  element.style.top = node.y - height / 2 + 'px';
+  element.style.width = width + 'px';
+  element.style.height = height + 'px';
+}
+
+function photoOwner(node) {
+  const owner = node?.media?.kind === 'image' && byId(node.media.ownerId);
+  return owner && !owner.media ? owner : null;
+}
+
+function layoutPhotos() {
+  const rows = new Map();
+  for (const item of nodes.values()) {
+    if (!isVisible(item.node.id)) continue;
+    const owner = photoOwner(item.node);
+    const detaching = drag?.moved && drag.node === item.node && !drag.groupMove;
+    item.element.classList.toggle('collected-photo', Boolean(owner && !detaching));
+    item.element.classList.toggle('pulled-photo', Boolean(owner && !detaching && pulledPhoto === item.node.id));
+    item.element.classList.toggle('photo-target', Boolean(drag?.moved && drag.node?.media?.kind === 'image' && drag.target === item.node.id));
+    if (!owner || detaching) {
+      item.photoFooter = null;
+      item.element.style.transform = '';
+      item.frame?.style.removeProperty('clip-path');
+      continue;
+    }
+    if (!rows.has(owner.id)) rows.set(owner.id, []);
+    rows.get(owner.id).push(item);
+  }
+  for (const [id, photos] of rows) {
+    const anchor = nodes.get(id);
+    if (!anchor) continue;
+    const { x, y } = anchor.node;
+    const ellipse = nodePaint(anchor.node).shape === 'ellipse';
+    const columns = Math.min(4, photos.length);
+    const gap = Math.min(125, anchor.width * .88 / columns);
+    const ceiling = y - anchor.height / 2;
+    for (const [index, photo] of photos.entries()) {
+      const open = pulledPhoto === photo.node.id;
+      const scale = Math.min((open ? 255 : 116) / photo.width, (open ? 300 : 142) / photo.height);
+      const column = index % columns, row = Math.floor(index / columns);
+      const centerX = x + (column - (Math.min(columns, photos.length - row * columns) - 1) / 2) * gap;
+      const bottom = ceiling + (open ? -30 : 28 - 5 * (column % 2)) - row * 100;
+      const top = bottom - photo.height * scale;
+      photo.element.style.left = centerX - photo.width / 2 + 'px';
+      photo.element.style.top = top + 'px';
+      photo.element.style.transform = 'scale(' + scale + ')';
+      photo.element.style.zIndex = open ? '30' : '2';
+      photo.photoFooter = { x: centerX, y: bottom + (open ? captionSpace(photo.node) * scale : 0) + 8 };
+      if (photo.frame) {
+        const outline = [];
+        if (!open && bottom > ceiling) for (let step = 16; step >= 0; step--) {
+          const offset = centerX + photo.width * scale * (step / 16 - .5) - x;
+          const clearance = anchor.node.id === selected || multiple.has(anchor.node.id) ? 9 : 4;
+          const t = offset / (anchor.width / 2 + clearance);
+          const edge = Math.abs(t) > 1 ? bottom : ellipse
+            ? y - (anchor.height / 2 + clearance) * Math.sqrt(1 - t * t) - offset * .045
+            : ceiling - clearance;
+          outline.push(step * 6.25 + '% ' + clamp((edge - top) / (photo.height * scale) * 100, 0, 100) + '%');
+        }
+        photo.frame.style.setProperty('clip-path', outline.length ? 'polygon(0 0, 100% 0, ' + outline.join(', ') + ')' : '');
+      }
+    }
+  }
+}
+
+function isVisible(id) {
+  return visibleNodes === null || visibleNodes.has(id);
+}
+
+function updateFocusView() {
+  const root = focusMode && (byId(selected) ?? byId(focusModeNode) ?? editFocus());
+  focusModeNode = root?.id ?? null;
+  let next = null;
+  if (root) {
+    const outgoing = new Map();
+    for (const { from, to } of map.edges) {
+      if (!outgoing.has(from)) outgoing.set(from, []);
+      outgoing.get(from).push(to);
+    }
+    next = new Set([root.id]);
+    for (const id of next) for (const child of outgoing.get(id) ?? []) {
+      if (!photoOwner(byId(child))) next.add(child);
+    }
+    for (const node of map.nodes) if (next.has(photoOwner(node)?.id)) next.add(node.id);
+  }
+  if (next?.size !== visibleNodes?.size || [...(next ?? [])].some(id => !visibleNodes?.has(id))) routeRevision++;
+  visibleNodes = next;
+}
+
+function render() {
+  updateFocusView();
+  const nodeIds = new Set(map.nodes.map(node => node.id));
+  for (const [id, item] of nodes) {
+    if (nodeIds.has(id)) continue;
+    item.element.remove();
+    item.comment?.remove();
+    nodes.delete(id);
+    routeRevision++;
+  }
+  const edgeIds = new Set(map.edges.map(edge => edge.id));
+  branchNodes.clear();
+  leafParents.clear();
+  for (const edge of map.edges) {
+    branchNodes.add(edge.from);
+    if (!leafParents.has(edge.to)) leafParents.set(edge.to, byId(edge.from));
+  }
+  for (const id of routeCache.keys()) if (!edgeIds.has(id)) routeCache.delete(id);
+  for (const node of map.nodes) {
+    let item = nodes.get(node.id);
+    if (!item) {
+      const element = document.createElement('div');
+      const title = document.createElement('span');
+      element.className = 'map-node';
+      element.dataset.node = node.id;
+      element.setAttribute('role', 'button');
+      element.append(title);
+      layer.append(element);
+      nodes.set(node.id, item = { element, title, node });
+    }
+    const { element, title } = item;
+    element.hidden = !isVisible(node.id);
+    item.node = node;
+    element.classList.toggle('main', Boolean(node.main));
+    element.classList.toggle('media', Boolean(node.media));
+    element.style.setProperty('--lean', roughness(node.id) * .9 + 'deg');
+    element.style.zIndex = node.id === selected ? '4' : '3';
+    element.setAttribute('aria-pressed', String(node.id === selected || multiple.has(node.id)));
+    element.setAttribute('aria-label', labelOf(node));
+    if (edit?.id !== node.id) {
+      title.textContent = labelOf(node);
+      if (node.media) renderMedia(item);
+      else if (title.parentNode !== element) element.replaceChildren(title);
+    }
+    positionNode(item, edit?.id === node.id ? edit.input.value : undefined);
+    syncCommentButton(item);
+  }
+  document.title = map.title + ' · ' + (onlineEdition ? 'cuba-mindmap 在线版' : 'cuba-mindmap');
+  updateStyleControls();
+  renderTags();
+  historyButtons();
+  draw();
+}
+
+function fit() {
+  cameraMotion = null;
+  const { width, height } = viewport;
+  if (!nodes.size) {
+    view = { x: width / 2, y: height / 2, scale: 1 };
+  } else {
+    const all = [...nodes.values()].filter(item => isVisible(item.node.id) && (!photoOwner(item.node) || item.node.id === focusModeNode));
+    const left = Math.min(...all.map(item => item.node.x - item.width / 2));
+    const right = Math.max(...all.map(item => item.node.x + item.width / 2));
+    const top = Math.min(...all.map(item => item.node.y - item.height / 2));
+    const bottom = Math.max(...all.map(item => item.node.y + item.height / 2 + captionSpace(item.node)));
+    const scale = clamp(Math.min((width - 54) / (right - left), (height - 68) / (bottom - top)), .08, 1.28);
+    view = { x: width / 2 - (left + right) / 2 * scale, y: height / 2 - (top + bottom) / 2 * scale, scale };
+  }
+  draw();
+}
+
+function ensureVisible(node) {
+  const item = nodes.get(node.id);
+  if (!item) return;
+  const x = view.x + node.x * view.scale;
+  const y = view.y + node.y * view.scale;
+  const bx = Math.min(viewport.width / 2, item.width * view.scale / 2 + 20);
+  const by = Math.min(viewport.height / 2, item.height * view.scale / 2 + 40);
+  view.x += clamp(x, bx, viewport.width - bx) - x;
+  view.y += clamp(y, by, viewport.height - by) - y;
+  draw();
+}
+
+function worldPoint(event) {
+  const rect = board.getBoundingClientRect();
+  return { x: (event.clientX - rect.left - view.x) / view.scale, y: (event.clientY - rect.top - view.y) / view.scale };
+}
+
+function selectNode(id) {
+  if (cropEdit && cropEdit.item.node.id !== id) finishCrop(false, false);
+  if (selected === id && !activeEdge) return;
+  selected = id;
+  activeEdge = null;
+  render();
+}
+
+function hasEdge(a, b) {
+  return map.edges.some(edge => (edge.from === a && edge.to === b) || (edge.to === a && edge.from === b));
+}
+function connect(a, b, branch = false) {
+  if (!a || !b || a === b || hasEdge(a, b) || !byId(a) || !byId(b)) return null;
+  const source = byId(a);
+  const edge = { id: uid(), from: a, to: b, label: '', ...(branch && { branch }),
+    ...(source.branchSide && { startSide: source.branchSide }), ...newAppearance('line') };
+  map.edges.push(edge);
+  return edge;
+}
+function safeURL(value) {
+  try {
+    const url = new URL(value);
+    return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
+  } catch { return ''; }
+}
+function createNode(x, y, parent = null) {
+  const node = { id: uid(), x, y, title: '', color: parent?.color ?? (map.nodes.length % colors.length), ...newAppearance('node') };
+  map.nodes.push(node);
+  if (parent) connect(parent.id, node.id, true);
+  selectNode(node.id);
+  startTitle(node, true);
+  ensureVisible(node);
+}
+
+function childDirection(node, children) {
+  if (node.branchSide === -1 || node.branchSide === 1) return node.branchSide;
+  const offsets = children.map(child => child.x - node.x).filter(dx => Math.abs(dx) >= 24);
+  if (offsets.length) {
+    const votes = offsets.reduce((total, offset) => total + Math.sign(offset), 0);
+    if (votes) return Math.sign(votes);
+  }
+  const seen = new Set([node.id]);
+  let current = node;
+  while (current) {
+    const parent = byId(map.edges.find(edge => edge.branch && edge.to === current.id)?.from);
+    if (!parent || seen.has(parent.id)) break;
+    const offset = current.x - parent.x;
+    if (Math.abs(offset) >= 24) return Math.sign(offset);
+    seen.add(parent.id);
+    current = parent;
+  }
+  const root = map.nodes.find(item => item.main);
+  return root && node.x < root.x - 24 ? -1 : 1;
+}
+
+function descendantsOf(root) {
+  const result = new Map();
+  const pending = [root];
+  while (pending.length) {
+    const node = pending.pop();
+    if (!node || result.has(node.id)) continue;
+    result.set(node.id, node);
+    for (const edge of map.edges) if (edge.branch && edge.from === node.id) pending.push(byId(edge.to));
+  }
+  return result;
+}
+
+function addRelative(child) {
+  const previous = byId(selected);
+  if (!previous) {
+    createNode((viewport.width / 2 - view.x) / view.scale, (viewport.height / 2 - view.y) / view.scale);
+    return;
+  }
+  const parent = child ? previous : byId(map.edges.find(edge => edge.branch && edge.to === previous.id)?.from);
+  const siblings = parent ? map.edges.filter(edge => edge.branch && edge.from === parent.id).map(edge => byId(edge.to)).filter(Boolean) : [previous];
+  const origin = parent ?? previous;
+  const direction = child ? childDirection(previous, siblings) : Math.sign(previous.x - origin.x) || 1;
+  const laneSiblings = siblings.filter(node => (node.x - origin.x) * direction > 24);
+  const measurements = measure(origin);
+  const minimumInset = measurements.width / 2 + 58;
+  const existing = laneSiblings.filter(node => (node.x - origin.x) * direction >= minimumInset)
+    .map(node => node.x).sort((a, b) => a - b);
+  const x = child ? existing[Math.floor(existing.length / 2)] ??
+    previous.x + direction * Math.max(190, minimumInset + 58) : previous.x;
+  const peers = child ? laneSiblings : laneSiblings.length ? laneSiblings : siblings;
+  const branchNodes = new Map();
+  for (const peer of peers) for (const [id, node] of descendantsOf(peer)) branchNodes.set(id, node);
+  let y = branchNodes.size ? Math.max(...[...branchNodes.values()].map(node => node.y + measure(node).height / 2)) + 53 : previous.y;
+  if (!child) y = Math.max(y, previous.y + 68);
+  while (map.nodes.some(node => Math.abs(node.x - x) < (measure(node).width + 122) / 2 && Math.abs(node.y - y) < (measure(node).height + 70) / 2)) y += 72;
+  createNode(x, y, parent);
+}
+
+function captionSpace(node) {
+  return node.media?.hasCaption ? 42 : 0;
+}
+
+function startMediaTitle(item) {
+  if (cropEdit?.item === item) finishCrop(false, false);
+  const { node, caption } = item;
+  if (!caption) return;
+  const input = document.createElement('input');
+  input.className = 'caption-input';
+  input.setAttribute('aria-label', '图片节点名称');
+  input.maxLength = 140;
+  input.value = node.media.hasCaption ? node.title : '';
+  input.spellcheck = false;
+  edit = { id: node.id, type: 'caption', input, renameOnly: true };
+  if (photoOwner(node)) pulledPhoto = node.id;
+  caption.hidden = false;
+  caption.replaceChildren(input);
+  input.addEventListener('blur', () => { if (edit?.input === input) finishEdit(); });
+  input.focus({ preventScroll: true });
+  input.select();
+  draw();
+}
+
+function startTitle(node, draft = false, renameOnly = false) {
+  const item = nodes.get(node.id);
+  if (!item || edit) return;
+  if (node.media) { startMediaTitle(item); return; }
+  const input = document.createElement('textarea');
+  input.className = 'node-input';
+  input.setAttribute('aria-label', '知识点标题');
+  input.rows = 1;
+  input.maxLength = 220;
+  input.value = node.title;
+  input.spellcheck = false;
+  edit = { id: node.id, type: 'node', input, draft, renameOnly };
+  item.element.classList.add('editing');
+  item.element.replaceChildren(input);
+  const resize = () => {
+    positionNode(item, input.value);
+    input.style.height = 'auto';
+    input.style.height = input.scrollHeight + 'px';
+    draw();
+  };
+  input.addEventListener('input', resize);
+  input.addEventListener('beforeinput', event => {
+    if (edit?.input !== input || event.isComposing || input.value.trim()) return;
+    if (['insertLineBreak', 'insertParagraph', 'deleteContentBackward'].includes(event.inputType)) {
+      event.preventDefault();
+      finishEdit(false, true);
+      focusBoard();
+    }
+  });
+  input.addEventListener('blur', () => { if (edit?.input === input) finishEdit(); });
+  resize();
+  input.focus({ preventScroll: true });
+  input.select();
+}
+
+function removeNode(id) {
+  if (commentDraft?.node.id === id) finishComment(true);
+  if (cropEdit?.item.node.id === id) finishCrop(false, false);
+  map.nodes = map.nodes.filter(node => node.id !== id);
+  map.edges = map.edges.filter(edge => edge.from !== id && edge.to !== id);
+  for (const photo of map.nodes.filter(node => node.media?.ownerId === id)) {
+    delete photo.media.ownerId;
+    Object.assign(photo, mediaPlacement(photo, photo, map.nodes.filter(node => node !== photo && !photoOwner(node))));
+  }
+  if (pulledPhoto === id) pulledPhoto = null;
+  if (selected === id) selected = null;
+  if (clickAnchor === id) clickAnchor = null;
+  if (branchLink?.from === id) branchLink = null;
+  if (map.focusId === id) delete map.focusId;
+  multiple.delete(id);
+}
+
+function finishEdit(cancel = false, removeEmpty = false) {
+  if (!edit) return false;
+  const { id, input, draft, type } = edit;
+  const value = input.value.trim();
+  edit = null;
+  const item = byId(id);
+  if (!item) return false;
+  nodes.get(id)?.element.classList.remove('editing');
+  if (type === 'caption') {
+    if (!cancel) {
+      if (value) {
+        item.media.sourceTitle ??= item.title;
+        item.media.hasCaption = true;
+        item.title = value;
+      } else if (item.media.hasCaption) {
+        delete item.media.hasCaption;
+        item.title = item.media.sourceTitle || '图片';
+      }
+      persist();
+    }
+    render();
+    return !cancel;
+  }
+  if ((draft && (cancel || !value)) || (removeEmpty && !cancel && !value)) {
+    removeNode(id);
+    if (!draft) {
+      persist();
+    }
+    render();
+    return false;
+  }
+  if (!cancel && value) {
+    item.title = value;
+    if (item.main) map.title = value.split('\n')[0];
+  }
+  if (!cancel) persist();
+  render();
+  return !cancel;
+}
+
+function openDialog(id) {
+  finishEdit();
+  menu.open = false;
+  $(id).showModal();
+}
+
+const controls = '.toolbar, #map-tags, .comment-card, .crop-inline-stage, textarea, input, video, button';
+
+function toggleSelection(id) {
+  if (!multiple.size && selected && selected !== id) multiple.add(selected);
+  if (multiple.has(id)) multiple.delete(id);
+  else multiple.add(id);
+  selected = activeEdge = clickAnchor = null;
+  render();
+}
+
+board.addEventListener('click', event => {
+  if (preventClick || event.target.closest(controls)) return;
+  if (menuSelection) closeSubmenu('selection-choices', 'selection-menu');
+  menu.open = false;
+  styleMenu.open = false;
+  const id = event.target.closest('[data-node]')?.dataset.node;
+  const edge = event.target.closest('[data-edge]')?.dataset.edge ?? (!id && !selectionMode ? edgeAt(event) : null);
+  if (branchLink) {
+    finishBranchLink(id);
+    return;
+  }
+  if (id) {
+    const isPhoto = photoOwner(byId(id));
+    if (isPhoto && !event.shiftKey && !event.ctrlKey && !event.metaKey && !selectionMode && event.detail < 2) {
+      pulledPhoto = pulledPhoto === id ? null : id;
+    } else if (!isPhoto) pulledPhoto = null;
+    if ((selectionMode && !event.shiftKey) || event.ctrlKey || event.metaKey) toggleSelection(id);
+    else {
+      multiple.clear();
+      if (event.shiftKey && event.detail < 2) {
+        if (selectionMode) setSelectionMode(false);
+        const origin = clickAnchor ?? selected;
+        const link = origin && origin !== id ? connect(origin, id) : null;
+        clickAnchor = origin && origin !== id ? null : id;
+        if (link) persist();
+      } else clickAnchor = null;
+      selectNode(id);
+      render();
+    }
+  } else if (edge) {
+    multiple.clear();
+    clickAnchor = null;
+    finishEdit();
+    selected = null;
+    activeEdge = edge;
+    render();
+    focusBoard();
+    return;
+  } else {
+    pulledPhoto = null;
+    multiple.clear();
+    clickAnchor = null;
+    selectNode(null);
+    render();
+  }
+  focusBoard();
+});
+
+board.addEventListener('dblclick', event => {
+  if (event.target.closest(controls)) return;
+  const id = event.target.closest('[data-node]')?.dataset.node;
+  if (id) {
+    finishEdit();
+    const node = byId(id);
+    if (!node) return;
+    if (photoOwner(node)) pulledPhoto = id;
+    selectNode(id);
+    startTitle(node, false, true);
+  }
+  else if (!selectionMode && !event.target.closest('[data-edge]') && !edgeAt(event)) {
+    const { x, y } = worldPoint(event);
+    createNode(x, y);
+  }
+});
+board.addEventListener('contextmenu', event => {
+  if (branchLink) {
+    event.preventDefault();
+    cancelBranchLink();
+  }
+});
+
+function packedPositions(root) {
+  const positions = new Map();
+  const stack = [root.id];
+  while (stack.length) {
+    const id = stack.pop();
+    if (positions.has(id)) continue;
+    const node = byId(id);
+    if (!node) continue;
+    positions.set(id, { node, x: node.x, y: node.y });
+    for (const edge of map.edges) if (edge.pack && edge.from === id) stack.push(edge.to);
+  }
+  return positions;
+}
+
+function hitNode(x, y, ignore, textOnly = false) {
+  return [...nodes.values()].reverse().find(item =>
+    isVisible(item.node.id) && !ignore.has(item.node.id) && (!textOnly || !item.node.media) && !photoOwner(item.node) &&
+    Math.abs(x - item.node.x) <= item.width / 2 && Math.abs(y - item.node.y) <= item.height / 2)?.node.id;
+}
+
+board.addEventListener('pointerdown', event => {
+  if (event.button !== 0 && event.button !== 1) return;
+  if (branchLink || drag || edgeDrag || event.target.closest(controls)) return;
+  const id = event.target.closest('[data-node]')?.dataset.node;
+  if (!id && event.button === 0 && !selectionMode && !event.ctrlKey && !event.metaKey) {
+    const edge = edgeById(event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event));
+    if (edge) {
+      const geometry = edgeGeometry(edge), origin = nodes.get(edge.from);
+      const horizontal = Boolean(geometry.nx);
+      const radius = (horizontal ? origin.height : origin.width) / 2 - 4;
+      const offset = edge.startOffset ?? (horizontal ? geometry.y - origin.node.y : geometry.x - origin.node.x) / radius;
+      cameraMotion = null;
+      edgeDrag = { edge, pointer: event.pointerId, point: worldPoint(event), horizontal, radius, offset,
+        port: [geometry.nx, geometry.ny], previous: [edge.startPort, edge.startOffset], moved: false };
+      return;
+    }
+  }
+  cameraMotion = null;
+  finishEdit();
+  focusBoard();
+  const groupMove = Boolean(id && multiple.has(id) && multiple.size > 1);
+  const node = id && event.button === 0 && (!selectionMode || groupMove) ? byId(id) : null;
+  drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY, node, x: node?.x ?? view.x, y: node?.y ?? view.y,
+    scale: view.scale, moved: false, target: null,
+    owner: photoOwner(node),
+    groupMove, lasso: !groupMove && (selectionMode || (!id && (event.ctrlKey || event.metaKey))),
+    points: selectionMode && selectionTool === 'lasso' ? [worldPoint(event)] : null, base: new Set(multiple) };
+});
+
+function insidePolygon(point, polygon) {
+  let contained = false;
+  for (let i = 0, previous = polygon.length - 1; i < polygon.length; previous = i++) {
+    const a = polygon[i], b = polygon[previous];
+    if ((a.y > point.y) !== (b.y > point.y) && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) contained = !contained;
+  }
+  return contained;
+}
+
+function moveDrag(event) {
+  if (edgeDrag?.pointer === event.pointerId) {
+    const state = edgeDrag;
+    const point = worldPoint(event);
+    if (!state.moved && pointDistance(state.point, point) * view.scale < 5) return;
+    if (!state.moved) {
+      finishEdit();
+      state.moved = true;
+      board.setPointerCapture(event.pointerId);
+      board.classList.add('grabbing');
+      multiple.clear();
+      selected = null;
+      activeEdge = state.edge.id;
+      focusBoard();
+    }
+    const delta = state.horizontal ? point.y - state.point.y : point.x - state.point.x;
+    state.edge.startPort = state.port;
+    state.edge.startOffset = clamp(state.offset + delta / state.radius, -.9, .9);
+    draw();
+    return;
+  }
+  if (drag?.id !== event.pointerId) return;
+  const dx = event.clientX - drag.clientX;
+  const dy = event.clientY - drag.clientY;
+  if (!drag.moved) {
+    if (Math.hypot(dx, dy) < 5) return;
+    drag.moved = true;
+    board.setPointerCapture(event.pointerId);
+    board.classList.add('grabbing');
+    clickAnchor = null;
+    if (drag.node) {
+      drag.positions = packedPositions(drag.node);
+      if (drag.groupMove) {
+        for (const id of multiple) {
+          const member = byId(id);
+          if (member) for (const [key, position] of packedPositions(member)) drag.positions.set(key, position);
+        }
+      } else {
+        multiple.clear();
+        selectNode(drag.node.id);
+      }
+    }
+  }
+  if (drag.lasso && drag.points) {
+    const point = worldPoint(event);
+    const tail = drag.points.at(-1);
+    if (Math.hypot(point.x - tail.x, point.y - tail.y) > 2 / view.scale) drag.points.push(point);
+    multiple.clear();
+    for (const id of drag.base) multiple.add(id);
+    if (drag.points.length > 2) for (const [id, item] of nodes) {
+      if (!item.element.hidden && !photoOwner(item.node) && insidePolygon(item.node, drag.points)) multiple.add(id);
+    }
+    selected = activeEdge = null;
+    render();
+    return;
+  }
+  if (drag.lasso) {
+    const rect = board.getBoundingClientRect();
+    const x = Math.min(drag.clientX, event.clientX) - rect.left;
+    const y = Math.min(drag.clientY, event.clientY) - rect.top;
+    const width = Math.abs(dx), height = Math.abs(dy);
+    const outline = $('lasso');
+    outline.hidden = false;
+    Object.assign(outline.style, { left: x + 'px', top: y + 'px', width: width + 'px', height: height + 'px' });
+    multiple.clear();
+    for (const id of drag.base) multiple.add(id);
+    for (const item of nodes.values()) {
+      if (item.element.hidden || photoOwner(item.node)) continue;
+      const sx = view.x + item.node.x * view.scale;
+      const sy = view.y + item.node.y * view.scale;
+      const hx = item.width * view.scale / 2;
+      const hy = item.height * view.scale / 2;
+      if (sx + hx >= x && sx - hx <= x + width && sy + hy >= y && sy - hy <= y + height) multiple.add(item.node.id);
+    }
+    selected = activeEdge = null;
+    render();
+    return;
+  }
+  if (drag.node) {
+    const node = drag.node;
+    const cursor = worldPoint(event);
+    for (const position of drag.positions.values()) {
+      const lift = drag.owner && !drag.groupMove && position.node === node;
+      position.node.x = lift ? cursor.x : position.x + dx / drag.scale;
+      position.node.y = lift ? cursor.y : position.y + dy / drag.scale;
+      positionNode(nodes.get(position.node.id));
+    }
+    const image = node.media?.kind === 'image';
+    drag.target = drag.groupMove ? null : hitNode(cursor.x, cursor.y, drag.positions, image) ??
+      (image ? null : hitNode(node.x, node.y, drag.positions));
+  } else {
+    const time = performance.now();
+    const last = drag.pan;
+    if (!last || time - last.time > 8) {
+      const dt = Math.max(8, time - (last?.time ?? time));
+      drag.pan = { time, vx: (drag.x + dx - view.x) / dt, vy: (drag.y + dy - view.y) / dt };
+    }
+    view.x = drag.x + dx;
+    view.y = drag.y + dy;
+  }
+  draw();
+}
+
+function endDrag(event, cancel = false) {
+  if (edgeDrag?.pointer === event.pointerId) {
+    const { edge, previous, moved } = edgeDrag;
+    edgeDrag = null;
+    if (!moved) return;
+    board.classList.remove('grabbing');
+    if (cancel) [edge.startPort, edge.startOffset] = previous;
+    else persist();
+    preventClick = true;
+    setTimeout(() => { preventClick = false; }, 0);
+    render();
+    return;
+  }
+  if (drag?.id !== event.pointerId) return;
+  const { node, target, moved, lasso, base, positions, groupMove, pan } = drag;
+  drag = null;
+  if (!moved) return;
+  board.classList.remove('grabbing');
+  $('lasso').hidden = true;
+  if (lasso && cancel) {
+    multiple.clear();
+    for (const id of base) multiple.add(id);
+  }
+  preventClick = true;
+  setTimeout(() => { preventClick = false; }, 0);
+  if (node) {
+    if (cancel || target) for (const position of positions.values()) {
+      position.node.x = position.x;
+      position.node.y = position.y;
+    }
+    if (!cancel) {
+      const image = node.media?.kind === 'image' && !groupMove;
+      if (image) {
+        if (target) {
+          node.media.ownerId = target;
+          selected = target;
+        } else delete node.media.ownerId;
+        pulledPhoto = null;
+      }
+      const edge = target && !image ? connect(node.id, target) : null;
+      if (edge) {
+        selected = null;
+        activeEdge = edge.id;
+      }
+      persist();
+    }
+  }
+  if (!node && !lasso && !cancel && pan && performance.now() - pan.time < 70) {
+    const dx = clamp(pan.vx * 40, -36, 36), dy = clamp(pan.vy * 40, -36, 36);
+    if (Math.hypot(dx, dy) > 2) moveCamera(view.x + dx, view.y + dy, 210);
+  }
+  render();
+}
+window.addEventListener('pointermove', moveDrag);
+window.addEventListener('pointerup', event => {
+  if (drag?.moved || edgeDrag?.moved) moveDrag(event);
+  endDrag(event);
+});
+window.addEventListener('pointercancel', event => endDrag(event, true));
+board.addEventListener('lostpointercapture', event => {
+  if (event.target === board) endDrag(event, true);
+});
+board.addEventListener('wheel', event => {
+  if (event.target.closest(controls)) return;
+  event.preventDefault();
+  if (drag?.moved) return;
+  cameraMotion = null;
+  const world = worldPoint(event);
+  const dy = event.deltaY * (event.deltaMode === 1 ? 16 : 1);
+  const scale = clamp(view.scale * Math.exp(-dy * .0015), .08, 3);
+  view.x += world.x * (view.scale - scale);
+  view.y += world.y * (view.scale - scale);
+  view.scale = scale;
+  draw();
+}, { passive: false });
+
+function shortcut(event) {
+  if (['Control', 'Meta', 'Alt', 'Shift'].includes(event.key)) return '';
+  const key = event.key === ' ' ? 'Space' : event.key.length === 1 ? event.key.toUpperCase() : event.key;
+  return [event.ctrlKey && 'Ctrl', event.metaKey && 'Meta', event.altKey && 'Alt', event.shiftKey && 'Shift', key].filter(Boolean).join('+');
+}
+function keyFor(action) { return workspace.shortcuts[action] ?? keys[action].bind; }
+
+function drawShortcuts() {
+  const list = $('key-list');
+  list.replaceChildren();
+  for (const [action, { label }] of Object.entries(keys)) {
+    const row = document.createElement('div');
+    const term = document.createElement('dt');
+    const value = document.createElement('dd');
+    const button = document.createElement('button');
+    term.textContent = label;
+    button.dataset.shortcut = action;
+    button.textContent = capturingKey === action ? '按下快捷键' : keyFor(action);
+    button.setAttribute('aria-pressed', String(capturingKey === action));
+    value.append(button);
+    row.append(term, value);
+    list.append(row);
+  }
+}
+
+function applyShortcut(event) {
+  if (!capturingKey) return;
+  const combination = shortcut(event);
+  event.preventDefault();
+  if (!combination) return;
+  if (combination !== 'Escape') {
+    const duplicate = Object.keys(keys).some(action => action !== capturingKey && keyFor(action) === combination);
+    const directionArrow = ['branchLeft', 'branchRight'].includes(capturingKey) && ['ArrowLeft', 'ArrowRight'].includes(combination);
+    if (duplicate || combination === 'Shift+Enter' || (combination.startsWith('Arrow') && !directionArrow) || combination === '?') {
+      $('key-status').textContent = '该按键已用于其他操作';
+      $('key-status').hidden = false;
+      return;
+    }
+    workspace.shortcuts[capturingKey] = combination;
+    persist();
+  }
+  capturingKey = null;
+  $('key-status').hidden = true;
+  drawShortcuts();
+}
+
+function navigate(direction) {
+  const node = byId(selected);
+  if (!node) {
+    if (map.nodes.length) selectNode(map.nodes[0].id);
+    return;
+  }
+  const horizontal = direction === 'ArrowLeft' || direction === 'ArrowRight';
+  const sign = direction === 'ArrowLeft' || direction === 'ArrowUp' ? -1 : 1;
+  let next;
+  let score = Infinity;
+  for (const other of map.nodes) {
+    const dx = other.x - node.x;
+    const dy = other.y - node.y;
+    const along = (horizontal ? dx : dy) * sign;
+    const across = horizontal ? dy : dx;
+    if (along < 7) continue;
+    const distance = Math.hypot(along, across * 2.1);
+    if (distance < score) { next = other; score = distance; }
+  }
+  if (next) {
+    selectNode(next.id);
+    ensureVisible(next);
+  }
+}
+
+const actions = {
+  newMap: createMap,
+  openFolder: openProjectsFolder,
+  organize: organizeCurrentMap,
+  zen: toggleZenMode,
+  edit() {
+    if (multiple.size > 1) { packSelection(); return; }
+    if (multiple.size === 1) { selected = [...multiple][0]; multiple.clear(); }
+    const node = byId(selected);
+    if (activeEdge) return;
+    if (node) startTitle(node);
+    else addRelative(false);
+  },
+  child() { addRelative(true); },
+  parent() {
+    const edge = map.edges.find(item => item.branch && item.to === selected);
+    if (edge) selectNode(edge.from);
+    else menu.querySelector('summary').focus();
+  },
+  source: () => toggleSource(),
+  comment: toggleComment,
+  branchLeft: () => setBranchDirection(-1),
+  branchRight: () => setBranchDirection(1),
+  search() {
+    const term = byId(selected)?.title?.trim();
+    if (!term) return;
+    $('search').value = term;
+    searchWeb(term);
+  },
+  lasso: () => activateSelection('lasso', true),
+  cut() {
+    const node = byId(selected);
+    if (!node) return;
+    clipboard = { node: structuredClone(node), map: map.id,
+      edges: map.edges.filter(edge => edge.from === node.id || edge.to === node.id) };
+    removeNode(node.id);
+    persist();
+    render();
+  },
+  paste() {
+    if (!clipboard) return;
+    const { node, edges: oldEdges } = clipboard;
+    const id = uid();
+    const target = byId(selected);
+    const pasted = { ...node, id, x: target ? target.x + 68 : (viewport.width / 2 - view.x) / view.scale,
+      y: target ? target.y + 68 : (viewport.height / 2 - view.y) / view.scale };
+    map.nodes.push(pasted);
+    if (clipboard.map === map.id) {
+      for (const edge of oldEdges) {
+        const next = connect(edge.from === node.id ? id : edge.from, edge.to === node.id ? id : edge.to, edge.branch);
+        if (next) {
+          next.label = edge.label;
+          if (edge.appearance) next.appearance = { ...edge.appearance };
+          else delete next.appearance;
+        }
+      }
+    }
+    selectNode(id);
+    persist();
+    ensureVisible(pasted);
+  },
+  remove() {
+    if (multiple.size) for (const id of [...multiple]) removeNode(id);
+    else if (selected) removeNode(selected);
+    else if (activeEdge) {
+      map.edges = map.edges.filter(edge => edge.id !== activeEdge);
+      activeEdge = null;
+    } else return;
+    persist();
+    render();
+  },
+};
+
+document.addEventListener('keydown', event => {
+  if (event.isComposing) return;
+  const emptyInput = edit?.input === event.target && !edit.input.value.trim();
+  const emptyEnter = emptyInput && (event.key === 'Enter' || event.code === 'Enter' || event.code === 'NumpadEnter');
+  const emptyBackspace = emptyInput && (event.key === 'Backspace' || event.code === 'Backspace');
+  if (event.keyCode === 229 && !emptyEnter && !emptyBackspace) return;
+  if ($('key-dialog').open && capturingKey) { applyShortcut(event); return; }
+  if (document.querySelector('dialog[open]')) return;
+  const combination = emptyEnter ? 'Enter' : emptyBackspace ? 'Backspace' : shortcut(event);
+  if (event.ctrlKey || event.metaKey) {
+    const action = ['newMap', 'openFolder'].find(name => keyFor(name) === combination);
+    if (action) { event.preventDefault(); actions[action](); return; }
+  }
+  if (cropEdit && (combination === 'Escape' || combination === 'Enter')) {
+    event.preventDefault();
+    finishCrop(combination === 'Enter');
+    focusBoard();
+    return;
+  }
+  if (edit?.input === event.target) {
+    if (combination === 'Escape') {
+      event.preventDefault();
+      finishEdit(true);
+      focusBoard();
+    } else if (emptyBackspace) {
+      event.preventDefault();
+      finishEdit(false, true);
+      focusBoard();
+    } else if (['node', 'caption'].includes(edit.type) && ['Enter', keyFor('edit'), keyFor('child')].includes(combination)) {
+      event.preventDefault();
+      const node = byId(edit.id);
+      const child = combination !== 'Enter' && combination === keyFor('child');
+      const naming = node?.main || node?.pack || edit.renameOnly;
+      if (finishEdit(false, !child) && (child || !naming)) addRelative(child);
+      else focusBoard();
+    }
+    return;
+  }
+  if (panelMode === 'content' && combination === 'Escape') {
+    event.preventDefault();
+    hideSidebar(false);
+    focusBoard();
+    draw();
+    return;
+  }
+  if (combination === keyFor('source') && !event.target.closest?.('input, textarea, select, [contenteditable]')) {
+    event.preventDefault();
+    toggleSource();
+    return;
+  }
+  if (event.target.closest?.('button, summary, input, textarea, select')) return;
+  if (combination === 'Escape') {
+    if (drag) endDrag({ pointerId: drag.id }, true);
+    if (edgeDrag) endDrag({ pointerId: edgeDrag.pointer }, true);
+    if (branchLink) { event.preventDefault(); cancelBranchLink(); return; }
+    clickAnchor = null;
+    multiple.clear();
+    setSelectionMode(false);
+    selected = null;
+    activeEdge = null;
+    menu.open = false;
+    render();
+    return;
+  }
+  if (drag?.moved) return;
+  if (event.key === '?' && !event.ctrlKey && !event.metaKey) {
+    event.preventDefault();
+    drawShortcuts();
+    openDialog('key-dialog');
+    return;
+  }
+  if (['Ctrl+Z', 'Meta+Z', 'Ctrl+Shift+Z', 'Meta+Shift+Z', 'Ctrl+Y'].includes(combination)) {
+    event.preventDefault();
+    replay(combination.includes('Shift') || combination.endsWith('+Y'));
+    return;
+  }
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(combination)) {
+    event.preventDefault();
+    const root = directionRoot();
+    const setDirection = (selected && root?.id === selected) || (!selected && !activeEdge && root?.branchSide);
+    if (setDirection && combination === keyFor('branchLeft')) setBranchDirection(-1);
+    else if (setDirection && combination === keyFor('branchRight')) setBranchDirection(1);
+    else navigate(combination);
+    return;
+  }
+  const action = Object.keys(actions).find(name => keyFor(name) === combination);
+  if (action === 'paste' && (combination === 'Ctrl+V' || combination === 'Meta+V')) return;
+  if (!action) return;
+  if (action === 'child' && combination === 'Tab' && document.activeElement !== board) return;
+  event.preventDefault();
+  actions[action]();
+});
+
+function organizeMap() {
+  finishEdit();
+  const center = editFocus();
+  if (!center) return;
+  const byNodeId = new Map(map.nodes.map(node => [node.id, node]));
+  const outgoing = new Map();
+  for (const edge of map.edges) {
+    if (!byNodeId.has(edge.from) || !byNodeId.has(edge.to)) continue;
+    if (!outgoing.has(edge.from)) outgoing.set(edge.from, []);
+    outgoing.get(edge.from).push(edge);
+  }
+  const root = { node: center, ...measure(center), children: [], depth: 0 };
+  const tree = [root];
+  const included = new Set([center.id]);
+  for (const parent of tree) {
+    const edges = [...(outgoing.get(parent.node.id) ?? [])].sort((a, b) => Number(Boolean(b.branch)) - Number(Boolean(a.branch)) ||
+      byNodeId.get(a.to).y - byNodeId.get(b.to).y);
+    for (const edge of edges) {
+      if (included.has(edge.to)) continue;
+      const node = byNodeId.get(edge.to);
+      if (photoOwner(node)) continue;
+      const side = parent.depth ? parent.side : Math.sign(node.x - center.x) || edge.startSide || center.branchSide || 1;
+      const child = { node, ...measure(node), children: [], depth: parent.depth + 1, side };
+      parent.children.push(child);
+      tree.push(child);
+      included.add(node.id);
+    }
+  }
+
+  for (const item of [...tree].reverse()) {
+    item.children.sort((a, b) => a.node.y - b.node.y || a.node.x - b.node.x);
+    const stack = item.children.reduce((height, child) => height + child.span, 0) + Math.max(0, item.children.length - 1) * 32;
+    item.span = Math.max(item.height + captionSpace(item.node) + 16, stack);
+  }
+
+  const unrelated = map.nodes.filter(node => !included.has(node.id) && !photoOwner(node)).map(node => ({ node, ...measure(node) }));
+  const heightOf = group => group.reduce((sum, item) => sum + item.span, 0) + Math.max(0, group.length - 1) * 32;
+  for (const side of [-1, 1]) {
+    const widths = [root.width];
+    for (const item of tree.slice(1)) if (item.side === side) widths[item.depth] = Math.max(widths[item.depth] ?? 0, item.width);
+    const columns = [0];
+    for (let depth = 1; depth < widths.length; depth++) {
+      columns[depth] = columns[depth - 1] + widths[depth - 1] / 2 + widths[depth] / 2 + 94;
+    }
+    const positions = [];
+    function place(group, y) {
+      let top = y - heightOf(group) / 2;
+      for (const item of group) {
+        const x = center.x + side * columns[item.depth], positionY = top + item.span / 2;
+        positions.push({ item, x, y: positionY });
+        place(item.children, positionY);
+        top += item.span + 32;
+      }
+    }
+    place(root.children.filter(child => child.side === side), center.y);
+
+    const blockedOffsets = [];
+    for (const { item, x, y } of positions) for (const obstacle of unrelated) {
+      const padY = (item.height + obstacle.height) / 2 + 18;
+      const below = y > obstacle.node.y;
+      if (Math.abs(obstacle.node.y - y) >= padY + captionSpace(below ? obstacle.node : item.node)) continue;
+      const padX = (item.width + obstacle.width) / 2 + 26;
+      const distance = (obstacle.node.x - x) * side;
+      blockedOffsets.push([distance - padX, distance + padX]);
+    }
+    let offset = 0;
+    for (const [start, end] of blockedOffsets.sort((a, b) => a[0] - b[0])) {
+      if (start >= offset) break;
+      offset = Math.max(offset, end);
+    }
+    for (const { item, x, y } of positions) Object.assign(item.node, { x: x + offset * side, y });
+  }
+
+  multiple.clear();
+  selected = center.id;
+  activeEdge = clickAnchor = branchLink = null;
+  setSelectionMode(false);
+  persist();
+  render();
+  centerNode(center);
+  focusBoard();
+}
+
+function organizeCurrentMap() {
+  menu.open = false;
+  organizeMap();
+}
+$('organize').addEventListener('click', organizeCurrentMap);
+
+function toggleZenMode() {
+  finishEdit();
+  focusMode = !focusMode;
+  $('focus-mode').setAttribute('aria-pressed', String(focusMode));
+  menu.open = false;
+  multiple.clear();
+  activeEdge = branchLink = returningBranch = null;
+  render();
+  focusBoard();
+}
+$('focus-mode').addEventListener('click', toggleZenMode);
+
+function switchMap(next, changed = false) {
+  finishComment();
+  finishCrop(false, false);
+  finishEdit();
+  branchLink = returningBranch = null;
+  pulledPhoto = null;
+  focusModeNode = null;
+  map = next;
+  workspace.current = map.id;
+  selected = activeEdge = clickAnchor = null;
+  multiple.clear();
+  setSelectionMode(false);
+  pendingDelete = null;
+  hideSidebar();
+  render();
+  fit();
+  persist(changed);
+  renderProjects();
+  focusBoard();
+}
+function renderProjects() {
+  const list = $('project-list');
+  list.replaceChildren();
+  for (const item of workspace.maps) {
+    const row = document.createElement('div');
+    row.className = 'project-row';
+    const title = document.createElement('button');
+    title.className = 'project-name';
+    title.textContent = item.title;
+    title.title = item.title;
+    title.setAttribute('aria-current', String(item.id === map.id));
+    title.addEventListener('click', () => { menu.open = false; switchMap(item); });
+    row.append(title);
+    list.append(row);
+  }
+  const remove = actionButton(pendingDelete === map.id ? 'Confirm deletion' : 'Delete this Map', () => {
+    if (pendingDelete !== map.id) {
+      pendingDelete = map.id;
+      renderProjects();
+      $('project-list').querySelector('.project-delete')?.focus();
+      return;
+    }
+    finishEdit();
+    const index = workspace.maps.indexOf(map);
+    workspace.maps.splice(index, 1);
+    if (!workspace.maps.length) workspace.maps.push(blank('未命名脑图'));
+    menu.open = false;
+    switchMap(workspace.maps[Math.min(index, workspace.maps.length - 1)], true);
+  });
+  remove.className = 'project-delete';
+  const symbol = document.createElement('span');
+  symbol.dataset.icon = 'trash';
+  symbol.innerHTML = icon('trash');
+  remove.prepend(symbol);
+  list.append(remove);
+  const files = document.createElement('div');
+  files.className = 'project-files';
+  files.append(actionButton('导出项目备份', exportWorkspace), actionButton('导入项目备份', () => $('workspace-file').click()));
+  list.append(files);
+}
+function setSelectionMode(enabled) {
+  selectionMode = enabled;
+  if (!enabled) menuSelection = false;
+  $('select-box').setAttribute('aria-pressed', String(enabled && selectionTool === 'box'));
+  $('select-lasso').setAttribute('aria-pressed', String(enabled && selectionTool === 'lasso'));
+  board.classList.toggle('selecting', enabled);
+}
+const searchEngines = { google: 'Google', bing: 'Bing', duckduckgo: 'DuckDuckGo', wikipedia: '维基百科' };
+function searchEngine() {
+  return Object.hasOwn(searchEngines, workspace.searchEngine) ? workspace.searchEngine : 'duckduckgo';
+}
+function closeSubmenu(id, button) {
+  $(id).hidden = true;
+  $(button).setAttribute('aria-expanded', 'false');
+  if (id === 'selection-choices' && menuSelection) {
+    setSelectionMode(false);
+    draw();
+  }
+}
+function activateSelection(tool, toggle = false, fromMenu = false) {
+  finishEdit();
+  const enabled = !toggle || !selectionMode || selectionTool !== tool;
+  selectionTool = tool;
+  setSelectionMode(enabled);
+  menuSelection = enabled && fromMenu;
+  clickAnchor = null;
+  if (selectionMode) selected = activeEdge = null;
+  if (!fromMenu) {
+    closeSubmenu('selection-choices', 'selection-menu');
+    menu.open = false;
+  }
+  render();
+  focusBoard();
+}
+$('select-box').addEventListener('click', () => activateSelection('box', false, true));
+$('select-lasso').addEventListener('click', () => activateSelection('lasso', false, true));
+$('selection-menu').addEventListener('click', () => {
+  if (menuSelection) { closeSubmenu('selection-choices', 'selection-menu'); return; }
+  styleMenu.open = false;
+  closeSubmenu('paper-options', 'paper-menu');
+  closeSubmenu('search-engines', 'search-engine-menu');
+  closeSubmenu('project-list', 'projects');
+  const choices = $('selection-choices');
+  activateSelection('box', false, true);
+  choices.hidden = false;
+  $('selection-menu').setAttribute('aria-expanded', 'true');
+});
+$('projects').addEventListener('click', () => {
+  styleMenu.open = false;
+  closeSubmenu('paper-options', 'paper-menu');
+  closeSubmenu('search-engines', 'search-engine-menu');
+  closeSubmenu('selection-choices', 'selection-menu');
+  const list = $('project-list');
+  list.hidden = !list.hidden;
+  pendingDelete = null;
+  $('projects').setAttribute('aria-expanded', String(!list.hidden));
+  renderProjects();
+});
+$('search-engine-menu').addEventListener('click', () => {
+  styleMenu.open = false;
+  closeSubmenu('paper-options', 'paper-menu');
+  closeSubmenu('project-list', 'projects');
+  closeSubmenu('selection-choices', 'selection-menu');
+  const list = $('search-engines');
+  list.hidden = !list.hidden;
+  $('search-engine-menu').setAttribute('aria-expanded', String(!list.hidden));
+  list.replaceChildren();
+  for (const [id, label] of Object.entries(searchEngines)) {
+    const option = actionButton(label, () => {
+      workspace.searchEngine = id;
+      persist(false);
+      menu.open = false;
+      $('search').title = label;
+      if ($('search').value.trim()) searchWeb($('search').value.trim());
+      else if (nativeBrowser) nativeBrowser.postMessage(JSON.stringify({ focusSearch: true }));
+      else $('search').focus();
+    });
+    option.setAttribute('role', 'menuitemradio');
+    option.setAttribute('aria-checked', String(searchEngine() === id));
+    if (searchEngine() === id) {
+      const mark = document.createElement('span');
+      mark.setAttribute('aria-hidden', 'true');
+      mark.innerHTML = icon('check');
+      option.append(mark);
+    }
+    list.append(option);
+  }
+});
+$('paper-menu').addEventListener('click', () => {
+  styleMenu.open = false;
+  closeSubmenu('project-list', 'projects');
+  closeSubmenu('selection-choices', 'selection-menu');
+  closeSubmenu('search-engines', 'search-engine-menu');
+  const options = $('paper-options');
+  options.hidden = !options.hidden;
+  $('paper-menu').setAttribute('aria-expanded', String(!options.hidden));
+});
+function resetMenuPanels() {
+  styleMenu.open = false;
+  pendingDelete = null;
+  closeSubmenu('project-list', 'projects');
+  closeSubmenu('selection-choices', 'selection-menu');
+  closeSubmenu('search-engines', 'search-engine-menu');
+  closeSubmenu('paper-options', 'paper-menu');
+}
+$('main-menu-trigger').addEventListener('click', resetMenuPanels);
+menu.addEventListener('toggle', () => { if (!menu.open) resetMenuPanels(); });
+function createMap() {
+  menu.open = false;
+  finishEdit();
+  const next = blank('未命名脑图');
+  const root = { id: uid(), x: 0, y: 0, title: '', color: 0, main: true, projectTitle: true };
+  next.nodes.push(root);
+  workspace.maps.push(next);
+  switchMap(next, true);
+  selectNode(root.id);
+  startTitle(root);
+}
+$('new-map').addEventListener('click', createMap);
+
+function openProjectsFolder() {
+  menu.open = false;
+  if (nativeBrowser) nativeBrowser.postMessage(JSON.stringify({ openProjectsFolder: true }));
+  else $('workspace-file').click();
+}
+$('undo').addEventListener('click', () => replay());
+$('redo').addEventListener('click', () => replay(true));
+$('shortcuts').addEventListener('click', () => { drawShortcuts(); openDialog('key-dialog'); });
+$('key-list').addEventListener('click', event => {
+  const button = event.target.closest('[data-shortcut]');
+  if (!button) return;
+  capturingKey = button.dataset.shortcut;
+  $('key-status').hidden = true;
+  drawShortcuts();
+});
+$('reset-keys').addEventListener('click', () => {
+  capturingKey = null;
+  workspace.shortcuts = {};
+  $('key-status').hidden = true;
+  persist();
+  drawShortcuts();
+});
+function importOutline(article) {
+  const origin = byId(selected);
+  const next = blank(article.title);
+  next.nodes.push({ id: uid(), title: article.title, x: 0, y: 0, color: 0, main: true, url: article.url });
+  const stack = [{ level: 1, node: next.nodes[0] }];
+  for (const [index, section] of article.sections.entries()) {
+    while (stack.length > 1 && stack.at(-1).level >= section.level) stack.pop();
+    const parent = stack.at(-1).node;
+    const node = { id: uid(), title: section.title, x: parent.x + 275, y: 96 * index, color: stack.length === 1 ? (index + 1) % colors.length : parent.color,
+      url: article.url + '#' + section.anchor };
+    next.nodes.push(node);
+    next.edges.push({ id: uid(), from: parent.id, to: node.id, label: '', branch: true });
+    stack.push({ level: section.level, node });
+  }
+  if (origin) origin.url = article.url;
+  workspace.maps.push(next);
+  switchMap(next, true);
+}
+for (const dialog of document.querySelectorAll('dialog')) dialog.addEventListener('close', () => {
+  capturingKey = null;
+  focusBoard();
+});
+
+function exportMarkdown(current) {
+  const escape = text => text.replace(/[\\`*_\[\]<>#]/g, '\\$&');
+  const lines = ['# ' + escape(current.title), ''];
+  const seen = new Set();
+  function exportNode(node, depth) {
+    if (seen.has(node.id)) return;
+    seen.add(node.id);
+    const indent = '  '.repeat(depth);
+    const title = escape(labelOf(node)).replace(/\s*\n\s*/g, ' ');
+    const url = safeURL(blogURL(node) || node.content?.web?.url || node.media?.source || node.media?.url);
+    const attachment = safeURL(node.media?.url);
+    lines.push(indent + '- ' + (url ? '[' + title + '](<' + url + '>)' : title));
+    if (attachment && node.media.kind === 'image') lines.push(indent + '  ![' + title + '](<' + attachment + '>)');
+    const notes = [node.comment, node.content?.note ?? node.legacyNote, node.content?.blog?.clip, node.content?.web?.text].filter(Boolean).join('\n\n');
+    if (notes) for (const line of notes.split(/\r?\n/)) lines.push(indent + '  > ' + escape(line));
+    for (const edge of current.edges.filter(edge => edge.branch && edge.from === node.id)) {
+      const child = current.nodes.find(item => item.id === edge.to);
+      if (child) exportNode(child, depth + 1);
+    }
+  }
+  for (const node of current.nodes) {
+    if (!current.edges.some(edge => edge.branch && edge.to === node.id)) exportNode(node, 0);
+  }
+  for (const node of current.nodes) exportNode(node, 0);
+  const crossLinks = current.edges.filter(edge => !edge.branch);
+  if (crossLinks.length) lines.push('', '## 连接', '');
+  for (const edge of crossLinks) {
+    const a = current.nodes.find(node => node.id === edge.from);
+    const b = current.nodes.find(node => node.id === edge.to);
+    if (a && b) lines.push('- ' + escape(labelOf(a)) + ' → ' + escape(labelOf(b)));
+  }
+  return lines.join('\n') + '\n';
+}
+$('export').addEventListener('click', () => {
+  finishEdit();
+  menu.open = false;
+  downloadFile(new Blob([exportMarkdown(map)], { type: 'text/markdown;charset=utf-8' }),
+    map.title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_') + '.md');
+  focusBoard();
+});
+
+function downloadFile(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const file = document.createElement('a');
+  file.href = url;
+  file.download = name;
+  file.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+function assetKeys(maps) {
+  return new Set(maps.flatMap(project => project.nodes.map(node => node.media?.id).filter(Boolean)));
+}
+
+function fileData(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+function workspaceError(message) {
+  $('status').textContent = message;
+  $('status').hidden = false;
+}
+
+async function writeArchive(snapshot, name, camera) {
+  try {
+    const assets = Object.create(null);
+    for (const id of assetKeys(snapshot.maps)) {
+      const file = await mediaFile(id);
+      if (!file) throw new Error('Missing media');
+      assets[id] = await fileData(file);
+    }
+    if (camera) {
+      const embedded = new Map();
+      for (const node of snapshot.maps[0].nodes) {
+        const asset = node.media;
+        const url = safeURL(asset?.url);
+        if (!url || asset.id) continue;
+        if (!embedded.has(url)) {
+          try {
+            const response = await fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(3500) });
+            const blob = response.ok && await response.blob();
+            const mime = asset.kind === 'image' ? 'image/' : 'video/';
+            if (!blob?.type?.startsWith(mime)) continue;
+            const id = uid();
+            assets[id] = await fileData(blob);
+            embedded.set(url, id);
+          } catch {
+            embedded.set(url, null);
+          }
+        }
+        const id = embedded.get(url);
+        if (id) {
+          asset.source ??= url;
+          asset.id = id;
+          delete asset.url;
+        }
+      }
+    }
+    const archive = { format: 'cuba-workspace', version: 1, workspace: snapshot, assets, camera };
+    downloadFile(new Blob([JSON.stringify(archive)], { type: 'application/json' }), name);
+  } catch {
+    workspaceError('导出失败，无法读取项目附件');
+  }
+}
+
+function exportWorkspace() {
+  finishEdit();
+  menu.open = false;
+  return writeArchive(structuredClone(workspace), 'cuba-projects.json');
+}
+
+$('export-map').addEventListener('click', () => {
+  finishEdit();
+  menu.open = false;
+  const camera = {
+    x: (viewport.width / 2 - view.x) / view.scale,
+    y: (viewport.height / 2 - view.y) / view.scale,
+    scale: view.scale, selected, zen: focusMode, zenNode: focusModeNode,
+  };
+  const snapshot = structuredClone({ maps: [map], current: map.id });
+  const name = map.title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_') || '未命名脑图';
+  return writeArchive(snapshot, name + '.cuba', camera);
+});
+
+$('workspace-file').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  try {
+    const archive = JSON.parse(await file.text());
+    const incoming = archive.workspace?.maps;
+    if (archive.format !== 'cuba-workspace' || archive.version !== 1 || !Array.isArray(incoming) || !incoming.length ||
+        !incoming.every(project => typeof project.title === 'string' && Array.isArray(project.nodes) &&
+          project.nodes.every(node => typeof node.id === 'string' && typeof node.title === 'string' &&
+            Number.isFinite(node.x) && Number.isFinite(node.y)) &&
+          Array.isArray(project.edges) && project.edges.every(edge => typeof edge.id === 'string' &&
+            typeof edge.from === 'string' && typeof edge.to === 'string'))) throw new Error('Invalid workspace');
+    const assets = new Map();
+    for (const id of assetKeys(incoming)) {
+      const data = /^data:([\w.+/-]+);base64,([\w+/=]+)$/.exec(archive.assets?.[id] ?? '');
+      if (!data) throw new Error('Invalid asset');
+      const bytes = Uint8Array.from(atob(data[2]), value => value.charCodeAt(0));
+      const key = uid();
+      await mediaFile(key, new Blob([bytes], { type: data[1] }));
+      assets.set(id, key);
+    }
+    const first = incoming.find(project => project.id === archive.workspace.current) ?? incoming[0];
+    for (const project of incoming) {
+      project.id = uid();
+      for (const node of project.nodes) if (node.media?.id) node.media.id = assets.get(node.media.id);
+    }
+    workspace.shortcuts = { ...archive.workspace.shortcuts, ...workspace.shortcuts };
+    workspace.maps.push(...incoming);
+    menu.open = false;
+    switchMap(first, true);
+    const camera = archive.camera;
+    if (camera && [camera.x, camera.y, camera.scale].every(Number.isFinite)) {
+      focusMode = camera.zen === true;
+      focusModeNode = byId(camera.zenNode)?.id ?? null;
+      selected = byId(camera.selected)?.id ?? null;
+      $('focus-mode').setAttribute('aria-pressed', String(focusMode));
+      view.scale = clamp(camera.scale, .08, 3);
+      view.x = viewport.width / 2 - camera.x * view.scale;
+      view.y = viewport.height / 2 - camera.y * view.scale;
+      render();
+    }
+  } catch {
+    workspaceError('导入失败，请选择完整的 cuba 项目备份');
+  }
+});
+function arrangePack(members, center, outside) {
+  const sorted = members.map(node => ({ node, ...measure(node) }))
+    .sort((a, b) => a.node.y - b.node.y || a.node.x - b.node.x);
+  const gutter = 26;
+  const span = sorted.reduce((sum, item) => sum + item.height, 0) + gutter * (sorted.length - 1);
+  const halfSpan = Math.max(1, span / 2);
+  const obstacles = outside.map(node => ({ node, ...measure(node) }));
+  let offset = -halfSpan;
+  const leaves = sorted.map(item => {
+    const y = offset + item.height / 2;
+    offset += item.height + gutter;
+    const x = 112 + item.width / 2 + 34 * (1 - Math.abs(y / halfSpan));
+    return { ...item, x, y };
+  });
+  function overlap(item) {
+    return obstacles.reduce((total, obstacle) => {
+      const x = (item.width + obstacle.width) / 2 + 17 - Math.abs(item.x - obstacle.node.x);
+      const y = (item.height + obstacle.height) / 2 + 15 - Math.abs(item.y - obstacle.node.y);
+      return total + Math.max(0, x) * Math.max(0, y);
+    }, 0);
+  }
+  function placement(direction, extra, dx, dy) {
+    const origin = { ...measure(center), x: center.x + dx, y: center.y + dy };
+    const points = leaves.map(item => ({ ...item, x: origin.x + direction * (item.x + extra), y: origin.y + item.y }));
+    const score = points.reduce((sum, item) => sum + overlap(item) * 4 +
+      Math.hypot(item.x - item.node.x, item.y - item.node.y) * .12,
+    extra * .75 + Math.hypot(dx, dy) * 1.8 + overlap(origin) * 8);
+    return { points, origin, score };
+  }
+  const offsets = [[0, 0], [0, -76], [0, 76], [-120, 0], [120, 0], [-130, -80], [130, -80], [-130, 80], [130, 80]];
+  const layouts = offsets.flatMap(([dx, dy]) => [-1, 1].flatMap(direction =>
+    [0, 75, 150, 255].map(extra => placement(direction, extra, dx, dy))));
+  layouts.sort((a, b) => a.score - b.score);
+  const layout = layouts[0];
+  Object.assign(center, { x: layout.origin.x, y: layout.origin.y });
+  for (const { node, x, y } of layout.points) Object.assign(node, { x, y });
+}
+
+function packSelection() {
+  const members = [...multiple].map(byId).filter(Boolean);
+  if (members.length < 2) return;
+  const memberIds = new Set(members.map(node => node.id));
+  const center = { id: uid(), title: '未命名', color: 2, pack: true,
+    x: members.reduce((sum, node) => sum + node.x, 0) / members.length,
+    y: members.reduce((sum, node) => sum + node.y, 0) / members.length };
+  arrangePack(members, center, map.nodes.filter(node => !memberIds.has(node.id)));
+  map.nodes.push(center);
+
+  const kept = [];
+  const rewired = new Map();
+  for (const edge of map.edges) {
+    const fromInside = memberIds.has(edge.from);
+    const toInside = memberIds.has(edge.to);
+    if (fromInside === toInside) { kept.push(edge); continue; }
+    const from = fromInside ? center.id : edge.from;
+    const to = toInside ? center.id : edge.to;
+    const key = from + '/' + to;
+    const previous = rewired.get(key);
+    if (previous) {
+      if (edge.label && !previous.labels.has(edge.label)) previous.labels.add(edge.label);
+      previous.edge.branch ||= Boolean(edge.branch);
+    } else {
+      rewired.set(key, { edge: { ...edge, from, to }, labels: new Set(edge.label ? [edge.label] : []) });
+    }
+  }
+  map.edges = kept.concat([...rewired.values()].map(({ edge, labels }) => ({ ...edge, label: [...labels].join(' · ') })));
+  for (const member of members) {
+    const edge = connect(center.id, member.id, true);
+    edge.pack = true;
+  }
+  multiple.clear();
+  setSelectionMode(false);
+  selectNode(center.id);
+  persist();
+  startTitle(center);
+  ensureVisible(center);
+}
+
+const sidebar = $('sidebar-body');
+const search = $('search');
+const nativeBrowser = window.webkit?.messageHandlers?.cuba;
+if (nativeBrowser) $('search-form').hidden = true;
+const onlineEdition = !nativeBrowser && ['http:', 'https:'].includes(location.protocol);
+$('desktop-download').hidden = !onlineEdition;
+search.title = searchEngines[searchEngine()];
+let panelMode = null;
+let sourceNode = null;
+let trackExcerpt = null;
+let imageSearch = null;
+
+function sidebarContent(mode) {
+  if (mode !== 'content') sourceNode = null;
+  panelMode = mode;
+  trackExcerpt = null;
+  $('search-form').dataset.mode = mode;
+  search.removeAttribute('placeholder');
+  search.setAttribute('aria-label', '搜索网页');
+  sidebar.replaceChildren();
+  sidebar.hidden = false;
+  sidebar.dataset.mode = mode;
+  document.body.classList.add('sidebar-open');
+  $('search-close').hidden = Boolean(nativeBrowser);
+  sidebar.scrollTop = 0;
+  return sidebar;
+}
+function hideSidebar(clearSearch = true) {
+  imageSearch?.abort();
+  imageSearch = null;
+  panelMode = sourceNode = null;
+  trackExcerpt = null;
+  sidebar.hidden = true;
+  delete sidebar.dataset.mode;
+  document.body.classList.remove('sidebar-open');
+  sidebar.replaceChildren();
+  $('search-close').hidden = true;
+  delete $('search-form').dataset.mode;
+  search.removeAttribute('placeholder');
+  search.setAttribute('aria-label', '搜索网页');
+  if (clearSearch) search.value = '';
+}
+function actionButton(label, action, iconName) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  if (iconName) {
+    button.className = 'icon-button';
+    button.innerHTML = icon(iconName);
+    button.title = label;
+    button.setAttribute('aria-label', label);
+  } else button.textContent = label;
+  button.addEventListener('click', action);
+  return button;
+}
+function addHeading(parent, title, tag = 'h2') {
+  const element = document.createElement(tag);
+  element.textContent = title;
+  parent.append(element);
+}
+function articleReference(url) {
+  const wanted = new URL(url);
+  const article = catalog.find(entry => {
+    const candidate = new URL(entry.url);
+    return candidate.origin === wanted.origin && candidate.pathname.replace(/\/$/, '') === wanted.pathname.replace(/\/$/, '');
+  });
+  const fragment = wanted.hash.slice(1);
+  return {
+    article,
+    section: fragment ? article?.sections.find(heading => heading.anchor === fragment) : null,
+    fragment,
+  };
+}
+function branchParent(node) {
+  return byId(map.edges.find(edge => edge.branch && edge.to === node.id)?.from);
+}
+
+function ownBlogs(node) {
+  if (!node) return [];
+  if (Array.isArray(node.content?.blogs)) return node.content.blogs.filter(blog => safeURL(blog.url));
+  const url = safeURL(node.content?.blog?.url ?? node.url);
+  return url ? [{ ...node.content?.blog, url }] : [];
+}
+
+function blogURL(node) {
+  return ownBlogs(node)[0]?.url ?? '';
+}
+
+function ownLabels(node) {
+  return node.labels ?? (node.main ? (map.tags ?? []).map(value => ({ kind: 'tags', value })) : []);
+}
+
+function renderTags() {
+  const row = $('map-tags');
+  const root = byId(selected);
+  row.replaceChildren();
+  if (!root) return;
+  for (const [index, tag] of ownLabels(root).entries()) {
+    const button = actionButton(tag.value, () => {
+      activeTag = tag.value;
+      for (const chip of row.querySelectorAll('.map-tag')) chip.setAttribute('aria-pressed', String(chip === button));
+      button.focus();
+    });
+    button.classList.add('map-tag');
+    button.dataset.tint = String(index % 8);
+    button.setAttribute('aria-pressed', String(activeTag === tag.value));
+    button.addEventListener('blur', () => { activeTag = null; button.setAttribute('aria-pressed', 'false'); });
+    button.addEventListener('keydown', event => {
+      if (activeTag !== tag.value || !['Delete', 'Backspace'].includes(event.key)) return;
+      event.preventDefault();
+      activeTag = null;
+      root.labels = ownLabels(root).filter(entry => entry.value !== tag.value || entry.kind !== tag.kind);
+      persist();
+      renderTags();
+      draw();
+      focusBoard();
+    });
+    row.append(button);
+  }
+}
+
+function blogFilters(body, node, refresh) {
+  const bar = document.createElement('div');
+  bar.className = 'blog-filters';
+  for (const tag of ownLabels(node)) {
+    const chip = actionButton(tag.value, () => {
+      node.labels = ownLabels(node).filter(entry => entry.value !== tag.value || entry.kind !== tag.kind);
+      persist();
+      renderTags();
+      draw();
+      refresh();
+    });
+    chip.title = '移除' + (tag.kind === 'categories' ? '分类' : '标签');
+    bar.append(chip);
+  }
+  const form = document.createElement('form');
+  const kind = document.createElement('select');
+  kind.setAttribute('aria-label', '标签类型');
+  for (const [value, label] of [['tags', '标签'], ['categories', '分类']]) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    kind.append(option);
+  }
+  kind.value = 'tags';
+  const input = document.createElement('input');
+  input.setAttribute('aria-label', '从博客选取标签或分类');
+  input.setAttribute('list', 'blog-labels');
+  const choices = document.createElement('datalist');
+  choices.id = 'blog-labels';
+  const fill = () => {
+    choices.replaceChildren();
+    const values = new Set(catalog.flatMap(article => article[kind.value] ?? []));
+    for (const value of [...values].sort()) {
+      const option = document.createElement('option');
+      option.value = value;
+      choices.append(option);
+    }
+  };
+  fill();
+  kind.addEventListener('change', fill);
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const value = input.value.trim();
+    if (!value || ownLabels(node).some(tag => tag.value === value && tag.kind === kind.value)) return;
+    node.labels = [...ownLabels(node), { kind: kind.value, value }];
+    persist();
+    renderTags();
+    draw();
+    refresh();
+  });
+  form.append(kind, input, choices);
+  bar.append(form);
+  body.append(bar);
+}
+
+function moveCamera(x, y, duration) {
+  const origin = { x: view.x, y: view.y };
+  const motion = {};
+  cameraMotion = motion;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || Math.hypot(x - origin.x, y - origin.y) < 1) {
+    cameraMotion = null;
+    Object.assign(view, { x, y });
+    draw();
+    return;
+  }
+  const start = performance.now();
+  function tick(now) {
+    if (cameraMotion !== motion) return;
+    const t = clamp((now - start) / duration, 0, 1);
+    const amount = t * t * (3 - 2 * t);
+    view.x = origin.x + (x - origin.x) * amount;
+    view.y = origin.y + (y - origin.y) * amount;
+    draw();
+    if (t < 1) requestAnimationFrame(tick);
+    else cameraMotion = null;
+  }
+  requestAnimationFrame(tick);
+}
+
+function centerNode(node, animate = false) {
+  const x = viewport.width / 2 - (node?.x ?? 0) * view.scale;
+  const y = viewport.height / 2 - (node?.y ?? 0) * view.scale;
+  if (animate) moveCamera(x, y, 360);
+  else {
+    cameraMotion = null;
+    Object.assign(view, { x, y });
+    draw();
+  }
+}
+
+function recenter() {
+  finishEdit();
+  const node = byId(selected) ?? editFocus();
+  if (!node) return;
+  if (map.focusId !== node.id) {
+    map.focusId = node.id;
+    persist();
+  }
+  branchLink = null;
+  selectNode(node.id);
+  centerNode(node, true);
+  focusBoard();
+}
+$('recenter').addEventListener('click', recenter);
+
+function textEditor(parent, label, value, onChange) {
+  const editor = document.createElement('textarea');
+  editor.setAttribute('aria-label', label);
+  editor.placeholder = label;
+  editor.value = value ?? '';
+  editor.addEventListener('change', () => onChange(editor.value));
+  parent.append(editor);
+  return editor;
+}
+
+function excerpt(article, section, fragment) {
+  if (!article?.blocks?.length || (fragment && !section)) return [];
+  const start = section?.start ?? 0;
+  const end = section ? article.sections.find(entry => entry.start > start && entry.level <= section.level)?.start ?? article.blocks.length : article.blocks.length;
+  return article.blocks.slice(start, end);
+}
+
+document.addEventListener('selectionchange', () => trackExcerpt?.());
+function selectedTextRects(body, range) {
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  const rects = [];
+  while (walker.nextNode()) {
+    const text = walker.currentNode;
+    if (!text.data.trim() || !range.intersectsNode(text)) continue;
+    const start = text === range.startContainer ? range.startOffset : 0;
+    const end = text === range.endContainer ? range.endOffset : text.length;
+    if (end <= start) continue;
+    const part = document.createRange();
+    part.setStart(text, start);
+    part.setEnd(text, end);
+    rects.push(...[...part.getClientRects()].filter(rect => rect.width && rect.height));
+  }
+  return rects;
+}
+function clipContent(parent, items, onClip, themed = true) {
+  const body = document.createElement('div');
+  body.className = themed ? 'blog-excerpt blog-pop' : 'blog-excerpt';
+  const marks = document.createElement('div');
+  marks.className = 'clip-marks';
+  const clip = actionButton('保留选中的内容', () => {
+    const value = current;
+    document.getSelection()?.removeAllRanges();
+    if (value) onClip(value);
+  }, 'scissors');
+  clip.classList.add('clip-button');
+  clip.hidden = true;
+  clip.addEventListener('pointerdown', event => event.preventDefault());
+  let current = '';
+  const capture = () => {
+    if (!body.isConnected) return;
+    const selection = document.getSelection();
+    const contained = selection?.rangeCount && body.contains(selection.anchorNode) && body.contains(selection.focusNode);
+    current = contained ? selection.toString().trim() : '';
+    clip.hidden = !current;
+    marks.replaceChildren();
+    if (!current) return;
+    const origin = body.getBoundingClientRect();
+    const rects = selectedTextRects(body, selection.getRangeAt(0));
+    for (const rect of rects) {
+      const mark = document.createElement('span');
+      Object.assign(mark.style, { left: rect.left - origin.left + 'px', top: rect.top - origin.top + 'px',
+        width: rect.width + 'px', height: rect.height + 'px' });
+      marks.append(mark);
+    }
+    if (!rects.length) { clip.hidden = true; return; }
+    const first = rects[0];
+    clip.style.left = Math.max(0, Math.min(origin.width - 26, first.right - origin.left)) + 'px';
+    clip.style.top = Math.max(0, first.top - origin.top - 24) + 'px';
+  };
+  body.addEventListener('pointerup', capture);
+  body.addEventListener('keyup', capture);
+  trackExcerpt = capture;
+  for (const [tag, text] of items) addHeading(body, text, tag === 'pre' ? 'pre' : tag.startsWith('h') ? 'h3' : 'p');
+  body.append(marks, clip);
+  parent.append(body);
+}
+
+function renderBlogSection(body, node, selectedURL) {
+  body.replaceChildren();
+  trackExcerpt = null;
+  const blogs = ownBlogs(node);
+  const header = document.createElement('nav');
+  header.className = 'blog-tabs';
+  header.setAttribute('aria-label', '关联博客');
+  const active = blogs.find(blog => blog.url === selectedURL) ?? blogs[0];
+  const save = (values, url) => {
+    node.content ??= {};
+    node.content.blogs = values;
+    persist();
+    renderBlogSection(body, node, url);
+  };
+  for (const blog of blogs) {
+    const { article, section } = articleReference(blog.url);
+    const tab = actionButton(section?.title || article?.title || blog.url, () => renderBlogSection(body, node, blog.url));
+    tab.setAttribute('aria-pressed', String(active === blog));
+    header.append(tab);
+  }
+  const parentBlogs = ownBlogs(branchParent(node)).filter(parent => !blogs.some(blog => blog.url === parent.url));
+  if (parentBlogs.length) {
+    const inherit = actionButton('从父节点继承博客', () => {
+      save([...blogs, ...structuredClone(parentBlogs)], active?.url ?? parentBlogs[0].url);
+    }, 'blogRipple');
+    inherit.classList.add('inherit-blog');
+    header.append(inherit);
+  }
+  header.append(actionButton('关闭博客', () => { hideSidebar(false); focusBoard(); draw(); }, 'close'));
+  body.append(header);
+  blogFilters(body, node, () => renderBlogSection(body, node, active?.url));
+  if (active) {
+    const { article, section, fragment } = articleReference(active.url);
+    const blocks = excerpt(article, section, fragment);
+    const reader = document.createElement('article');
+    reader.className = 'blog-reader';
+    const setClip = value => save(blogs.map(blog => blog === active ? { ...blog, clip: value } : blog), active.url);
+    if (active.clip !== undefined) {
+      reader.classList.add('blog-pop');
+      textEditor(reader, '博客摘录', active.clip, setClip);
+      if (blocks.length) reader.append(actionButton('查看正文', () => {
+        reader.replaceChildren();
+        clipContent(reader, blocks, setClip);
+      }, 'book'));
+    } else if (blocks.length) clipContent(reader, blocks, setClip);
+    if (article || active.url.startsWith('https://atomgreen.cn/')) {
+      const original = document.createElement('a');
+      original.href = active.url;
+      original.textContent = '查看原文';
+      original.rel = 'noopener noreferrer';
+      original.target = '_blank';
+      original.addEventListener('click', event => { if (openNativeBrowser(active.url)) event.preventDefault(); });
+      reader.append(original);
+    }
+    reader.append(actionButton('移除博客', () => save(blogs.filter(blog => blog !== active)), 'trash'));
+    body.append(reader);
+  }
+  const labels = ownLabels(node);
+  const matches = catalog.filter(article => !labels.length || labels.some(tag =>
+    (article[tag.kind] ?? []).includes(tag.value) || article.title.toLowerCase().includes(tag.value.toLowerCase())));
+  if (!matches.length) return;
+  const picker = document.createElement('input');
+  picker.type = 'search';
+  picker.setAttribute('aria-label', '搜索博客');
+  const choices = document.createElement('div');
+  choices.className = 'sidebar-list';
+  body.append(picker, choices);
+  const add = url => {
+    if (blogs.some(blog => blog.url === url)) renderBlogSection(body, node, url);
+    else save([...blogs, { url }], url);
+  };
+  const refresh = () => {
+    choices.replaceChildren();
+    const term = picker.value.trim().toLowerCase();
+    for (const article of matches) {
+      const titleMatch = article.title.toLowerCase().includes(term);
+      const sections = term ? article.sections.filter(section => section.title.toLowerCase().includes(term)) : [];
+      if (!titleMatch && !sections.length) continue;
+      const row = document.createElement('div');
+      row.className = 'article-actions';
+      row.append(actionButton(article.title, () => add(article.url)),
+        actionButton('生成章节脑图', () => importOutline(article), 'branch'));
+      choices.append(row);
+      for (const section of sections) choices.append(actionButton(section.title, () => add(article.url + '#' + section.anchor)));
+    }
+  };
+  picker.addEventListener('input', refresh);
+  refresh();
+}
+
+function toggleSource() {
+  if (panelMode === 'content' && sourceNode === selected) {
+    hideSidebar(false);
+    focusBoard();
+    draw();
+  } else chooseSource();
+}
+
+function chooseSource(id = selected) {
+  const node = byId(id);
+  if (!node) return;
+  finishEdit();
+  selectNode(id);
+  hideSidebar(false);
+  nativeBrowser?.postMessage(JSON.stringify({ closeBrowser: true }));
+  const body = sidebarContent('content');
+  sourceNode = id;
+  renderBlogSection(body, node);
+  draw();
+}
+
+let previewSourceURL = '';
+
+function dragWebImage(element, asset) {
+  element.draggable = true;
+  element.addEventListener('dragstart', event => {
+    event.dataTransfer.effectAllowed = 'copy';
+    event.dataTransfer.setData('application/x-cuba-media', JSON.stringify({ kind: 'image', ...asset }));
+    event.dataTransfer.setData('text/uri-list', asset.url);
+  });
+}
+
+async function addWikipediaPreviewImage(body, before, source) {
+  const article = new URL(source);
+  if (!/^[a-z0-9.-]+\.wikipedia\.org$/i.test(article.hostname)) return;
+  const id = article.searchParams.get('curid');
+  try {
+    const title = article.searchParams.get('title') ??
+      (article.pathname.startsWith('/wiki/') ? decodeURIComponent(article.pathname.slice(6)) : '');
+    if (!id && !title) return;
+    const params = new URLSearchParams({
+      action: 'query', format: 'json', formatversion: '2', origin: '*',
+      prop: 'pageimages', piprop: 'thumbnail|name', pithumbsize: '640', pilicense: 'any',
+      ...(id ? { pageids: id } : { titles: title }),
+    });
+    const response = await fetch(article.origin + '/w/api.php?' + params, { credentials: 'omit' });
+    if (!response.ok) return;
+    const data = await response.json();
+    if (!before.isConnected || previewSourceURL !== source || panelMode !== 'browser') return;
+    const result = data.query?.pages?.[0];
+    const url = safeURL(result?.thumbnail?.source);
+    if (!url) return;
+    const tray = document.createElement('details');
+    tray.className = 'preview-image-tray';
+    const summary = document.createElement('summary');
+    summary.textContent = '页面图片';
+    const image = document.createElement('img');
+    image.src = url;
+    image.alt = result.title || title || '页面图片';
+    image.title = '拖到画布';
+    dragWebImage(image, { url, source, title: image.alt });
+    tray.append(summary, image);
+    body.insertBefore(tray, before);
+  } catch {
+    // The preview remains available when article image metadata is unavailable.
+  }
+}
+
+function openWebPreview(url, back) {
+  if (!safeURL(url)) return;
+  if (openNativeBrowser(url)) return;
+  imageSearch?.abort();
+  const body = sidebarContent('browser');
+  previewSourceURL = url;
+  const tools = document.createElement('form');
+  tools.className = 'browser-tools';
+  const address = document.createElement('input');
+  address.setAttribute('aria-label', '网页地址');
+  address.value = url;
+  address.spellcheck = false;
+  const page = document.createElement('iframe');
+  page.title = '网页';
+  page.referrerPolicy = 'no-referrer';
+  page.setAttribute('sandbox', 'allow-scripts allow-forms');
+  page.src = url;
+  if (back) tools.append(actionButton('返回结果', back, 'left'));
+  tools.append(address, actionButton('重新加载', () => { page.src = page.src; }, 'redo'));
+  tools.addEventListener('submit', event => {
+    event.preventDefault();
+    const next = safeURL(address.value.trim());
+    if (next) openWebPreview(next, back);
+  });
+  body.append(tools, page);
+  addWikipediaPreviewImage(body, page, url);
+}
+
+function providerSearchURL(engine, term) {
+  if (engine === 'wikipedia') {
+    const language = /[\u3400-\u9fff]/.test(term) ? 'zh' : 'en';
+    return `https://${language}.wikipedia.org/w/index.php?` + new URLSearchParams({ search: term });
+  }
+  const addresses = {
+    google: 'https://www.google.com/search',
+    bing: 'https://www.bing.com/search',
+    duckduckgo: 'https://duckduckgo.com/',
+  };
+  const address = addresses[engine];
+  if (!address) return '';
+  const url = new URL(address);
+  url.searchParams.set('q', term);
+  return url.href;
+}
+
+function openNativeBrowser(url, term) {
+  const bridge = window.webkit?.messageHandlers?.cuba;
+  if (!bridge || !url) return false;
+  imageSearch?.abort();
+  hideSidebar(false);
+  bridge.postMessage(JSON.stringify({ url, term }));
+  return true;
+}
+
+function showSearchRecovery(body, status, engine, term, failure) {
+  const name = searchEngines[engine];
+  status.textContent = failure === 'local' ? '本地搜索服务未连接' : '暂时无法读取 ' + name + ' 的网页结果';
+  const actions = document.createElement('div');
+  actions.className = 'search-recovery';
+  const open = document.createElement('a');
+  open.href = providerSearchURL(engine, term);
+  open.target = '_blank';
+  open.rel = 'noopener noreferrer';
+  open.textContent = '在 ' + name + ' 打开 ↗';
+  actions.append(open, actionButton('用维基百科搜索', () => searchWeb(term, 'wikipedia')));
+  body.append(actions);
+  if (failure === 'local') {
+    const help = document.createElement('details');
+    help.className = 'search-recovery-help';
+    const label = document.createElement('summary');
+    label.textContent = '在 cuba 内搜索';
+    const command = document.createElement('code');
+    command.textContent = 'python /home/arch/MyCode/cuba/desktop.py';
+    const description = document.createElement('p');
+    description.textContent = '桌面版会在右侧浏览器中打开搜索结果。';
+    help.append(label, description, command);
+    body.append(help);
+  }
+}
+
+async function searchWeb(term, chosenEngine = searchEngine()) {
+  if (openNativeBrowser(providerSearchURL(chosenEngine, term), term)) return;
+  imageSearch?.abort();
+  const request = new AbortController();
+  imageSearch = request;
+  const body = sidebarContent('web-search');
+  const status = document.createElement('p');
+  status.textContent = '正在搜索…';
+  body.append(status);
+  const engine = chosenEngine;
+  const images = appendSearchImages(term, body, request.signal);
+  try {
+    let results = null;
+    if (engine !== 'wikipedia') {
+      let failure = 'local';
+      try {
+        const endpoint = location.protocol === 'file:' ? 'http://127.0.0.1:8736/api/search' : './api/search';
+        const response = await fetch(endpoint + '?' + new URLSearchParams({ q: term, engine }), { signal: request.signal, credentials: 'omit' });
+        const payload = await response.json();
+        if (payload.engine === engine) {
+          failure = 'provider';
+          if (response.ok && Array.isArray(payload.results)) results = payload.results;
+        }
+      } catch {
+        if (request.signal.aborted) return;
+      }
+      if (request.signal.aborted) return;
+      if (!results?.length) {
+        showSearchRecovery(body, status, engine, term, failure);
+        await images;
+        return;
+      }
+    }
+    if (!results?.length) {
+      const language = /[\u3400-\u9fff]/.test(term) ? 'zh' : 'en';
+      const host = 'https://' + language + '.wikipedia.org';
+      const query = new URLSearchParams({
+        action: 'query', generator: 'search', gsrsearch: term, gsrlimit: '10',
+        prop: 'extracts', exintro: '1', explaintext: '1', exchars: '350', format: 'json', formatversion: '2', origin: '*',
+      });
+      const response = await fetch(host + '/w/api.php?' + query, { signal: request.signal, credentials: 'omit' });
+      if (!response.ok) throw new Error('Search failed');
+      const data = await response.json();
+      if (request.signal.aborted) return;
+      results = (data.query?.pages ?? []).toSorted((a, b) => a.index - b.index).map(page => ({
+        title: page.title, text: page.extract ?? '', url: host + '/?curid=' + page.pageid,
+      }));
+      status.textContent = searchEngines.wikipedia;
+    } else status.textContent = searchEngines[engine];
+    if (request.signal.aborted) return;
+    if (!results.length) status.textContent = '没有找到结果';
+    for (const result of results) {
+      const url = safeURL(result.url);
+      if (!url) continue;
+      const row = document.createElement('article');
+      row.className = 'search-result';
+      addHeading(row, new URL(url).hostname, 'small');
+      row.draggable = true;
+      row.addEventListener('dragstart', event => {
+        event.dataTransfer.effectAllowed = 'copy';
+        event.dataTransfer.setData('application/x-cuba-web', JSON.stringify({ ...result, url }));
+        event.dataTransfer.setData('text/uri-list', url);
+        event.dataTransfer.setData('text/plain', result.text || result.title);
+      });
+      row.append(actionButton(result.title, () => openWebPreview(url, () => searchWeb(term, engine))));
+      if (result.text) addHeading(row, result.text, 'p');
+      body.append(row);
+    }
+    const hasImages = await images;
+    if (hasImages && !results.length) status.remove();
+    const gallery = body.querySelector('.image-results');
+    const second = body.querySelectorAll('.search-result')[1];
+    if (gallery && second) second.after(gallery);
+  } catch {
+    const hasImages = await images;
+    if (!request.signal.aborted) {
+      if (hasImages) status.remove();
+      else status.textContent = '暂时无法搜索网页';
+    }
+  }
+}
+
+function addWebNode(result, { x, y }) {
+  const url = safeURL(result.url);
+  if (!url) return;
+  const node = { id: uid(), x, y, title: String(result.title || new URL(url).hostname).slice(0, 220), color: 0,
+    content: { web: { url, text: String(result.text || '') } } };
+  map.nodes.push(node);
+  persist();
+  selectNode(node.id);
+  ensureVisible(node);
+  focusBoard();
+}
+
+async function appendSearchImages(term, body, signal) {
+  const params = new URLSearchParams({
+    action: 'query', format: 'json', formatversion: '2', origin: '*', generator: 'search',
+    gsrsearch: term + ' filetype:bitmap', gsrnamespace: '6', gsrlimit: '8',
+    prop: 'imageinfo', iiprop: 'url|mime', iiurlwidth: '320',
+  });
+  try {
+    const response = await fetch('https://commons.wikimedia.org/w/api.php?' + params, { signal, credentials: 'omit' });
+    if (!response.ok || signal.aborted) return false;
+    const data = await response.json();
+    if (signal.aborted || !body.isConnected) return false;
+    const gallery = document.createElement('div');
+    gallery.className = 'image-results';
+    const pages = (data.query?.pages ?? []).toSorted((a, b) => (a.index ?? 0) - (b.index ?? 0));
+    for (const page of pages) {
+      const info = page.imageinfo?.[0];
+      const url = safeURL(info?.thumburl);
+      if (!url || !info.mime?.startsWith('image/')) continue;
+      const title = page.title.replace(/^File:/i, '').replace(/\.[^.]+$/, '');
+      const source = safeURL(info.descriptionurl);
+      const figure = document.createElement('div');
+      const image = document.createElement('img');
+      image.src = url;
+      image.alt = title;
+      image.loading = 'lazy';
+      image.draggable = true;
+      image.addEventListener('dragstart', event => {
+        event.dataTransfer.effectAllowed = 'copy';
+        event.dataTransfer.setData('application/x-cuba-media', JSON.stringify({ kind: 'image', url, source, title }));
+        event.dataTransfer.setData('text/uri-list', url);
+      });
+      figure.append(image);
+      if (source) figure.append(actionButton(title, () => openWebPreview(source, () => searchWeb(term))));
+      gallery.append(figure);
+    }
+    if (!gallery.childElementCount) return false;
+    const slot = body.querySelectorAll('.search-result')[1];
+    if (slot) slot.after(gallery);
+    else body.append(gallery);
+    return true;
+  } catch {
+    return false;
+  }
+}
+search.addEventListener('input', () => {
+  imageSearch?.abort();
+  if (panelMode === 'web-search') hideSidebar(false);
+});
+function submitSearch(value) {
+  const term = value.trim();
+  if (!term) return;
+  search.value = term;
+  const url = safeURL(term);
+  if (url) openWebPreview(url);
+  else searchWeb(term);
+}
+if (nativeBrowser) window.cubaDesktopSearch = submitSearch;
+$('search-form').addEventListener('submit', event => {
+  event.preventDefault();
+  submitSearch(search.value);
+});
+$('search-close').addEventListener('click', () => { hideSidebar(); focusBoard(); });
+
+const mediaURLs = new Map();
+let mediaDB;
+function getMediaDB() {
+  if (!mediaDB) {
+    mediaDB = new Promise((resolve, reject) => {
+      const request = indexedDB.open('cuba-media', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('files');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+    }).catch(error => { mediaDB = null; throw error; });
+  }
+  return mediaDB;
+}
+async function mediaFile(id, value) {
+  const db = await getMediaDB();
+  return new Promise((resolve, reject) => {
+    const operation = db.transaction('files', value ? 'readwrite' : 'readonly');
+    const files = operation.objectStore('files');
+    const request = value ? files.put(value, id) : files.get(id);
+    operation.oncomplete = () => resolve(request.result);
+    operation.onabort = operation.onerror = () => reject(operation.error ?? request.error);
+  });
+}
+function updateMediaCaption(item) {
+  if (!item.caption || edit?.id === item.node.id) return;
+  item.caption.hidden = !item.node.media.hasCaption;
+  item.caption.textContent = item.node.media.hasCaption ? item.node.title : '';
+  if (item.node.media.kind === 'image' && item.player) item.player.alt = labelOf(item.node);
+}
+
+function renderMedia(item) {
+  const { node, element, title } = item;
+  const asset = node.media;
+  const signature = asset.id ?? asset.url;
+  if (item.mediaKey === signature) {
+    updateMediaCaption(item);
+    updateCrop(item);
+    return;
+  }
+  item.mediaKey = signature;
+  const player = document.createElement(asset.kind === 'video' ? 'video' : 'img');
+  player.draggable = false;
+  if (asset.kind === 'video') {
+    player.controls = true;
+    player.preload = 'metadata';
+    player.playsInline = true;
+  } else player.alt = labelOf(node);
+  const showFailure = () => {
+    if (item.mediaKey !== signature || !element.contains(player)) return;
+    title.textContent = labelOf(node) + ' · 媒体不可用';
+    element.replaceChildren(title);
+  };
+  player.addEventListener('error', showFailure);
+  item.player = player;
+  const frame = document.createElement('div');
+  frame.className = 'media-frame';
+  item.frame = frame;
+  frame.append(player);
+  const toolbar = document.createElement('div');
+  toolbar.className = 'media-tools';
+  item.mediaTools = toolbar;
+  if (asset.kind === 'image') toolbar.append(actionButton('裁切图片', () => openCrop(item), 'crop'));
+  const handle = actionButton('拖动调整大小', () => {}, 'expand');
+  handle.classList.add('media-resize');
+  resizeMedia(handle, item);
+  const caption = document.createElement('div');
+  caption.className = 'media-caption';
+  item.caption = caption;
+  toolbar.append(handle);
+  element.replaceChildren(frame, toolbar, caption);
+  updateMediaCaption(item);
+  player.addEventListener('load', () => {
+    if (asset.kind === 'image' && player.naturalWidth && !asset.sizedToImage) {
+      const aspect = mediaAspect(item);
+      asset.width = Math.min(item.width, item.height * aspect);
+      asset.height = asset.width / aspect;
+      asset.sizedToImage = true;
+      positionNode(item);
+      draw();
+    }
+    updateCrop(item);
+  });
+  updateCrop(item);
+  const remote = safeURL(asset.url);
+  if (remote) {
+    player.referrerPolicy = 'no-referrer';
+    player.src = remote;
+  } else if (mediaURLs.has(asset.id)) player.src = mediaURLs.get(asset.id);
+  else mediaFile(asset.id).then(file => {
+    if (!file) { showFailure(); return; }
+    if (!mediaURLs.has(asset.id)) mediaURLs.set(asset.id, URL.createObjectURL(file));
+    if (item.mediaKey === signature) player.src = mediaURLs.get(asset.id);
+  }).catch(showFailure);
+}
+function mediaPlacement(node, point, others) {
+  const size = measure(node);
+  const boxes = others.map(other => ({ other, ...measure(other) }));
+  const free = ({ x, y }) => boxes.every(({ other, width, height }) => {
+    const gap = 14;
+    return Math.abs(other.x - x) >= (width + size.width) / 2 + gap ||
+      y - size.height / 2 >= other.y + height / 2 + captionSpace(other) + gap ||
+      y + size.height / 2 <= other.y - height / 2 - gap;
+  });
+  if (free(point)) return point;
+  const directions = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+  const step = Math.max(56, Math.min(size.width, size.height) * .5);
+  for (let ring = 1; ring <= 8; ring++) {
+    for (const [dx, dy] of directions) {
+      const alternative = { x: point.x + dx * ring * step, y: point.y + dy * ring * step };
+      if (free(alternative)) return alternative;
+    }
+  }
+  const right = Math.max(point.x, ...boxes.map(({ other, width }) => other.x + width / 2));
+  return { x: right + size.width / 2 + 20, y: point.y };
+}
+
+function dropMedia(mapId, point, assets, ownerId) {
+  const destination = workspace.maps.find(item => item.id === mapId);
+  if (!destination || !assets.length) return;
+  const created = assets.map((asset, index) => ({
+    id: uid(), x: point.x + (index % 3) * 226, y: point.y + Math.floor(index / 3) * 165, title: asset.title,
+    color: (destination.nodes.length + index) % colors.length,
+    media: { id: asset.id, url: asset.url, source: asset.source, sourceTitle: asset.title, kind: asset.kind, ...(asset.kind === 'video' && { width: 230, height: 151 }) },
+  }));
+  for (const node of created) {
+    if (node.media.kind === 'image' && destination.nodes.some(owner => owner.id === ownerId && !owner.media)) {
+      node.media.ownerId = ownerId;
+    } else {
+      const freeNodes = destination.nodes.filter(other => !other.media?.ownerId);
+      Object.assign(node, mediaPlacement(node, node, freeNodes));
+    }
+    destination.nodes.push(node);
+  }
+  persist();
+  if (map.id === mapId) {
+    multiple.clear();
+    clickAnchor = null;
+    const next = created[0].media.ownerId ?? created[0].id;
+    if (selected === next) render();
+    else selectNode(next);
+    focusBoard();
+  }
+}
+const imageExtension = /\.(?:png|jpe?g|gif|webp|avif|bmp|svg|ico)(?:$|[/?#])/i;
+
+function resolveDraggedURL(value, base) {
+  if (!value) return '';
+  try {
+    return safeURL(new URL(value.trim(), base || location.href).href);
+  } catch {
+    return '';
+  }
+}
+
+function draggedImage(transfer) {
+  const base = window.cubaNativeSource || (panelMode === 'browser' ? previewSourceURL : '');
+  const markup = transfer.getData('text/html');
+  if (markup) {
+    const doc = new DOMParser().parseFromString(markup, 'text/html');
+    const image = doc.querySelector('img');
+    const imageBase = resolveDraggedURL(doc.querySelector('base[href]')?.getAttribute('href'), base) || base;
+    const srcset = image?.getAttribute('srcset')?.split(',')[0]?.trim()?.split(/\s+/)[0];
+    const url = resolveDraggedURL(image?.getAttribute('src') || srcset, imageBase);
+    if (url) return { url, source: base, title: image.getAttribute('alt')?.trim() || '' };
+  }
+  const download = transfer.getData('DownloadURL').match(/^image\/[^:]+:[^:]*:(https?:\/\/.+)$/i);
+  if (download) {
+    const url = safeURL(download[1]);
+    if (url) return { url, source: base };
+  }
+  for (const type of ['text/uri-list', 'text/x-moz-url', 'URL', 'text/plain']) {
+    const candidate = transfer.getData(type).split(/\r?\n/).find(line => line && !line.startsWith('#'));
+    if (!candidate || !imageExtension.test(candidate)) continue;
+    const url = resolveDraggedURL(candidate, base);
+    if (url) return { url, source: base };
+  }
+  return null;
+}
+
+board.addEventListener('dragover', event => {
+  if (event.target?.closest?.('.toolbar, #map-tags')) return;
+  const types = Array.from(event.dataTransfer.types);
+  if (['Files', 'application/x-cuba-media', 'application/x-cuba-web', 'text/html', 'text/uri-list', 'text/plain',
+    'text/x-moz-url', 'URL', 'DownloadURL'].some(type => types.includes(type))) {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  }
+});
+board.addEventListener('drop', async event => {
+  if (event.target?.closest?.('.toolbar, #map-tags')) return;
+  event.preventDefault();
+  finishEdit();
+  const transfer = event.dataTransfer;
+  const point = worldPoint(event);
+  const mapId = map.id;
+  const owner = hitNode(point.x, point.y, new Set(), true);
+  const webResult = transfer.getData('application/x-cuba-web');
+  if (webResult) {
+    try { addWebNode(JSON.parse(webResult), point); } catch { /* Ignore invalid drag data. */ }
+    return;
+  }
+  const transferredFiles = [...transfer.files];
+  if (!transferredFiles.length) for (const entry of transfer.items ?? []) {
+    if (entry.kind === 'file') {
+      const file = entry.getAsFile();
+      if (file) transferredFiles.push(file);
+    }
+  }
+  const files = transferredFiles.filter(file => file.type.startsWith('image/') || file.type === 'video/mp4' ||
+    (!file.type && (/\.mp4$/i.test(file.name) || imageExtension.test(file.name))));
+  if (files.length) {
+    await addLocalFiles(files, mapId, point, owner);
+    return;
+  }
+  try {
+    const payload = JSON.parse(transfer.getData('application/x-cuba-media') || 'null') ?? draggedImage(transfer);
+    const url = safeURL(payload?.url);
+    if (url) {
+      dropMedia(mapId, point, [{ kind: 'image', url, source: safeURL(payload?.source), title: payload?.title || '图片' }], owner);
+      return;
+    }
+    const text = transfer.getData('text/plain').trim();
+    const link = safeURL(text || transfer.getData('text/uri-list').trim());
+    if (link) addWebNode({ url: link, title: new URL(link).hostname }, point);
+    else if (text) {
+      const node = { id: uid(), ...point, title: text.split('\n')[0].slice(0, 46), color: 0, content: { note: text } };
+      map.nodes.push(node);
+      persist();
+      selectNode(node.id);
+    }
+  } catch {
+    // Ignore data that is not a supported image or video.
+  }
+});
+
+let cropEdit = null;
+const fullCrop = { x: 0, y: 0, width: 1, height: 1 };
+
+function mediaAspect(item, crop = item.node.media.crop ?? fullCrop) {
+  const source = item.player;
+  const ratio = source?.naturalWidth && source?.naturalHeight ? source.naturalWidth / source.naturalHeight :
+    (item.node.media.width ?? 184) / (item.node.media.height ?? 135);
+  return clamp(ratio * crop.width / crop.height, .15, 8);
+}
+
+function updateCrop(item) {
+  const player = item.player;
+  if (!player || item.node.media.kind !== 'image') return;
+  const crop = item.node.media.crop;
+  if (cropEdit?.item === item || !crop) {
+    player.style.cssText = '';
+    return;
+  }
+  Object.assign(player.style, {
+    position: 'absolute', width: 100 / crop.width + '%', height: 100 / crop.height + '%',
+    left: -crop.x / crop.width * 100 + '%', top: -crop.y / crop.height * 100 + '%', objectFit: 'fill',
+  });
+}
+
+function updateCropArea() {
+  if (!cropEdit) return;
+  const { item, stage, area, crop } = cropEdit;
+  const width = item.frame.clientWidth, height = item.frame.clientHeight;
+  const aspect = mediaAspect(item, fullCrop);
+  if (width > 0 && height > 0) {
+    const fitWidth = Math.min(width, height * aspect), fitHeight = Math.min(height, width / aspect);
+    Object.assign(stage.style, {
+      left: (width - fitWidth) / 2 + 'px', top: (height - fitHeight) / 2 + 'px',
+      width: fitWidth + 'px', height: fitHeight + 'px',
+    });
+  }
+  Object.assign(area.style, {
+    left: crop.x * 100 + '%', top: crop.y * 100 + '%',
+    width: crop.width * 100 + '%', height: crop.height * 100 + '%',
+  });
+}
+
+function finishCrop(save = false, redraw = true) {
+  if (!cropEdit) return;
+  const { item, stage, toolbar, crop } = cropEdit;
+  cropEdit = null;
+  stage.remove();
+  toolbar.remove();
+  item.element.classList.remove('cropping');
+  item.mediaTools.hidden = false;
+  if (save && byId(item.node.id) === item.node) {
+    item.node.media.crop = crop;
+    item.node.media.height = item.width / mediaAspect(item, crop);
+    persist();
+    render();
+  } else {
+    updateCrop(item);
+    if (redraw) draw();
+  }
+}
+
+function openCrop(item) {
+  if (!item.player?.src || !item.player.naturalWidth || cropEdit?.item === item) return;
+  finishCrop();
+  selectNode(item.node.id);
+  const stage = document.createElement('div');
+  stage.className = 'crop-inline-stage';
+  stage.setAttribute('aria-label', '拖动框选保留的图片区域');
+  const area = document.createElement('div');
+  area.className = 'crop-inline-area';
+  stage.append(area);
+  const toolbar = document.createElement('div');
+  toolbar.className = 'media-tools crop-inline-tools';
+  toolbar.append(
+    actionButton('还原裁切', () => { cropEdit.crop = { ...fullCrop }; updateCropArea(); }, 'undo'),
+    actionButton('完成裁切', () => { finishCrop(true); focusBoard(); }, 'check'),
+    actionButton('取消裁切', () => { finishCrop(); focusBoard(); }, 'close'),
+  );
+  cropEdit = { item, stage, area, toolbar, crop: { ...(item.node.media.crop ?? fullCrop) }, pointer: null };
+  item.frame.append(stage);
+  item.element.append(toolbar);
+  item.element.classList.add('cropping');
+  item.mediaTools.hidden = true;
+  updateCrop(item);
+  updateCropArea();
+
+  function point(event) {
+    const rect = stage.getBoundingClientRect();
+    return { x: clamp((event.clientX - rect.left) / (rect.width || 1), 0, 1),
+      y: clamp((event.clientY - rect.top) / (rect.height || 1), 0, 1) };
+  }
+  stage.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || cropEdit?.item !== item) return;
+    event.preventDefault();
+    event.stopPropagation();
+    cropEdit.pointer = { id: event.pointerId, ...point(event) };
+    stage.setPointerCapture(event.pointerId);
+  });
+  stage.addEventListener('pointermove', event => {
+    const start = cropEdit?.pointer;
+    if (cropEdit?.item !== item || start?.id !== event.pointerId) return;
+    const { x, y } = point(event);
+    if (Math.abs(x - start.x) < .018 || Math.abs(y - start.y) < .018) return;
+    cropEdit.crop = { x: Math.min(x, start.x), y: Math.min(y, start.y), width: Math.abs(x - start.x), height: Math.abs(y - start.y) };
+    updateCropArea();
+  });
+  stage.addEventListener('lostpointercapture', () => { if (cropEdit?.item === item) cropEdit.pointer = null; });
+  stage.addEventListener('click', event => event.stopPropagation());
+  stage.addEventListener('dblclick', event => event.stopPropagation());
+  focusBoard();
+}
+
+function resizeMedia(handle, item) {
+  let size = null;
+  handle.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    event.stopPropagation();
+    event.preventDefault();
+    selectNode(item.node.id);
+    size = { id: event.pointerId, startX: event.clientX, startY: event.clientY, width: item.width, height: item.height,
+      x: item.node.x, y: item.node.y, previous: { width: item.node.media.width, height: item.node.media.height } };
+    handle.setPointerCapture(event.pointerId);
+  });
+  handle.addEventListener('pointermove', event => {
+    if (size?.id !== event.pointerId) return;
+    const ratio = size.height / size.width;
+    const dx = event.clientX - size.startX;
+    const dy = (event.clientY ?? size.startY) - size.startY;
+    const change = (dx - dy * ratio) / (1 + ratio * ratio) / view.scale;
+    const width = clamp(size.width + change, 80, 1300);
+    const height = width * ratio;
+    Object.assign(item.node.media, { width, height });
+    Object.assign(item.node, { x: size.x + (width - size.width) / 2, y: size.y - (height - size.height) / 2 });
+    positionNode(item);
+    draw();
+  });
+  handle.addEventListener('pointerup', () => {
+    if (!size) return;
+    size = null;
+    persist();
+    render();
+  });
+  handle.addEventListener('lostpointercapture', () => {
+    if (!size) return;
+    Object.assign(item.node.media, size.previous);
+    Object.assign(item.node, { x: size.x, y: size.y });
+    size = null;
+    render();
+  });
+}
+
+async function addLocalFiles(files, mapId, point, owner) {
+  const results = await Promise.allSettled(files.map(async file => {
+    const id = uid();
+    const video = file.type === 'video/mp4' || /\.mp4$/i.test(file.name);
+    const blob = !file.type && video ? file.slice(0, file.size, 'video/mp4') : file;
+    await mediaFile(id, blob);
+    return { id, kind: video ? 'video' : 'image', title: file.name || '图片' };
+  }));
+  dropMedia(mapId, point, results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []), owner);
+  if (results.some(result => result.status === 'rejected')) {
+    $('status').textContent = '部分媒体无法保存';
+    $('status').hidden = false;
+  }
+}
+document.addEventListener('paste', event => {
+  if (document.activeElement !== board || document.querySelector('dialog[open]')) return;
+  const images = [...(event.clipboardData?.files ?? [])].filter(file => file.type.startsWith('image/'));
+  if (!images.length) return;
+  event.preventDefault();
+  const node = byId(selected);
+  const point = node ? { x: node.x + 156, y: node.y + 78 } :
+    { x: (viewport.width / 2 - view.x) / view.scale, y: (viewport.height / 2 - view.y) / view.scale };
+  addLocalFiles(images, map.id, point);
+});
+
+new ResizeObserver(() => {
+  const width = board.clientWidth;
+  const height = board.clientHeight;
+  const ratio = devicePixelRatio || 1;
+  if (width === viewport.width && height === viewport.height && ratio === viewport.ratio) return;
+  const first = !viewport.width;
+  view.x += (width - viewport.width) / 2;
+  view.y += (height - viewport.height) / 2;
+  viewport = { width, height, ratio };
+  ink.width = Math.round(width * ratio);
+  ink.height = Math.round(height * ratio);
+  if (first) fit();
+  else draw();
+}).observe(board);
+render();
+if (viewport.width) fit();
+focusBoard();
+
+if (document.fonts) {
+  document.fonts.ready.then(() => { if (!edit && !drag) render(); });
+}

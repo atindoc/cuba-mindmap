@@ -1,0 +1,6 @@
+/__pycache__/
+/pkg/
+/src/
+/release/
+/*.pkg.tar.*
+/dist/blog-index.js

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fdfbf6">
+  <title>cuba-mindmap</title>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <script src="./blog-index.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <main id="board" class="board" aria-label="cuba 思维导图" tabindex="0">
+    <canvas id="ink" aria-hidden="true"></canvas>
+    <div id="node-layer" class="node-layer" role="group" aria-label="知识点和连线">
+      <div id="map-tags" hidden></div>
+    </div>
+    <div class="toolbar">
+      <details id="menu" class="menu">
+        <summary id="main-menu-trigger" class="icon-button" aria-label="菜单" title="菜单" data-icon="more"></summary>
+        <div class="menu-items" role="group" aria-label="画布操作">
+          <button id="new-map"><span data-icon="plus"></span>新建脑图</button>
+          <button id="projects" aria-expanded="false" aria-controls="project-list"><span data-icon="folder"></span>脑图项目</button>
+          <div id="project-list" hidden></div>
+          <input id="workspace-file" type="file" accept=".cuba,.json,application/json" hidden>
+          <button id="selection-menu" aria-expanded="false" aria-controls="selection-choices"><span data-icon="select"></span>框选</button>
+          <div id="selection-choices" hidden><button id="select-box" aria-pressed="false"><span data-icon="select"></span>框选</button><button id="select-lasso" aria-pressed="false"><span data-icon="lasso"></span>套索</button></div>
+          <button id="organize"><span data-icon="tidy"></span>一键整理</button>
+          <button id="focus-mode" aria-pressed="false"><span data-icon="focusView"></span>Zen mode</button>
+          <button id="search-engine-menu" aria-expanded="false" aria-controls="search-engines"><span data-icon="search"></span>搜索引擎</button>
+          <div id="search-engines" hidden></div>
+          <button id="paper-menu" aria-expanded="false" aria-controls="paper-options"><span data-icon="paper"></span>色纸</button>
+          <div id="paper-options" class="paper-options" hidden>
+            <div id="paper-swatches" class="paper-swatches" role="group" aria-label="色纸"></div>
+            <div id="paper-patterns" class="paper-patterns" role="group" aria-label="底纹"></div>
+          </div>
+          <details id="style-menu" class="style-menu">
+            <summary><span data-icon="style"></span>风格</summary>
+            <div class="style-panel" aria-label="连线和节点风格">
+              <div class="style-tabs" role="group" aria-label="风格类型">
+                <button id="style-line-tab" type="button" aria-label="连线" title="连线" data-icon="stroke"></button>
+                <button id="style-node-tab" type="button" aria-label="节点" title="节点" data-icon="shape"></button>
+              </div>
+              <fieldset id="style-controls" aria-label="调节风格">
+                <div id="style-line-controls">
+                  <div id="stroke-samples" class="style-samples stroke-samples" role="group" aria-label="线型"></div>
+                  <div class="style-width">
+                    <button id="style-width-less" type="button" aria-label="减细" title="减细" data-icon="style"></button>
+                    <input id="style-width" type="range" min="0.75" max="5" step="0.25" aria-label="连线粗细">
+                    <button id="style-width-more" type="button" aria-label="加粗" title="加粗" data-icon="plus"></button>
+                  </div>
+                </div>
+                <div id="style-node-controls" hidden>
+                  <div id="shape-samples" class="style-samples shape-samples" role="group" aria-label="节点形状"></div>
+                  <div id="fill-samples" class="style-samples fill-samples" role="group" aria-label="填充"></div>
+                </div>
+                <div class="style-colors" role="group" aria-label="颜色">
+                  <div id="style-swatches" class="style-swatches"></div>
+                  <label class="style-custom" title="自定义颜色"><input id="style-color" type="color" aria-label="自定义颜色"></label>
+                  <button id="style-color-reset" class="style-reset" type="button" aria-label="自动颜色" title="自动颜色" data-icon="undo"></button>
+                </div>
+                <canvas id="style-preview" width="608" height="144" role="img" aria-label="风格实时预览"></canvas>
+              </fieldset>
+            </div>
+          </details>
+          <button id="export-map"><span data-icon="download"></span>导出可编辑脑图</button>
+          <button id="export"><span data-icon="download"></span>导出 Markdown</button>
+          <button id="shortcuts"><span data-icon="keyboard"></span>快捷键</button>
+          <a id="desktop-download" class="desktop-download" href="https://github.com/atindoc/cuba-mindmap/raw/main/release/cuba-mindmap-0.1.0-1-any.pkg.tar.zst" hidden><span data-icon="download"></span>下载本地版</a>
+        </div>
+      </details>
+      <button class="icon-button" id="undo" aria-label="撤销" title="撤销" data-icon="undo"></button>
+      <button class="icon-button" id="redo" aria-label="重做" title="重做" data-icon="redo"></button>
+      <span id="status" role="status" hidden></span>
+    </div>
+    <div id="branch-direction" hidden>
+      <button id="branch-left" aria-label="后续分支向左" title="分支向左 (←)" data-icon="branchLeft"></button>
+      <button id="branch-right" aria-label="后续分支向右" title="分支向右 (→)" data-icon="branchRight"></button>
+    </div>
+    <div id="lasso" hidden></div>
+    <button class="icon-button" id="recenter" aria-label="设为编辑中心" title="设为编辑中心" data-icon="locate"></button>
+  </main>
+
+  <aside id="sidebar" aria-label="搜索与博客">
+    <form id="search-form" class="search-form">
+      <span data-icon="search"></span>
+      <input id="search" aria-label="搜索网页" type="search" autocomplete="off">
+      <button class="icon-button" id="search-close" aria-label="关闭侧栏" title="关闭侧栏" data-icon="close" type="button" hidden></button>
+    </form>
+    <div id="sidebar-body" hidden></div>
+  </aside>
+
+  <dialog id="key-dialog">
+    <form method="dialog" class="dialog-heading"><h1>快捷键</h1><button class="icon-button" aria-label="关闭" data-icon="close"></button></form>
+    <dl id="key-list"></dl>
+    <button id="reset-keys" class="form-button">恢复默认</button>
+    <p id="key-status" role="status" hidden></p>
+  </dialog>
+</body>
+</html>

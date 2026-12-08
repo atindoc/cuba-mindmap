@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=cuba-mindmap
+Comment=Keyboard-first mind maps
+Comment[zh_CN]=键盘优先的手绘脑图
+Exec=cuba-mindmap
+Icon=app.cuba.MindMap
+Terminal=false
+Categories=Office;
+Keywords=mindmap;notes;brainstorm;
+StartupNotify=true
