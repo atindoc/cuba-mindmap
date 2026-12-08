@@ -1,6 +1,7 @@
 """Run cuba with a native browser pane in the same window."""
 
 import json
+import re
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -62,25 +63,30 @@ class Cuba(Gtk.Application):
         self.address = Gtk.Entry(activates_default=False, hexpand=True)
         self.address.set_placeholder_text("网址")
         self.address.connect("activate", lambda entry: self.navigate(entry.get_text().strip()))
-        self.query = Gtk.Entry(activates_default=False, halign=Gtk.Align.END, valign=Gtk.Align.START)
-        self.query.set_margin_top(9)
-        self.query.set_margin_end(12)
-        self.query.set_icon_from_icon_name(Gtk.EntryIconPosition.PRIMARY, "system-search-symbolic")
+        self.query = Gtk.Entry(activates_default=False, hexpand=True)
+        self.query.set_icon_from_icon_name(Gtk.EntryIconPosition.SECONDARY, "system-search-symbolic")
         self.query.get_accessible().set_name("搜索网页")
         self.query.connect("activate", self.submit_search)
-        decorations = Gtk.CssProvider()
-        decorations.load_from_data(b"""
-            entry {
-                border: none;
-                border-bottom: 1px solid #ded6c8;
-                border-radius: 0;
-                background: transparent;
-                box-shadow: none;
-                min-height: 34px;
-                color: #504239;
-            }
-        """)
-        self.query.get_style_context().add_provider(decorations, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.query.connect("icon-press", lambda entry, *_: self.submit_search(entry))
+        self.query.connect("changed", lambda entry: self.send_search(entry, False))
+        self.search_mode = None
+        self.search_tools = Gtk.Box(spacing=4, halign=Gtk.Align.END, valign=Gtk.Align.START)
+        self.search_tools.set_margin_top(9)
+        self.search_tools.set_margin_end(12)
+        self.search_tools.pack_start(self.query, True, True, 0)
+        self.inherit_button = Gtk.Button()
+        ripple = Gtk.Image.new_from_file(str(ASSETS / "themes" / "ripple.svg"))
+        self.inherit_button.add(ripple)
+        ripple.show()
+        self.inherit_button.set_tooltip_text("从父节点继承博客")
+        self.inherit_button.connect("clicked", lambda *_: self.canvas.evaluate_javascript("window.cubaInheritBlog?.()", -1))
+        self.close_button = self.button("window-close-symbolic", "关闭搜索", self.dismiss_search)
+        for button in (self.inherit_button, self.close_button):
+            button.set_no_show_all(True)
+            self.search_tools.pack_start(button, False, False, 0)
+        self.search_style = Gtk.CssProvider()
+        self.query.get_style_context().add_provider(self.search_style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.set_search_theme({})
 
         bar = Gtk.Box(spacing=4)
         bar.set_border_width(6)
@@ -91,7 +97,6 @@ class Cuba(Gtk.Application):
         ):
             bar.pack_start(self.button(icon, name, action), False, False, 0)
         bar.pack_start(self.address, True, True, 0)
-        bar.pack_start(self.button("window-close-symbolic", "关闭网页", self.close_browser), False, False, 0)
         self.panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.panel.set_margin_top(53)
         self.panel.pack_start(bar, False, False, 0)
@@ -103,7 +108,7 @@ class Cuba(Gtk.Application):
         self.panel.connect("size-allocate", self.size_search_to_panel)
         overlay = Gtk.Overlay()
         overlay.add(self.split)
-        overlay.add_overlay(self.query)
+        overlay.add_overlay(self.search_tools)
         overlay.connect("size-allocate", self.size_search_when_closed)
         window = Gtk.ApplicationWindow(application=self, title="cuba-mindmap")
         window.set_icon_from_file(str(ASSETS / "icon.svg"))
@@ -145,6 +150,19 @@ class Cuba(Gtk.Application):
         except (ValueError, TypeError):
             return
         if isinstance(payload, dict):
+            if isinstance(payload.get("theme"), dict):
+                self.set_search_theme(payload["theme"])
+                return
+            controls = payload.get("searchControls")
+            if isinstance(controls, dict):
+                self.search_mode = controls.get("mode")
+                if isinstance(controls.get("term"), str) and self.query.get_text() != controls["term"]:
+                    self.query.set_text(controls["term"])
+                self.inherit_button.set_visible(controls.get("inherit") is True)
+                self.close_button.set_visible(bool(self.search_mode) or self.panel.get_visible())
+                if controls.get("focus") is True:
+                    self.query.grab_focus()
+                return
             if payload.get("closeBrowser") is True:
                 self.close_browser()
                 return
@@ -163,17 +181,39 @@ class Cuba(Gtk.Application):
             self.navigate(payload.get("url"))
 
     def submit_search(self, entry):
-        term = entry.get_text().strip()
-        if term and self.canvas.get_uri() == APP_URI:
-            self.canvas.evaluate_javascript("window.cubaDesktopSearch?.(" + json.dumps(term) + ")", -1)
+        if entry.get_text().strip():
+            self.send_search(entry, True)
+        else:
+            entry.grab_focus()
+
+    def send_search(self, entry, commit):
+        if self.canvas.get_uri() == APP_URI:
+            args = json.dumps(entry.get_text()) + ", " + json.dumps(commit)
+            self.canvas.evaluate_javascript("window.cubaDesktopSearch?.(" + args + ")", -1)
+
+    def dismiss_search(self):
+        self.close_browser()
+        self.canvas.evaluate_javascript("window.cubaCloseSearch?.()", -1)
+
+    def set_search_theme(self, theme):
+        def color(key, default):
+            value = theme.get(key)
+            return value if isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", value) else default
+        ink, surface = color("ink", "#504239"), color("surface", "#fcfaf5")
+        self.search_style.load_from_data(f"""
+            entry {{
+                border: none; border-bottom: 1px solid {ink}; border-radius: 0;
+                background: {surface}; box-shadow: none; min-height: 34px; color: {ink};
+            }}
+        """.encode())
 
     def size_search_to_panel(self, panel, allocation):
         if panel.get_visible() and allocation.width > 100:
-            self.query.set_size_request(allocation.width - 24, -1)
+            self.search_tools.set_size_request(allocation.width - 24, -1)
 
     def size_search_when_closed(self, _overlay, allocation):
         if not self.panel.get_visible():
-            self.query.set_size_request(self.default_panel_width(allocation.width) - 24, -1)
+            self.search_tools.set_size_request(self.default_panel_width(allocation.width) - 24, -1)
 
     @staticmethod
     def default_panel_width(width):
@@ -187,9 +227,11 @@ class Cuba(Gtk.Application):
             width = self.split.get_allocated_width()
             self.split.set_position(width - self.default_panel_width(width))
         self.browser.load_uri(url)
+        self.close_button.show()
 
     def close_browser(self):
         self.panel.hide()
+        self.close_button.set_visible(bool(self.search_mode))
         self.set_drag_source(None)
         self.canvas.grab_focus()
 

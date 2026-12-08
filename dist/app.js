@@ -1,7 +1,6 @@
 const icons = {
   check: '<path d="m5 12 4 4 10-10"/>',
   blogRipple: '<circle cx="12" cy="12" r="2.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="5.7" opacity=".75"/><circle cx="12" cy="12" r="9.4" opacity=".36"/>',
-  comment: '<path d="M6 5h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6l-4.5 3v-3H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M8 10h8m-8 3h5"/>',
   tagEntry: '<path d="m3 8 4 4-4 4m7 0h12"/>',
   style: '<path d="M3 12h18" stroke-width="2.45"/>',
   stroke: '<path d="M21 12H4m5-5-5 5 5 5"/>',
@@ -49,6 +48,7 @@ const ink = $('ink');
 const ctx = ink.getContext('2d');
 const menu = $('menu');
 const catalog = globalThis.cubaBlogIndex ?? [];
+const themes = globalThis.cubaThemes ?? {};
 const STORAGE = 'cuba.workspace.v2';
 const LEGACY = 'cuba.map.v1';
 const colors = ['#a36937', '#547e72', '#845c91', '#ae6658', '#57758f'];
@@ -63,7 +63,8 @@ const keys = {
   parent: { label: '选中父节点', bind: 'Shift+Tab' },
   source: { label: '打开／关闭博客', bind: 'D' },
   comment: { label: '编辑节点评论', bind: 'O' },
-  search: { label: '搜索选中节点', bind: 'S' },
+  blog: { label: '打开／关闭博客（备用）', bind: 'B' },
+  search: { label: '搜索并跳转节点', bind: 'S' },
   branchLeft: { label: '分支向左', bind: 'ArrowLeft' },
   branchRight: { label: '分支向右', bind: 'ArrowRight' },
   lasso: { label: '套索', bind: 'L' },
@@ -136,6 +137,7 @@ let workspace = load();
 let map = workspace.maps.find(item => item.id === workspace.current) ?? workspace.maps[0];
 let selected = null;
 let commentDraft = null;
+let shownComment = null;
 let activeEdge = null;
 let clickAnchor = null;
 let branchLink = null;
@@ -229,8 +231,10 @@ function clamp(value, low, high) { return Math.max(low, Math.min(high, value)); 
 
 function measure(node, value = labelOf(node)) {
   if (node.media) return { width: node.media.width ?? 184, height: node.media.height ?? 135 };
-  const fontSize = node.main ? 30 : 20;
-  ctx.font = (node.main ? '700 ' : '550 ') + fontSize + 'px "Noto Serif CJK SC", "Songti SC", Georgia, serif';
+  const theme = selectedTheme();
+  const fontSize = node.main ? theme?.rootSize ?? 30 : theme?.size ?? 20;
+  const fallback = '"Noto Serif CJK SC", "Songti SC", Georgia, serif';
+  ctx.font = (node.main ? '700 ' : '550 ') + fontSize + 'px ' + (node.main ? theme?.rootFont ?? theme?.font ?? fallback : theme?.font ?? fallback);
   const lines = value.split('\n');
   const longest = Math.max(...lines.map(line => ctx.measureText(line).width));
   const width = clamp(longest + (node.main ? 60 : 36), node.main ? 184 : 84, node.main ? 410 : 300);
@@ -330,7 +334,7 @@ function roundedRoute(path) {
   for (let i = 1; i < clean.length - 1; i++) {
     const a = clean[i - 1], p = clean[i], b = clean[i + 1];
     const inLength = pointDistance(a, p), outLength = pointDistance(p, b);
-    const radius = Math.min(11, inLength * .3, outLength * .3);
+    const radius = Math.min(selectedTheme()?.angular ? 5 : 11, inLength * .3, outLength * .3);
     const start = { x: p.x + (a.x - p.x) * radius / inLength, y: p.y + (a.y - p.y) * radius / inLength };
     const end = { x: p.x + (b.x - p.x) * radius / outLength, y: p.y + (b.y - p.y) * radius / outLength };
     commands.push(['lineTo', start.x, start.y], ['quadraticCurveTo', p.x, p.y, end.x, end.y]);
@@ -431,7 +435,7 @@ function chooseRoute(edge, from, to) {
     const direct = { samples, commands: [['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, b.x, b.y]] };
     const bias = (ia + ib) * (edge.branch ? 52 : 27);
     if (!fallback) fallback = { ...direct, a, b };
-    if (facing > 7 && approaching > 7) {
+    if (facing > 7 && approaching > 7 && (!selectedTheme()?.angular || Math.abs(a.x - b.x) < 3 || Math.abs(a.y - b.y) < 3)) {
       evaluate(direct, a, b, pointDistance(a, b) + bias);
       if (best && !ia && !ib) return best;
     }
@@ -470,7 +474,7 @@ function chooseRoute(edge, from, to) {
 function edgeGeometry(edge) {
   if (!isVisible(edge.from) || !isVisible(edge.to) || (focusMode && edge.to === focusModeNode)) return null;
   if (photoOwner(byId(edge.from)) || photoOwner(byId(edge.to))) return null;
-  const key = [edge.from, edge.to, Boolean(edge.branch), edge.startSide ?? 'auto', Boolean(edge.fixedStart), edge.startPort, edge.startOffset].join('/');
+  const key = [edge.from, edge.to, Boolean(edge.branch), edge.startSide ?? 'auto', Boolean(edge.fixedStart), edge.startPort, edge.startOffset, mapAppearance().theme].join('/');
   const cached = routeCache.get(edge.id);
   if (cached?.revision === routeRevision && cached.key === key) return cached.geometry;
   const from = nodes.get(edge.from), to = nodes.get(edge.to);
@@ -493,11 +497,11 @@ const palettes = {
   mono: { ink: ['#373737', '#585858', '#484848', '#666', '#2c2c2c'], brush: ['#d5d5d5', '#dedede', '#cfcfcf', '#e2e2e2', '#c5c5c5'] },
 };
 const paperKinds = new Set(['cream', 'white', 'blue', 'mint', 'dark']);
-const gridKinds = new Set(['dots', 'lines', 'blank']);
-const shapeKinds = new Set(['underline', 'rect', 'round', 'diamond', 'ellipse']);
-const styleMenu = $('style-menu');
+const gridKinds = new Set(['dots', 'lines', 'blank', 'grain']);
+const shapeKinds = new Set(['underline', 'rect', 'round', 'diamond', 'ellipse', 'plain']);
 
 function mapAppearance() { return map.appearance ?? {}; }
+function selectedTheme() { return themes[mapAppearance().theme] ?? null; }
 
 function canvasPaper() {
   const paper = mapAppearance().paper;
@@ -507,17 +511,18 @@ function canvasPaper() {
 function nodePaint(node, includeLocalColor = true) {
   const global = mapAppearance();
   const local = node?.appearance ?? {};
-  const scheme = palettes[global.palette] ?? palettes.original;
+  const theme = selectedTheme();
+  const scheme = theme ? { ink: theme.ink, brush: theme.fill } : palettes[global.palette] ?? palettes.original;
   const index = (node?.color ?? 0) % scheme.ink.length;
-  const custom = (includeLocalColor && local.color) || global.color;
-  const dark = canvasPaper() === 'dark';
-  const shape = local.shape ?? global.shape;
+  const custom = !theme && ((includeLocalColor && local.color) || global.color);
+  const dark = !theme && canvasPaper() === 'dark';
+  const shape = theme ? theme.shapes?.[index] ?? theme.shape : local.shape ?? global.shape;
   return {
     color: custom || (dark ? scheme.brush[index] : scheme.ink[index]),
     brush: custom || scheme.brush[index],
     custom: Boolean(custom),
-    shape: node?.main ? 'ellipse' : shapeKinds.has(shape) ? shape : 'underline',
-    fill: local.fill ?? global.fill ?? 'brush',
+    shape: node?.main ? theme?.rootShape ?? 'ellipse' : shapeKinds.has(shape) ? shape : 'underline',
+    fill: theme?.pigment ?? local.fill ?? global.fill ?? 'brush',
   };
 }
 
@@ -526,242 +531,37 @@ function linePaint(edge) {
   const style = edge.appearance ?? {};
   const base = nodePaint(source?.main ? target : source, false);
   const defaults = mapAppearance();
-  const width = style.width ?? source?.appearance?.width ?? defaults.width;
-  const size = Number(width) || (source?.main ? 1.65 : 1.25);
-  const type = style.stroke ?? source?.appearance?.stroke ?? defaults.stroke;
-  return { color: style.color ?? source?.appearance?.lineColor ?? defaults.color ?? base.color, width: size, dash: type === 'dash' ? [7, 5] : type === 'dot' ? [1, 5] : [] };
+  const theme = selectedTheme();
+  const width = theme ? (source?.main ? theme.trunkWidth ?? theme.width : theme.width) :
+    style.width ?? source?.appearance?.width ?? defaults.width;
+  const type = !theme && (style.stroke ?? source?.appearance?.stroke ?? defaults.stroke);
+  const color = theme ? base.color : style.color ?? source?.appearance?.lineColor ?? defaults.color ?? base.color;
+  return { color, width: Number(width) || (source?.main ? 1.65 : 1.25), dash: type === 'dash' ? [7, 5] : type === 'dot' ? [1, 5] : [] };
 }
 
-let appearanceMode = 'node';
-const inkSwatches = [
-  ['朱红', '#c53432'], ['柿橙', '#b65b12'], ['金黄', '#9a700c'], ['草绿', '#327447'],
-  ['青绿', '#00867c'], ['海蓝', '#315ddb'], ['葡萄紫', '#7846b4'], ['玫红', '#ac3d71'], ['墨黑', '#37363a'],
-];
-
-function styleNodes() {
-  const ids = multiple.size ? multiple : selected ? [selected] : [];
-  return [...ids].map(byId).filter(node => node && !node.media);
-}
-
-function createStyleSample(id, value, label, extra, handler) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.dataset.value = value;
-  button.title = label;
-  button.setAttribute('aria-label', label);
-  button.innerHTML = '<span aria-hidden="true"></span>';
-  if (extra) button.style.setProperty('--sample-color', extra);
-  button.addEventListener('click', handler);
-  $(id).append(button);
-}
-
-function setAppearanceField(target, field, value) {
-  target.appearance ??= {};
-  if (value === null || value === 'auto') delete target.appearance[field];
-  else target.appearance[field] = value;
-  if (!Object.keys(target.appearance).length) delete target.appearance;
-}
-
-function nextAppearance(mode) {
-  return workspace.nextStyle?.[mode]?.appearance ?? {};
-}
-
-function newAppearance(mode) {
-  const source = nextAppearance(mode);
-  return Object.keys(source).length ? { appearance: { ...source } } : {};
-}
-
-function applyStyle(field, value) {
-  const edge = edgeById(activeEdge);
-  const selectedNodes = styleNodes();
-  if (!(appearanceMode === 'line' && edge) && selectedNodes.length === 0) {
-    workspace.nextStyle ??= {};
-    workspace.nextStyle[appearanceMode] ??= {};
-    setAppearanceField(workspace.nextStyle[appearanceMode], field, value);
-    persist(false);
-    updateStyleControls();
-    return;
-  }
-  if (appearanceMode === 'line' && edge) {
-    setAppearanceField(edge, field, value);
-  } else if (appearanceMode === 'line') {
-    const ids = new Set(selectedNodes.map(node => node.id));
-    for (const node of selectedNodes) setAppearanceField(node, field === 'color' ? 'lineColor' : field, value);
-    for (const edge of map.edges) if (ids.has(edge.from)) setAppearanceField(edge, field, value);
-  } else {
-    for (const node of selectedNodes) {
-      if (field === 'shape' && node.main) continue;
-      setAppearanceField(node, field, value);
-    }
-  }
-  if (field === 'shape') routeRevision++;
-  persist();
-  render();
-}
-
-function applyPaper(field, value) {
-  setAppearanceField(map, field, value);
-  persist();
-  render();
-}
-
-function setSampleActive(group, value) {
-  for (const item of $(group).children) item.setAttribute('aria-pressed', String(item.dataset.value === value));
-}
-
-function renderStylePreview(overrides = {}) {
-  if (!styleMenu.open) return;
-  const preview = $('style-preview');
-  const pen = preview.getContext('2d');
-  const w = preview.width / 2, h = preview.height / 2;
-  const node = styleNodes()[0];
-  const connected = edgeById(activeEdge) ?? (node && map.edges.find(edge => edge.from === node.id));
-  const sampleNode = node ?? { color: 0, appearance: nextAppearance('node') };
-  const paint = nodePaint(sampleNode);
-  const line = connected ? linePaint(connected) : {
-    color: node?.appearance?.lineColor ?? nextAppearance('line').color ?? nodePaint(sampleNode, false).color,
-    width: Number(node?.appearance?.width ?? nextAppearance('line').width) || 1.25,
-    dash: [],
-  };
-  if (!connected) {
-    const stroke = node?.appearance?.stroke ?? nextAppearance('line').stroke ?? mapAppearance().stroke;
-    line.dash = stroke === 'dash' ? [7, 5] : stroke === 'dot' ? [1, 5] : [];
-  }
-  const isLine = appearanceMode === 'line';
-  if (overrides.width !== undefined) line.width = Number(overrides.width);
-  if (overrides.color) {
-    if (isLine) line.color = overrides.color;
-    else paint.color = paint.brush = overrides.color;
-  }
-  preview.setAttribute('aria-label', isLine ? '连线风格预览' : '节点风格预览');
-  pen.setTransform(2, 0, 0, 2, 0, 0);
-  pen.clearRect(0, 0, w, h);
-  pen.lineJoin = 'round';
-  pen.lineCap = 'round';
-  if (isLine) {
-    const tip = w * .23;
-    pen.strokeStyle = line.color;
-    pen.lineWidth = line.width;
-    pen.setLineDash(line.dash);
-    pen.beginPath();
-    pen.moveTo(w * .77, h * .5);
-    pen.lineTo(tip, h * .5);
-    pen.stroke();
-    pen.setLineDash([]);
-    pen.beginPath();
-    pen.moveTo(tip + 7, h * .5 - 4.5);
-    pen.lineTo(tip, h * .5);
-    pen.lineTo(tip + 7, h * .5 + 4.5);
-    pen.stroke();
-    return;
-  }
-  const x = w / 2, y = h / 2;
-  if (paint.fill === 'solid') {
-    outlineNode(paint.shape, x, y, 94, 41, 0, pen);
-    pen.fillStyle = paint.brush;
-    pen.globalAlpha = .4;
-    pen.fill();
-    pen.globalAlpha = 1;
-  } else if (paint.fill === 'brush') {
-    pen.lineWidth = paint.shape === 'diamond' ? 9 : 15;
-    pen.strokeStyle = paint.brush;
-    pen.globalAlpha = .55;
-    const half = paint.shape === 'diamond' ? 20 : 34;
-    pen.beginPath();
-    pen.moveTo(x - half, y + 1);
-    pen.quadraticCurveTo(x, y - 2, x + half, y);
-    pen.stroke();
-    pen.globalAlpha = 1;
-  }
-  pen.strokeStyle = paint.color;
-  pen.lineWidth = 1.25;
-  if (paint.shape === 'underline') {
-    pen.beginPath();
-    pen.moveTo(x - 43, y + 13);
-    pen.quadraticCurveTo(x - 2, y + 12, x + 43, y + 13);
-  } else outlineNode(paint.shape, x, y, 94, 41, 0, pen);
-  pen.stroke();
-}
-
-function updateWidthPreview(value) {
-  const width = $('style-width');
-  const track = (Number(value) - Number(width.min)) / (Number(width.max) - Number(width.min)) * 100;
-  width.style.setProperty('--track', track + '%');
-  width.setAttribute('aria-valuetext', Number(value) + ' 像素');
-  $('stroke-samples').style.setProperty('--sample-width', Math.max(1, Number(value)) + 'px');
-}
-
-function updateStyleControls() {
+function applyTheme() {
   const defaults = mapAppearance();
+  const theme = selectedTheme();
+  const id = theme ? defaults.theme : 'cuba';
+  document.body.dataset.theme = board.dataset.theme = id;
   board.dataset.paper = canvasPaper();
-  board.dataset.grid = gridKinds.has(defaults.grid) ? defaults.grid : 'dots';
-  setSampleActive('paper-swatches', board.dataset.paper);
-  setSampleActive('paper-patterns', board.dataset.grid);
-  if (!styleMenu.open) return;
-
-  const edge = edgeById(activeEdge);
-  const selectedNodes = styleNodes();
-  const node = selectedNodes[0];
-  const target = appearanceMode === 'line' && edge ? edge : node;
-  const local = target ? target.appearance ?? {} : nextAppearance(appearanceMode);
-  const line = appearanceMode === 'line';
-  $('style-line-controls').hidden = !line;
-  $('style-node-controls').hidden = line;
-  $('style-line-tab').setAttribute('aria-pressed', String(line));
-  $('style-node-tab').setAttribute('aria-pressed', String(!line));
-  const color = line && target && !edge ? local.lineColor : local.color;
-  const fallbackColor = target ? (line && edge ? linePaint(edge).color : nodePaint(node).color) : '#a36937';
-  $('style-color').value = color || fallbackColor;
-  $('style-color-reset').disabled = !color;
-  setSampleActive('style-swatches', color);
-  setSampleActive('stroke-samples', local.stroke ?? defaults.stroke ?? 'solid');
-  const width = line && edge ? linePaint(edge).width : Number(local.width ?? defaults.width) || 1.25;
-  $('style-width').value = width;
-  updateWidthPreview(width);
-  setSampleActive('shape-samples', node?.main ? 'ellipse' : local.shape ?? defaults.shape ?? 'underline');
-  for (const button of $('shape-samples').children) button.disabled = Boolean(target) && !selectedNodes.some(node => !node.main);
-  setSampleActive('fill-samples', local.fill ?? defaults.fill ?? 'brush');
-  renderStylePreview();
+  board.dataset.themedPaper = String(Boolean(theme));
+  board.dataset.grid = theme?.grid ?? (gridKinds.has(defaults.grid) ? defaults.grid : 'dots');
+  for (const [property, value] of Object.entries({
+    'theme-paper': theme?.paper, 'theme-grid': theme?.texture, 'theme-ink': theme?.text,
+    'theme-font': theme?.font, 'theme-root-font': theme?.rootFont ?? theme?.font,
+    'theme-size': theme?.size && theme.size + 'px', 'theme-root-size': theme?.rootSize && theme.rootSize + 'px',
+    'theme-surface': theme?.surface ?? theme?.paper, 'theme-accent': theme?.ink[0],
+  })) {
+    if (value) document.body.style.setProperty('--' + property, value);
+    else document.body.style.removeProperty('--' + property);
+  }
+  for (const button of $('theme-options').children) button.setAttribute('aria-pressed', String(button.dataset.value === id));
+  if (nativeBrowser && sentTheme !== id) {
+    sentTheme = id;
+    nativeBrowser.postMessage(JSON.stringify({ theme: { ink: theme?.text, surface: theme?.surface ?? theme?.paper } }));
+  }
 }
-
-for (const [value, label] of [['cream', '暖白'], ['white', '纯白'], ['blue', '雾蓝'], ['mint', '浅绿'], ['dark', '深墨']]) {
-  createStyleSample('paper-swatches', value, label, null, () => applyPaper('paper', value));
-}
-for (const [value, label] of [['dots', '点阵'], ['lines', '网格'], ['blank', '纯色']]) {
-  createStyleSample('paper-patterns', value, label, null, () => applyPaper('grid', value));
-}
-for (const [value, label] of [['solid', '实线'], ['dash', '虚线'], ['dot', '点线']]) {
-  createStyleSample('stroke-samples', value, label, null, () => applyStyle('stroke', value));
-}
-for (const [value, label] of [['underline', '无边框'], ['round', '圆角框'], ['ellipse', '椭圆']]) {
-  createStyleSample('shape-samples', value, label, null, () => applyStyle('shape', value));
-}
-for (const [value, label] of [['none', '无填充'], ['brush', '笔刷'], ['solid', '色块']]) {
-  createStyleSample('fill-samples', value, label, null, () => applyStyle('fill', value));
-}
-for (const [label, color] of inkSwatches) createStyleSample('style-swatches', color, label, color, () => applyStyle('color', color));
-
-$('style-width').addEventListener('input', event => {
-  updateWidthPreview(event.target.value);
-  renderStylePreview({ width: event.target.value });
-});
-$('style-width').addEventListener('change', event => applyStyle('width', event.target.value));
-$('style-width-less').addEventListener('click', () => applyStyle('width', clamp(Number($('style-width').value) - .25, .75, 5)));
-$('style-width-more').addEventListener('click', () => applyStyle('width', clamp(Number($('style-width').value) + .25, .75, 5)));
-$('style-color').addEventListener('input', event => renderStylePreview({ color: event.target.value }));
-$('style-color').addEventListener('change', event => applyStyle('color', event.target.value));
-$('style-color-reset').addEventListener('click', () => applyStyle('color', null));
-$('style-line-tab').addEventListener('click', () => { appearanceMode = 'line'; updateStyleControls(); });
-$('style-node-tab').addEventListener('click', () => { appearanceMode = 'node'; updateStyleControls(); });
-styleMenu.addEventListener('toggle', () => {
-  if (!styleMenu.open) return;
-  closeSubmenu('project-list', 'projects');
-  closeSubmenu('selection-choices', 'selection-menu');
-  closeSubmenu('search-engines', 'search-engine-menu');
-  closeSubmenu('paper-options', 'paper-menu');
-  appearanceMode = activeEdge ? 'line' : 'node';
-  updateStyleControls();
-});
 
 function drawEdge(edge, g) {
   const { x, y, commands } = g;
@@ -782,14 +582,34 @@ function drawEdge(edge, g) {
     trace();
     ctx.globalAlpha = 1;
   }
+  const theme = selectedTheme();
+  if (theme?.glow) {
+    ctx.strokeStyle = paint.color;
+    ctx.globalAlpha = .24;
+    ctx.lineWidth = paint.width + 5;
+    trace();
+    ctx.globalAlpha = 1;
+  }
+  if (theme?.pipe) {
+    ctx.strokeStyle = '#533419';
+    ctx.lineWidth = paint.width + 2;
+    trace();
+  }
   ctx.strokeStyle = paint.color;
   ctx.lineWidth = paint.width;
   ctx.setLineDash(paint.dash);
   trace();
-  const wobble = roughness(edge.id);
-  ctx.globalAlpha = .25;
-  ctx.lineWidth = .7;
-  trace(wobble * .8, .8);
+  if (theme?.pipe) {
+    ctx.strokeStyle = '#f8d49b';
+    ctx.globalAlpha = .65;
+    ctx.lineWidth = .75;
+    trace(0, -.65);
+  }
+  if (theme?.rough !== false) {
+    ctx.globalAlpha = .25;
+    ctx.lineWidth = .7;
+    trace(roughness(edge.id) * .8, .8);
+  }
   ctx.setLineDash([]);
   ctx.globalAlpha = 1;
 }
@@ -798,6 +618,13 @@ function drawArrow(edge, g) {
   const { endX, endY, tx, ty } = g;
   const paint = linePaint(edge);
   ctx.strokeStyle = paint.color;
+  if (selectedTheme()?.glow) {
+    ctx.fillStyle = paint.color;
+    ctx.beginPath();
+    ctx.arc(endX, endY, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
   const tip = 7 + paint.width;
   ctx.lineWidth = Math.max(1.25, paint.width * .89);
   ctx.beginPath();
@@ -824,15 +651,21 @@ function outlineNode(shape, x, y, width, height, extra = 0, pen = ctx) {
 function drawNode({ node, width, height }) {
   const { x, y } = node;
   const paint = nodePaint(node);
+  const theme = selectedTheme();
   const active = node.id === selected || multiple.has(node.id) || drag?.target === node.id;
   const branch = branchNodes.has(node.id);
   const underline = y + height * .33;
   const left = x - width * .44, right = x + width * .44;
   const brushVisible = paint.fill === 'brush' && !node.main && (paint.shape !== 'underline' || branch || node.pack || active);
   if (!node.media) {
+    if (theme?.shadow && paint.shape !== 'plain') {
+      ctx.fillStyle = paint.color;
+      outlineNode(paint.shape, x + theme.shadow, y + theme.shadow, width, height);
+      ctx.fill();
+    }
     if (paint.fill === 'solid') {
       ctx.fillStyle = paint.brush;
-      ctx.globalAlpha = canvasPaper() === 'dark' ? .24 : .45;
+      ctx.globalAlpha = theme?.fillOpacity ?? (canvasPaper() === 'dark' ? .24 : .45);
       outlineNode(paint.shape, x, y, width, height);
       ctx.fill();
       ctx.globalAlpha = 1;
@@ -847,13 +680,28 @@ function drawNode({ node, width, height }) {
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
-    ctx.strokeStyle = node.main && !paint.custom && (mapAppearance().palette ?? 'original') === 'original'
+    ctx.strokeStyle = node.main && !theme && !paint.custom && (mapAppearance().palette ?? 'original') === 'original'
       ? canvasPaper() === 'dark' ? '#e1ab81' : '#976440' : paint.color;
-    if (paint.shape !== 'underline') {
-      ctx.lineWidth = node.main ? active ? 2 : 1.6 : 1.25;
+    if (paint.shape !== 'underline' && paint.shape !== 'plain') {
+      ctx.lineWidth = theme?.outline ?? (node.main ? active ? 2 : 1.6 : 1.25);
       outlineNode(paint.shape, x, y, width, height);
       ctx.stroke();
-    } else {
+      if (theme?.trim === 'rivets') {
+        ctx.fillStyle = paint.color;
+        for (const side of [-1, 1]) {
+          ctx.beginPath();
+          ctx.arc(x + side * (width / 2 - 12), y, 2.05, 0, 2 * Math.PI);
+          ctx.fill();
+        }
+      } else if (theme?.trim === 'wave' && node.main) {
+        const markY = y + height * .28;
+        ctx.beginPath();
+        ctx.moveTo(x - 15, markY);
+        ctx.quadraticCurveTo(x - 7, markY - 6, x, markY);
+        ctx.quadraticCurveTo(x + 7, markY + 6, x + 15, markY);
+        ctx.stroke();
+      }
+    } else if (paint.shape === 'underline') {
       ctx.lineWidth = .95;
       ctx.beginPath();
       ctx.moveTo(left, underline);
@@ -956,32 +804,16 @@ function nodeFooter(item) {
   return item.photoFooter ?? { x: item.node.x, y: item.node.y + item.height / 2 + captionSpace(item.node) + 10 };
 }
 
-function syncCommentButton(item) {
-  if (!item.node.comment) {
-    item.comment?.remove();
-    item.comment = null;
-    return;
-  }
-  if (!item.comment) {
-    item.comment = actionButton('查看评论', () => toggleComment(item.node.id), 'comment');
-    item.comment.classList.add('node-comment');
-    layer.append(item.comment);
-  }
-  item.comment.title = item.node.comment;
-}
-
 function positionComments(tagSpace) {
-  for (const item of nodes.values()) {
-    if (!item.comment && commentDraft?.node.id !== item.node.id) continue;
-    const { x, y } = nodeFooter(item);
-    const top = y + (selected === item.node.id ? tagSpace : 0);
-    const open = commentDraft?.node.id === item.node.id;
-    if (item.comment) {
-      item.comment.hidden = item.element.hidden || open;
-      Object.assign(item.comment.style, { left: x + 'px', top: top + 'px' });
-    }
-    if (open) Object.assign(commentDraft.element.style, { left: x + 'px', top: top + 'px' });
-  }
+  const preview = $('comment-preview');
+  const item = nodes.get(commentDraft?.node.id ?? shownComment);
+  preview.hidden = Boolean(commentDraft) || item?.node.id !== selected || !item?.node.comment || item.element.hidden;
+  if (!item || (preview.hidden && !commentDraft)) return;
+  const { x, y } = nodeFooter(item);
+  const element = commentDraft?.element ?? preview;
+  if (!commentDraft && preview.textContent !== item.node.comment) preview.textContent = item.node.comment;
+  element.style.left = x + 'px';
+  element.style.top = y + tagSpace + 'px';
 }
 
 function finishComment(cancel = false) {
@@ -995,8 +827,7 @@ function finishComment(cancel = false) {
     else delete node.comment;
     persist();
   }
-  const item = nodes.get(node.id);
-  if (item) syncCommentButton(item);
+  shownComment = node.comment ? node.id : null;
   draw();
 }
 
@@ -1029,6 +860,8 @@ function toggleComment(id = selected) {
   draw();
   input.focus();
 }
+
+$('comment-preview').addEventListener('click', () => toggleComment(shownComment));
 
 function editFocus() {
   return byId(map.focusId) ?? map.nodes.find(node => node.main) ?? map.nodes[0];
@@ -1191,8 +1024,10 @@ function positionNode(item, text) {
     item.routeKey = routeKey;
     routeRevision++;
   }
-  element.style.left = node.x - width / 2 + 'px';
-  element.style.top = node.y - height / 2 + 'px';
+  if (!photoOwner(node) || (drag?.moved && drag.node === node && !drag.groupMove)) {
+    element.style.left = node.x - width / 2 + 'px';
+    element.style.top = node.y - height / 2 + 'px';
+  }
   element.style.width = width + 'px';
   element.style.height = height + 'px';
 }
@@ -1287,7 +1122,6 @@ function render() {
   for (const [id, item] of nodes) {
     if (nodeIds.has(id)) continue;
     item.element.remove();
-    item.comment?.remove();
     nodes.delete(id);
     routeRevision++;
   }
@@ -1326,10 +1160,9 @@ function render() {
       else if (title.parentNode !== element) element.replaceChildren(title);
     }
     positionNode(item, edit?.id === node.id ? edit.input.value : undefined);
-    syncCommentButton(item);
   }
   document.title = map.title + ' · ' + (onlineEdition ? 'cuba-mindmap 在线版' : 'cuba-mindmap');
-  updateStyleControls();
+  applyTheme();
   renderTags();
   historyButtons();
   draw();
@@ -1352,16 +1185,21 @@ function fit() {
   draw();
 }
 
-function ensureVisible(node) {
+function ensureVisible(node, track = false) {
   const item = nodes.get(node.id);
   if (!item) return;
   const x = view.x + node.x * view.scale;
   const y = view.y + node.y * view.scale;
-  const bx = Math.min(viewport.width / 2, item.width * view.scale / 2 + 20);
-  const by = Math.min(viewport.height / 2, item.height * view.scale / 2 + 40);
-  view.x += clamp(x, bx, viewport.width - bx) - x;
-  view.y += clamp(y, by, viewport.height - by) - y;
-  draw();
+  const bx = Math.min(viewport.width / 2, Math.max(item.width * view.scale / 2 + 20, track ? viewport.width * .27 : 0));
+  const by = Math.min(viewport.height / 2, Math.max(item.height * view.scale / 2 + 40, track ? viewport.height * .23 : 0));
+  const nextX = view.x + clamp(x, bx, viewport.width - bx) - x;
+  const nextY = view.y + clamp(y, by, viewport.height - by) - y;
+  if (track && Math.hypot(nextX - view.x, nextY - view.y) > 1) moveCamera(nextX, nextY, 300);
+  else if (!track) {
+    cameraMotion = null;
+    Object.assign(view, { x: nextX, y: nextY });
+    draw();
+  }
 }
 
 function worldPoint(event) {
@@ -1384,7 +1222,7 @@ function connect(a, b, branch = false) {
   if (!a || !b || a === b || hasEdge(a, b) || !byId(a) || !byId(b)) return null;
   const source = byId(a);
   const edge = { id: uid(), from: a, to: b, label: '', ...(branch && { branch }),
-    ...(source.branchSide && { startSide: source.branchSide }), ...newAppearance('line') };
+    ...(source.branchSide && { startSide: source.branchSide }) };
   map.edges.push(edge);
   return edge;
 }
@@ -1394,13 +1232,12 @@ function safeURL(value) {
     return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
   } catch { return ''; }
 }
-function createNode(x, y, parent = null) {
-  const node = { id: uid(), x, y, title: '', color: parent?.color ?? (map.nodes.length % colors.length), ...newAppearance('node') };
+function createNode(x, y, parent = null, returnId = parent?.id) {
+  const node = { id: uid(), x, y, title: '', color: parent?.color ?? (map.nodes.length % colors.length) };
   map.nodes.push(node);
   if (parent) connect(parent.id, node.id, true);
   selectNode(node.id);
-  startTitle(node, true);
-  ensureVisible(node);
+  startTitle(node, true, false, returnId);
 }
 
 function childDirection(node, children) {
@@ -1436,6 +1273,49 @@ function descendantsOf(root) {
   return result;
 }
 
+function arrangeSiblingLane(node) {
+  const parent = branchParent(node);
+  if (!parent) return;
+  const side = Math.sign(node.x - parent.x) || childDirection(parent, []);
+  const siblings = map.edges.filter(edge => edge.from === parent.id && edge.branch && !edge.pack)
+    .map(edge => byId(edge.to)).filter(child => child && !photoOwner(child) && (child.x - parent.x) * side > 0)
+    .sort((a, b) => a.y - b.y);
+  if (!siblings.includes(node)) return;
+  const groups = siblings.map(child => {
+    const members = [...descendantsOf(child).values()].filter(member => !photoOwner(member)).map(member => ({ member, ...measure(member) }));
+    const top = Math.min(...members.map(({ member, height }) => member.y - height / 2));
+    const bottom = Math.max(...members.map(({ member, height }) => member.y + height / 2 + captionSpace(member)));
+    return { child, members, top, bottom };
+  });
+  const gap = 32;
+  const span = groups.reduce((sum, { top, bottom }) => sum + bottom - top, 0) + gap * (groups.length - 1);
+  const distance = Math.max(190, Math.min(...siblings.map(child => Math.abs(child.x - parent.x))),
+    (measure(parent).width + Math.max(...siblings.map(child => measure(child).width))) / 2 + 66);
+  const laneX = parent.x + side * distance;
+  let top = parent.y - span / 2;
+  const positions = new Map();
+  for (const group of groups) {
+    for (const { member, width, height } of group.members) if (!positions.has(member.id) && member !== parent) {
+      positions.set(member.id, { member, width, height, x: member.x + laneX - group.child.x, y: member.y + top - group.top });
+    }
+    top += group.bottom - group.top + gap;
+  }
+  const obstacles = map.nodes.filter(other => !positions.has(other.id) && !photoOwner(other)).map(other => ({ other, ...measure(other) }));
+  const blocks = [];
+  for (const { member, width, height, x, y } of positions.values()) for (const obstacle of obstacles) {
+    const padding = (height + obstacle.height) / 2 + 12;
+    if (Math.abs(obstacle.other.y - y) >= padding + captionSpace(y > obstacle.other.y ? obstacle.other : member)) continue;
+    const edge = (obstacle.other.x - x) * side, radius = (width + obstacle.width) / 2 + 14;
+    blocks.push([edge - radius, edge + radius]);
+  }
+  let offset = 0;
+  for (const [start, end] of blocks.sort((a, b) => a[0] - b[0])) {
+    if (start >= offset) break;
+    offset = Math.max(offset, end);
+  }
+  for (const { member, x, y } of positions.values()) Object.assign(member, { x: x + side * offset, y });
+}
+
 function addRelative(child) {
   const previous = byId(selected);
   if (!previous) {
@@ -1459,7 +1339,7 @@ function addRelative(child) {
   let y = branchNodes.size ? Math.max(...[...branchNodes.values()].map(node => node.y + measure(node).height / 2)) + 53 : previous.y;
   if (!child) y = Math.max(y, previous.y + 68);
   while (map.nodes.some(node => Math.abs(node.x - x) < (measure(node).width + 122) / 2 && Math.abs(node.y - y) < (measure(node).height + 70) / 2)) y += 72;
-  createNode(x, y, parent);
+  createNode(x, y, parent, previous.id);
 }
 
 function captionSpace(node) {
@@ -1486,7 +1366,7 @@ function startMediaTitle(item) {
   draw();
 }
 
-function startTitle(node, draft = false, renameOnly = false) {
+function startTitle(node, draft = false, renameOnly = false, returnId) {
   const item = nodes.get(node.id);
   if (!item || edit) return;
   if (node.media) { startMediaTitle(item); return; }
@@ -1497,7 +1377,7 @@ function startTitle(node, draft = false, renameOnly = false) {
   input.maxLength = 220;
   input.value = node.title;
   input.spellcheck = false;
-  edit = { id: node.id, type: 'node', input, draft, renameOnly };
+  edit = { id: node.id, type: 'node', input, draft, renameOnly, returnId };
   item.element.classList.add('editing');
   item.element.replaceChildren(input);
   const resize = () => {
@@ -1505,6 +1385,7 @@ function startTitle(node, draft = false, renameOnly = false) {
     input.style.height = 'auto';
     input.style.height = input.scrollHeight + 'px';
     draw();
+    ensureVisible(node, true);
   };
   input.addEventListener('input', resize);
   input.addEventListener('beforeinput', event => {
@@ -1540,7 +1421,7 @@ function removeNode(id) {
 
 function finishEdit(cancel = false, removeEmpty = false) {
   if (!edit) return false;
-  const { id, input, draft, type } = edit;
+  const { id, input, draft, type, returnId, manuallyPlaced } = edit;
   const value = input.value.trim();
   edit = null;
   const item = byId(id);
@@ -1562,19 +1443,29 @@ function finishEdit(cancel = false, removeEmpty = false) {
     return !cancel;
   }
   if ((draft && (cancel || !value)) || (removeEmpty && !cancel && !value)) {
+    const returnTo = byId(returnId) ?? branchParent(item);
+    const wasSelected = selected === id;
     removeNode(id);
+    if (wasSelected) selected = returnTo?.id ?? null;
     if (!draft) {
       persist();
     }
     render();
+    if (wasSelected && returnTo) {
+      cameraMotion = null;
+      ensureVisible(returnTo, true);
+    }
     return false;
   }
   if (!cancel && value) {
+    const changed = item.title !== value;
     item.title = value;
     if (item.main) map.title = value.split('\n')[0];
+    else if (changed && !manuallyPlaced) arrangeSiblingLane(item);
   }
   if (!cancel) persist();
   render();
+  if (!cancel && selected === id) ensureVisible(item, true);
   return !cancel;
 }
 
@@ -1598,13 +1489,13 @@ board.addEventListener('click', event => {
   if (preventClick || event.target.closest(controls)) return;
   if (menuSelection) closeSubmenu('selection-choices', 'selection-menu');
   menu.open = false;
-  styleMenu.open = false;
   const id = event.target.closest('[data-node]')?.dataset.node;
   const edge = event.target.closest('[data-edge]')?.dataset.edge ?? (!id && !selectionMode ? edgeAt(event) : null);
   if (branchLink) {
     finishBranchLink(id);
     return;
   }
+  shownComment = id && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey ? id : null;
   if (id) {
     const isPhoto = photoOwner(byId(id));
     if (isPhoto && !event.shiftKey && !event.ctrlKey && !event.metaKey && !selectionMode && event.detail < 2) {
@@ -1687,8 +1578,10 @@ function hitNode(x, y, ignore, textOnly = false) {
 
 board.addEventListener('pointerdown', event => {
   if (event.button !== 0 && event.button !== 1) return;
-  if (branchLink || drag || edgeDrag || event.target.closest(controls)) return;
+  if (branchLink || drag || edgeDrag) return;
   const id = event.target.closest('[data-node]')?.dataset.node;
+  const draftTitle = id && edit?.id === id && edit.draft && !edit.input.value.trim();
+  if (event.target.closest(controls) && !(draftTitle && event.target === edit.input)) return;
   if (!id && event.button === 0 && !selectionMode && !event.ctrlKey && !event.metaKey) {
     const edge = edgeById(event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event));
     if (edge) {
@@ -1703,13 +1596,15 @@ board.addEventListener('pointerdown', event => {
     }
   }
   cameraMotion = null;
-  finishEdit();
-  focusBoard();
+  if (!draftTitle) {
+    finishEdit();
+    focusBoard();
+  }
   const groupMove = Boolean(id && multiple.has(id) && multiple.size > 1);
   const node = id && event.button === 0 && (!selectionMode || groupMove) ? byId(id) : null;
   drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY, node, x: node?.x ?? view.x, y: node?.y ?? view.y,
     scale: view.scale, moved: false, target: null,
-    owner: photoOwner(node),
+    owner: photoOwner(node), draftTitle,
     groupMove, lasso: !groupMove && (selectionMode || (!id && (event.ctrlKey || event.metaKey))),
     points: selectionMode && selectionTool === 'lasso' ? [worldPoint(event)] : null, base: new Set(multiple) };
 });
@@ -1808,10 +1703,10 @@ function moveDrag(event) {
       const lift = drag.owner && !drag.groupMove && position.node === node;
       position.node.x = lift ? cursor.x : position.x + dx / drag.scale;
       position.node.y = lift ? cursor.y : position.y + dy / drag.scale;
-      positionNode(nodes.get(position.node.id));
+      positionNode(nodes.get(position.node.id), edit?.id === position.node.id ? edit.input.value : undefined);
     }
     const image = node.media?.kind === 'image';
-    drag.target = drag.groupMove ? null : hitNode(cursor.x, cursor.y, drag.positions, image) ??
+    drag.target = drag.groupMove || drag.draftTitle ? null : hitNode(cursor.x, cursor.y, drag.positions, image) ??
       (image ? null : hitNode(node.x, node.y, drag.positions));
   } else {
     const time = performance.now();
@@ -1840,7 +1735,7 @@ function endDrag(event, cancel = false) {
     return;
   }
   if (drag?.id !== event.pointerId) return;
-  const { node, target, moved, lasso, base, positions, groupMove, pan } = drag;
+  const { node, target, moved, lasso, base, positions, groupMove, pan, draftTitle } = drag;
   drag = null;
   if (!moved) return;
   board.classList.remove('grabbing');
@@ -1857,6 +1752,7 @@ function endDrag(event, cancel = false) {
       position.node.y = position.y;
     }
     if (!cancel) {
+      if (draftTitle && edit?.id === node.id) edit.manuallyPlaced = true;
       const image = node.media?.kind === 'image' && !groupMove;
       if (image) {
         if (target) {
@@ -1992,15 +1888,26 @@ const actions = {
     if (edge) selectNode(edge.from);
     else menu.querySelector('summary').focus();
   },
-  source: () => toggleSource(),
+  source: toggleSource,
+  blog: toggleSource,
   comment: toggleComment,
   branchLeft: () => setBranchDirection(-1),
   branchRight: () => setBranchDirection(1),
   search() {
-    const term = byId(selected)?.title?.trim();
-    if (!term) return;
-    $('search').value = term;
-    searchWeb(term);
+    if (byId(selected)) {
+      if (panelMode !== 'node-search') {
+        hideSidebar(false);
+        search.value = '';
+        nativeBrowser?.postMessage(JSON.stringify({ closeBrowser: true }));
+        sidebarContent('node-search');
+        search.setAttribute('aria-label', '搜索脑图节点');
+        refreshNodeSearch();
+      }
+    } else {
+      hideSidebar(false);
+      search.value = '';
+    }
+    syncSearchBar(true);
   },
   lasso: () => activateSelection('lasso', true),
   cut() {
@@ -2084,14 +1991,14 @@ document.addEventListener('keydown', event => {
     }
     return;
   }
-  if (panelMode === 'content' && combination === 'Escape') {
+  if ((panelMode === 'content' || panelMode === 'node-search') && combination === 'Escape') {
     event.preventDefault();
     hideSidebar(false);
     focusBoard();
     draw();
     return;
   }
-  if (combination === keyFor('source') && !event.target.closest?.('input, textarea, select, [contenteditable]')) {
+  if ([keyFor('source'), keyFor('blog')].includes(combination) && !event.target.closest?.('input, textarea, select, [contenteditable]')) {
     event.preventDefault();
     toggleSource();
     return;
@@ -2242,6 +2149,7 @@ $('focus-mode').addEventListener('click', toggleZenMode);
 
 function switchMap(next, changed = false) {
   finishComment();
+  shownComment = null;
   finishCrop(false, false);
   finishEdit();
   branchLink = returningBranch = null;
@@ -2338,8 +2246,7 @@ $('select-box').addEventListener('click', () => activateSelection('box', false, 
 $('select-lasso').addEventListener('click', () => activateSelection('lasso', false, true));
 $('selection-menu').addEventListener('click', () => {
   if (menuSelection) { closeSubmenu('selection-choices', 'selection-menu'); return; }
-  styleMenu.open = false;
-  closeSubmenu('paper-options', 'paper-menu');
+  closeSubmenu('theme-options', 'theme-menu');
   closeSubmenu('search-engines', 'search-engine-menu');
   closeSubmenu('project-list', 'projects');
   const choices = $('selection-choices');
@@ -2348,8 +2255,7 @@ $('selection-menu').addEventListener('click', () => {
   $('selection-menu').setAttribute('aria-expanded', 'true');
 });
 $('projects').addEventListener('click', () => {
-  styleMenu.open = false;
-  closeSubmenu('paper-options', 'paper-menu');
+  closeSubmenu('theme-options', 'theme-menu');
   closeSubmenu('search-engines', 'search-engine-menu');
   closeSubmenu('selection-choices', 'selection-menu');
   const list = $('project-list');
@@ -2359,8 +2265,7 @@ $('projects').addEventListener('click', () => {
   renderProjects();
 });
 $('search-engine-menu').addEventListener('click', () => {
-  styleMenu.open = false;
-  closeSubmenu('paper-options', 'paper-menu');
+  closeSubmenu('theme-options', 'theme-menu');
   closeSubmenu('project-list', 'projects');
   closeSubmenu('selection-choices', 'selection-menu');
   const list = $('search-engines');
@@ -2388,23 +2293,49 @@ $('search-engine-menu').addEventListener('click', () => {
     list.append(option);
   }
 });
-$('paper-menu').addEventListener('click', () => {
-  styleMenu.open = false;
-  closeSubmenu('project-list', 'projects');
-  closeSubmenu('selection-choices', 'selection-menu');
-  closeSubmenu('search-engines', 'search-engine-menu');
-  const options = $('paper-options');
-  options.hidden = !options.hidden;
-  $('paper-menu').setAttribute('aria-expanded', String(!options.hidden));
+for (const [id, theme] of Object.entries({ cuba: { label: 'cuba · 手绘' }, ...themes })) {
+  const choice = actionButton(theme.label, () => {
+    map.appearance ??= {};
+    if (id === 'cuba') delete map.appearance.theme;
+    else map.appearance.theme = id;
+    routeRevision++;
+    persist();
+    render();
+  });
+  choice.dataset.value = id;
+  $('theme-options').append(choice);
+}
+$('theme-menu').addEventListener('click', () => {
+  const options = $('theme-options');
+  if (!options.hidden) {
+    closeSubmenu('theme-options', 'theme-menu');
+    return;
+  }
+  resetMenuPanels();
+  options.hidden = false;
+  $('theme-menu').setAttribute('aria-expanded', 'true');
 });
 function resetMenuPanels() {
-  styleMenu.open = false;
   pendingDelete = null;
   closeSubmenu('project-list', 'projects');
   closeSubmenu('selection-choices', 'selection-menu');
   closeSubmenu('search-engines', 'search-engine-menu');
-  closeSubmenu('paper-options', 'paper-menu');
+  closeSubmenu('theme-options', 'theme-menu');
+  closeSubmenu('export-formats', 'export-menu');
 }
+$('export-menu').addEventListener('click', () => {
+  const formats = $('export-formats');
+  if (!formats.hidden) {
+    closeSubmenu('export-formats', 'export-menu');
+    return;
+  }
+  resetMenuPanels();
+  formats.hidden = false;
+  $('export-menu').setAttribute('aria-expanded', 'true');
+});
+menu.addEventListener('click', event => {
+  if (event.target.closest('[aria-controls]:not(#export-menu), summary')) closeSubmenu('export-formats', 'export-menu');
+});
 $('main-menu-trigger').addEventListener('click', resetMenuPanels);
 menu.addEventListener('toggle', () => { if (!menu.open) resetMenuPanels(); });
 function createMap() {
@@ -2721,6 +2652,7 @@ function packSelection() {
 const sidebar = $('sidebar-body');
 const search = $('search');
 const nativeBrowser = window.webkit?.messageHandlers?.cuba;
+let sentTheme = null;
 if (nativeBrowser) $('search-form').hidden = true;
 const onlineEdition = !nativeBrowser && ['http:', 'https:'].includes(location.protocol);
 $('desktop-download').hidden = !onlineEdition;
@@ -2729,6 +2661,38 @@ let panelMode = null;
 let sourceNode = null;
 let trackExcerpt = null;
 let imageSearch = null;
+let blogSearchRefresh = null;
+let blogSearchSubmit = null;
+let inheritBlog = null;
+
+function syncSearchBar(focus = false) {
+  $('inherit-blog').hidden = !inheritBlog;
+  $('search-close').hidden = !panelMode;
+  if (nativeBrowser) {
+    nativeBrowser.postMessage(JSON.stringify({ searchControls: { mode: panelMode, term: search.value, inherit: Boolean(inheritBlog), focus } }));
+  } else if (focus) search.focus();
+}
+
+$('inherit-blog').addEventListener('click', () => inheritBlog?.());
+
+function refreshNodeSearch() {
+  const term = search.value.trim().toLowerCase();
+  sidebar.replaceChildren();
+  const matches = term ? map.nodes.filter(node => node.title?.toLowerCase().includes(term)) : [];
+  for (const node of matches.slice(0, 30)) {
+    const button = actionButton(labelOf(node), () => {
+      hideSidebar(false);
+      selectNode(node.id);
+      centerNode(node, true);
+      focusBoard();
+    });
+    button.className = 'map-search-result';
+    sidebar.append(button);
+  }
+}
+
+window.cubaInheritBlog = () => inheritBlog?.();
+window.cubaCloseSearch = () => { hideSidebar(false); focusBoard(); };
 
 function sidebarContent(mode) {
   if (mode !== 'content') sourceNode = null;
@@ -2741,7 +2705,7 @@ function sidebarContent(mode) {
   sidebar.hidden = false;
   sidebar.dataset.mode = mode;
   document.body.classList.add('sidebar-open');
-  $('search-close').hidden = Boolean(nativeBrowser);
+  $('search-close').hidden = false;
   sidebar.scrollTop = 0;
   return sidebar;
 }
@@ -2749,6 +2713,7 @@ function hideSidebar(clearSearch = true) {
   imageSearch?.abort();
   imageSearch = null;
   panelMode = sourceNode = null;
+  blogSearchRefresh = blogSearchSubmit = inheritBlog = null;
   trackExcerpt = null;
   sidebar.hidden = true;
   delete sidebar.dataset.mode;
@@ -2759,6 +2724,7 @@ function hideSidebar(clearSearch = true) {
   search.removeAttribute('placeholder');
   search.setAttribute('aria-label', '搜索网页');
   if (clearSearch) search.value = '';
+  syncSearchBar();
 }
 function actionButton(label, action, iconName) {
   const button = document.createElement('button');
@@ -2838,64 +2804,31 @@ function renderTags() {
   }
 }
 
-function blogFilters(body, node, refresh) {
+function blogTags(node, refresh) {
   const bar = document.createElement('div');
-  bar.className = 'blog-filters';
-  for (const tag of ownLabels(node)) {
+  bar.className = 'blog-tags';
+  const labels = ownLabels(node);
+  bar.hidden = !labels.length;
+  for (const [index, tag] of labels.entries()) {
     const chip = actionButton(tag.value, () => {
-      node.labels = ownLabels(node).filter(entry => entry.value !== tag.value || entry.kind !== tag.kind);
+      node.labels = ownLabels(node).filter(entry => entry !== tag && (entry.value !== tag.value || entry.kind !== tag.kind));
       persist();
       renderTags();
       draw();
       refresh();
     });
+    chip.className = 'map-tag';
+    chip.dataset.tint = String(index % 8);
     chip.title = '移除' + (tag.kind === 'categories' ? '分类' : '标签');
     bar.append(chip);
   }
-  const form = document.createElement('form');
-  const kind = document.createElement('select');
-  kind.setAttribute('aria-label', '标签类型');
-  for (const [value, label] of [['tags', '标签'], ['categories', '分类']]) {
-    const option = document.createElement('option');
-    option.value = value;
-    option.textContent = label;
-    kind.append(option);
-  }
-  kind.value = 'tags';
-  const input = document.createElement('input');
-  input.setAttribute('aria-label', '从博客选取标签或分类');
-  input.setAttribute('list', 'blog-labels');
-  const choices = document.createElement('datalist');
-  choices.id = 'blog-labels';
-  const fill = () => {
-    choices.replaceChildren();
-    const values = new Set(catalog.flatMap(article => article[kind.value] ?? []));
-    for (const value of [...values].sort()) {
-      const option = document.createElement('option');
-      option.value = value;
-      choices.append(option);
-    }
-  };
-  fill();
-  kind.addEventListener('change', fill);
-  form.addEventListener('submit', event => {
-    event.preventDefault();
-    const value = input.value.trim();
-    if (!value || ownLabels(node).some(tag => tag.value === value && tag.kind === kind.value)) return;
-    node.labels = [...ownLabels(node), { kind: kind.value, value }];
-    persist();
-    renderTags();
-    draw();
-    refresh();
-  });
-  form.append(kind, input, choices);
-  bar.append(form);
-  body.append(bar);
+  return bar;
 }
 
 function moveCamera(x, y, duration) {
+  if (cameraMotion && Math.hypot(cameraMotion.x - x, cameraMotion.y - y) < 1) return;
   const origin = { x: view.x, y: view.y };
-  const motion = {};
+  const motion = { x, y };
   cameraMotion = motion;
   if (matchMedia('(prefers-reduced-motion: reduce)').matches || Math.hypot(x - origin.x, y - origin.y) < 1) {
     cameraMotion = null;
@@ -3020,13 +2953,15 @@ function clipContent(parent, items, onClip, themed = true) {
   parent.append(body);
 }
 
-function renderBlogSection(body, node, selectedURL) {
+function renderBlogSection(body, node, selectedURL, focusSearch = false) {
   body.replaceChildren();
   trackExcerpt = null;
   const blogs = ownBlogs(node);
-  const header = document.createElement('nav');
-  header.className = 'blog-tabs';
-  header.setAttribute('aria-label', '关联博客');
+  const picker = search;
+  picker.setAttribute('aria-label', '搜索博客、标签或分类');
+  const tabs = document.createElement('nav');
+  tabs.className = 'blog-tabs';
+  tabs.setAttribute('aria-label', '关联博客');
   const active = blogs.find(blog => blog.url === selectedURL) ?? blogs[0];
   const save = (values, url) => {
     node.content ??= {};
@@ -3038,19 +2973,15 @@ function renderBlogSection(body, node, selectedURL) {
     const { article, section } = articleReference(blog.url);
     const tab = actionButton(section?.title || article?.title || blog.url, () => renderBlogSection(body, node, blog.url));
     tab.setAttribute('aria-pressed', String(active === blog));
-    header.append(tab);
+    tabs.append(tab);
   }
   const parentBlogs = ownBlogs(branchParent(node)).filter(parent => !blogs.some(blog => blog.url === parent.url));
-  if (parentBlogs.length) {
-    const inherit = actionButton('从父节点继承博客', () => {
-      save([...blogs, ...structuredClone(parentBlogs)], active?.url ?? parentBlogs[0].url);
-    }, 'blogRipple');
-    inherit.classList.add('inherit-blog');
-    header.append(inherit);
-  }
-  header.append(actionButton('关闭博客', () => { hideSidebar(false); focusBoard(); draw(); }, 'close'));
-  body.append(header);
-  blogFilters(body, node, () => renderBlogSection(body, node, active?.url));
+  inheritBlog = parentBlogs.length ? () => save([...blogs, ...structuredClone(parentBlogs)], active?.url ?? parentBlogs[0].url) : null;
+  const tagRow = blogTags(node, () => renderBlogSection(body, node, active?.url, true));
+  const suggestions = document.createElement('div');
+  suggestions.className = 'blog-suggestions';
+  body.append(tagRow, suggestions);
+  if (blogs.length) body.append(tabs);
   if (active) {
     const { article, section, fragment } = articleReference(active.url);
     const blocks = excerpt(article, section, fragment);
@@ -3080,20 +3011,36 @@ function renderBlogSection(body, node, selectedURL) {
   const labels = ownLabels(node);
   const matches = catalog.filter(article => !labels.length || labels.some(tag =>
     (article[tag.kind] ?? []).includes(tag.value) || article.title.toLowerCase().includes(tag.value.toLowerCase())));
-  if (!matches.length) return;
-  const picker = document.createElement('input');
-  picker.type = 'search';
-  picker.setAttribute('aria-label', '搜索博客');
+  const taxonomy = new Map();
+  for (const article of catalog) for (const kind of ['tags', 'categories']) {
+    for (const value of article[kind] ?? []) taxonomy.set(kind + '/' + value, { kind, value });
+  }
+  for (const tag of labels) taxonomy.delete(tag.kind + '/' + tag.value);
   const choices = document.createElement('div');
   choices.className = 'sidebar-list';
-  body.append(picker, choices);
+  body.append(choices);
   const add = url => {
     if (blogs.some(blog => blog.url === url)) renderBlogSection(body, node, url);
     else save([...blogs, { url }], url);
   };
+  const apply = tag => {
+    node.labels = [...labels, tag];
+    persist();
+    renderTags();
+    draw();
+    renderBlogSection(body, node, active?.url, true);
+  };
   const refresh = () => {
+    suggestions.replaceChildren();
     choices.replaceChildren();
     const term = picker.value.trim().toLowerCase();
+    suggestions.hidden = !term;
+    if (!term && !labels.length) return;
+    if (term) for (const tag of [...taxonomy.values()].filter(tag => tag.value.toLowerCase().includes(term)).slice(0, 8)) {
+      const suggestion = actionButton(tag.value, () => apply(tag));
+      suggestion.title = tag.kind === 'categories' ? '添加分类' : '添加标签';
+      suggestions.append(suggestion);
+    }
     for (const article of matches) {
       const titleMatch = article.title.toLowerCase().includes(term);
       const sections = term ? article.sections.filter(section => section.title.toLowerCase().includes(term)) : [];
@@ -3106,8 +3053,14 @@ function renderBlogSection(body, node, selectedURL) {
       for (const section of sections) choices.append(actionButton(section.title, () => add(article.url + '#' + section.anchor)));
     }
   };
-  picker.addEventListener('input', refresh);
+  blogSearchSubmit = () => {
+    const term = picker.value.trim().toLowerCase();
+    const label = [...taxonomy.values()].find(tag => tag.value.toLowerCase() === term);
+    if (label) { picker.value = ''; apply(label); }
+  };
+  blogSearchRefresh = refresh;
   refresh();
+  syncSearchBar(focusSearch);
 }
 
 function toggleSource() {
@@ -3125,6 +3078,7 @@ function chooseSource(id = selected) {
   selectNode(id);
   hideSidebar(false);
   nativeBrowser?.postMessage(JSON.stringify({ closeBrowser: true }));
+  search.value = '';
   const body = sidebarContent('content');
   sourceNode = id;
   renderBlogSection(body, node);
@@ -3396,14 +3350,24 @@ async function appendSearchImages(term, body, signal) {
     return false;
   }
 }
-search.addEventListener('input', () => {
+function updateSearch() {
+  if (panelMode === 'content') { blogSearchRefresh?.(); return; }
+  if (panelMode === 'node-search') { refreshNodeSearch(); return; }
   imageSearch?.abort();
   if (panelMode === 'web-search') hideSidebar(false);
-});
-function submitSearch(value) {
+}
+search.addEventListener('input', updateSearch);
+
+function submitSearch(value, commit = true) {
+  search.value = value;
+  if (!commit) { updateSearch(); return; }
   const term = value.trim();
   if (!term) return;
-  search.value = term;
+  if (panelMode === 'content') { blogSearchSubmit?.(); return; }
+  if (panelMode === 'node-search') {
+    sidebar.querySelector('.map-search-result')?.click();
+    return;
+  }
   const url = safeURL(term);
   if (url) openWebPreview(url);
   else searchWeb(term);
@@ -3411,7 +3375,8 @@ function submitSearch(value) {
 if (nativeBrowser) window.cubaDesktopSearch = submitSearch;
 $('search-form').addEventListener('submit', event => {
   event.preventDefault();
-  submitSearch(search.value);
+  if (search.value.trim()) submitSearch(search.value);
+  else search.focus();
 });
 $('search-close').addEventListener('click', () => { hideSidebar(); focusBoard(); });
 

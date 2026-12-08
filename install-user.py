@@ -33,6 +33,7 @@ def main():
     for source, target in files.items():
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
+    shutil.copytree(root / 'dist' / 'themes', app / 'dist' / 'themes', dirs_exist_ok=True)
     local_index = root / 'dist' / 'blog-index.js'
     if local_index.is_file():
         shutil.copyfile(local_index, app / 'dist' / 'blog-index.js')

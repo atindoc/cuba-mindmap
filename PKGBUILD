@@ -13,6 +13,8 @@ package() {
   install -Dm644 "$startdir/desktop.py" "$app/desktop.py"
   install -d "$app/dist"
   install -m644 "$startdir/dist/"{app.js,index.html,style.css,icon.svg} "$app/dist/"
+  install -d "$app/dist/themes"
+  install -m644 "$startdir/dist/themes/"{presets.js,scenes.css,ripple.svg} "$app/dist/themes/"
   install -Dm644 "$startdir/dist/icon.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/app.cuba.MindMap.svg"
   install -Dm644 "$startdir/packaging/app.cuba.MindMap.desktop" "$pkgdir/usr/share/applications/app.cuba.MindMap.desktop"
   printf 'globalThis.cubaBlogIndex ??= [];\n' > "$app/dist/blog-index.js"
