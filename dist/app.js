@@ -1,6 +1,10 @@
 const icons = {
   check: '<path d="m5 12 4 4 10-10"/>',
   blogRipple: '<circle cx="12" cy="12" r="2.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="5.7" opacity=".75"/><circle cx="12" cy="12" r="9.4" opacity=".36"/>',
+  compassArrow: '<path d="m7 5 9 7-9 7m-2-7h11"/><circle cx="6" cy="12" r="1.2" fill="currentColor"/>',
+  brassArrow: '<path d="M5 12h11m-5-5 5 5-5 5"/><circle cx="5" cy="12" r="2.6"/>',
+  waveArrow: '<path d="M5 7c3.8-.6 6.9 1.3 11 5-4.1 3.7-7.2 5.6-11 5"/>',
+  starArrow: '<path d="M5 7 17 12 5 17l3-5z"/><circle cx="17" cy="12" r="1" fill="currentColor"/>',
   tagEntry: '<path d="m3 8 4 4-4 4m7 0h12"/>',
   style: '<path d="M3 12h18" stroke-width="2.45"/>',
   stroke: '<path d="M21 12H4m5-5-5 5 5 5"/>',
@@ -61,10 +65,11 @@ const keys = {
   edit: { label: '编辑标题／继续输入', bind: 'Enter' },
   child: { label: '创建子节点', bind: 'Tab' },
   parent: { label: '选中父节点', bind: 'Shift+Tab' },
-  source: { label: '打开／关闭博客', bind: 'D' },
+  source: { label: '打开／关闭博客', bind: 'B' },
   comment: { label: '编辑节点评论', bind: 'O' },
-  blog: { label: '打开／关闭博客（备用）', bind: 'B' },
-  search: { label: '搜索并跳转节点', bind: 'S' },
+  center: { label: '设为编辑中心', bind: 'D' },
+  search: { label: '用搜索引擎搜索选中节点', bind: 'S' },
+  findNode: { label: '在脑图中查找节点', bind: 'F' },
   branchLeft: { label: '分支向左', bind: 'ArrowLeft' },
   branchRight: { label: '分支向右', bind: 'ArrowRight' },
   lasso: { label: '套索', bind: 'L' },
@@ -334,7 +339,8 @@ function roundedRoute(path) {
   for (let i = 1; i < clean.length - 1; i++) {
     const a = clean[i - 1], p = clean[i], b = clean[i + 1];
     const inLength = pointDistance(a, p), outLength = pointDistance(p, b);
-    const radius = Math.min(selectedTheme()?.angular ? 5 : 11, inLength * .3, outLength * .3);
+    const texture = selectedTheme();
+    const radius = Math.min(texture?.angular ? 5 : texture?.curveRadius ?? 11, inLength * .42, outLength * .42);
     const start = { x: p.x + (a.x - p.x) * radius / inLength, y: p.y + (a.y - p.y) * radius / inLength };
     const end = { x: p.x + (b.x - p.x) * radius / outLength, y: p.y + (b.y - p.y) * radius / outLength };
     commands.push(['lineTo', start.x, start.y], ['quadraticCurveTo', p.x, p.y, end.x, end.y]);
@@ -552,6 +558,7 @@ function applyTheme() {
     'theme-font': theme?.font, 'theme-root-font': theme?.rootFont ?? theme?.font,
     'theme-size': theme?.size && theme.size + 'px', 'theme-root-size': theme?.rootSize && theme.rootSize + 'px',
     'theme-surface': theme?.surface ?? theme?.paper, 'theme-accent': theme?.ink[0],
+    'theme-selection': theme?.selection ?? theme?.ink[1],
   })) {
     if (value) document.body.style.setProperty('--' + property, value);
     else document.body.style.removeProperty('--' + property);
@@ -585,8 +592,11 @@ function drawEdge(edge, g) {
   const theme = selectedTheme();
   if (theme?.glow) {
     ctx.strokeStyle = paint.color;
-    ctx.globalAlpha = .24;
-    ctx.lineWidth = paint.width + 5;
+    ctx.globalAlpha = .12;
+    ctx.lineWidth = paint.width + 8;
+    trace();
+    ctx.globalAlpha = .34;
+    ctx.lineWidth = paint.width + 2.5;
     trace();
     ctx.globalAlpha = 1;
   }
@@ -605,6 +615,11 @@ function drawEdge(edge, g) {
     ctx.lineWidth = .75;
     trace(0, -.65);
   }
+  if (theme?.finish === 'wash' || theme?.finish === 'impasto' || theme?.finish === 'woodblock') {
+    ctx.globalAlpha = theme.finish === 'impasto' ? .38 : .20;
+    ctx.lineWidth = theme.finish === 'impasto' ? 2.5 : .85;
+    trace(theme.finish === 'woodblock' ? -1.2 : .7, theme.finish === 'impasto' ? 1.6 : .9);
+  }
   if (theme?.rough !== false) {
     ctx.globalAlpha = .25;
     ctx.lineWidth = .7;
@@ -618,19 +633,39 @@ function drawArrow(edge, g) {
   const { endX, endY, tx, ty } = g;
   const paint = linePaint(edge);
   ctx.strokeStyle = paint.color;
-  if (selectedTheme()?.glow) {
+  const theme = selectedTheme();
+  if (theme?.glow) {
     ctx.fillStyle = paint.color;
+    ctx.globalAlpha = .25;
     ctx.beginPath();
-    ctx.arc(endX, endY, 2.4, 0, Math.PI * 2);
+    ctx.arc(endX, endY, 5.5, 0, Math.PI * 2);
     ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#eef6ff';
+    ctx.beginPath();
+    ctx.arc(endX, endY, 1.9, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+  if (theme?.pipe) {
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.moveTo(endX - ty * 4, endY + tx * 4);
+    ctx.lineTo(endX + ty * 4, endY - tx * 4);
+    ctx.stroke();
     return;
   }
   const tip = 7 + paint.width;
   ctx.lineWidth = Math.max(1.25, paint.width * .89);
   ctx.beginPath();
   ctx.moveTo(endX - tx * tip - ty * 3.6, endY - ty * tip + tx * 3.6);
-  ctx.lineTo(endX, endY);
-  ctx.lineTo(endX - tx * tip + ty * 3.6, endY - ty * tip - tx * 3.6);
+  if (theme?.trim === 'wave') {
+    ctx.quadraticCurveTo(endX - tx * tip * .72, endY - ty * tip * .72, endX, endY);
+    ctx.quadraticCurveTo(endX - tx * tip * .72, endY - ty * tip * .72, endX - tx * tip + ty * 3.6, endY - ty * tip - tx * 3.6);
+  } else {
+    ctx.lineTo(endX, endY);
+    ctx.lineTo(endX - tx * tip + ty * 3.6, endY - ty * tip - tx * 3.6);
+  }
   ctx.stroke();
 }
 
@@ -648,6 +683,48 @@ function outlineNode(shape, x, y, width, height, extra = 0, pen = ctx) {
   } else pen.roundRect(x - w, y - h, w * 2, h * 2, shape === 'rect' ? 1 : [8, 10, 7, 9]);
 }
 
+function drawThemeMarks(finish, node, paint, width, height) {
+  if (!finish) return;
+  const { x, y } = node;
+  ctx.save();
+  outlineNode(paint.shape, x, y, width, height);
+  ctx.clip();
+  ctx.strokeStyle = paint.color;
+  if (finish === 'terminal') {
+    ctx.lineWidth = 1;
+    for (const side of [-1, 1]) {
+      const left = x + side * (width * .5 - 14);
+      for (const top of [y - height * .5 + 8, y + height * .5 - 8]) {
+        ctx.globalAlpha = .75;
+        ctx.beginPath();
+        ctx.moveTo(left, top);
+        ctx.lineTo(left - side * 12, top);
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = .12;
+    ctx.beginPath();
+    ctx.moveTo(x - width * .36, y - height * .33);
+    ctx.lineTo(x + width * .20, y - height * .33);
+    ctx.stroke();
+  } else {
+    const dense = finish === 'impasto', carved = finish === 'woodblock';
+    ctx.lineCap = dense ? 'round' : 'butt';
+    for (let index = 0; index < (dense ? 8 : 5); index++) {
+      const jitter = roughness(node.id + index);
+      const start = x - width * .47 + (index % 3) * 7;
+      const bottom = y + height * (.23 + index * .045);
+      ctx.globalAlpha = dense ? .10 + index * .018 : carved ? .13 : .12;
+      ctx.lineWidth = carved ? .65 : dense ? 1.6 + index * .29 : 3 + index;
+      ctx.beginPath();
+      ctx.moveTo(start, bottom + jitter * 2);
+      ctx.quadraticCurveTo(x + width * .12, bottom - (dense ? 8 : 2) * jitter, x + width * (.41 - index * .02), bottom - 2);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 function drawNode({ node, width, height }) {
   const { x, y } = node;
   const paint = nodePaint(node);
@@ -658,6 +735,14 @@ function drawNode({ node, width, height }) {
   const left = x - width * .44, right = x + width * .44;
   const brushVisible = paint.fill === 'brush' && !node.main && (paint.shape !== 'underline' || branch || node.pack || active);
   if (!node.media) {
+    if (theme?.glow) {
+      ctx.strokeStyle = paint.color;
+      ctx.globalAlpha = .14;
+      ctx.lineWidth = 5;
+      outlineNode(paint.shape, x, y, width, height, 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
     if (theme?.shadow && paint.shape !== 'plain') {
       ctx.fillStyle = paint.color;
       outlineNode(paint.shape, x + theme.shadow, y + theme.shadow, width, height);
@@ -680,6 +765,7 @@ function drawNode({ node, width, height }) {
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
+    drawThemeMarks(theme?.finish, node, paint, width, height);
     ctx.strokeStyle = node.main && !theme && !paint.custom && (mapAppearance().palette ?? 'original') === 'original'
       ? canvasPaper() === 'dark' ? '#e1ab81' : '#976440' : paint.color;
     if (paint.shape !== 'underline' && paint.shape !== 'plain') {
@@ -719,13 +805,13 @@ function drawNode({ node, width, height }) {
     }
   }
   if (active) {
-    const drift = roughness(node.id);
-    ctx.strokeStyle = '#e6ad2c';
+    const drift = theme?.rough === false ? 0 : roughness(node.id);
+    ctx.strokeStyle = theme?.selection ?? theme?.ink[1] ?? '#e6ad2c';
     for (const distance of [3, 5]) {
       ctx.globalAlpha = distance === 3 ? .88 : .3;
       ctx.lineWidth = distance === 3 ? 1.95 : 1.35;
-      ctx.shadowColor = distance === 3 ? '#ab761d42' : 'transparent';
-      ctx.shadowBlur = distance === 3 ? 4 : 0;
+      ctx.shadowColor = distance === 3 ? theme?.selection ?? '#ab761d42' : 'transparent';
+      ctx.shadowBlur = distance === 3 ? theme?.glow ? 12 : 4 : 0;
       ctx.shadowOffsetY = distance === 3 ? 2 : 0;
       outlineNode(node.media ? 'round' : paint.shape, x + drift, y, width, height, distance);
       ctx.stroke();
@@ -758,6 +844,7 @@ function edgeAt(event) {
 
 function draw() {
   const { width, height, ratio } = viewport;
+  globalThis.cubaAtlas?.draw($('world-art'), mapAppearance().theme, view, viewport);
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, width, height);
   ctx.translate(view.x, view.y);
@@ -975,7 +1062,8 @@ function drawBranchGuide(link) {
   const anchor = port(start, side, 0, point);
   const reach = Math.min(175, pointDistance(anchor, point) * .46);
   const tip = 7 / view.scale, wing = 4.5 / view.scale;
-  ctx.strokeStyle = side === -1 ? '#7561bd' : '#128477';
+  const theme = selectedTheme();
+  ctx.strokeStyle = theme ? theme.ink[side === -1 ? 1 : 0] : side === -1 ? '#7561bd' : '#128477';
   ctx.globalAlpha = link.opacity ?? .88;
   ctx.lineWidth = 1.9 / view.scale;
   ctx.beginPath();
@@ -1002,6 +1090,13 @@ function drawBranchDirection(selectedItem) {
   if (choices.hidden) return;
   for (const [id, side, action] of [['branch-left', -1, 'branchLeft'], ['branch-right', 1, 'branchRight']]) {
     const button = $(id);
+    const theme = selectedTheme();
+    const glyph = theme?.direction ?? (side === -1 ? 'branchLeft' : 'branchRight');
+    if (button.dataset.glyph !== glyph) {
+      button.dataset.glyph = glyph;
+      button.innerHTML = icon(glyph);
+      if (theme?.direction && side === -1 && button.firstElementChild) button.firstElementChild.style.transform = 'scaleX(-1)';
+    }
     const moving = branchLink ?? returningBranch;
     const linking = branchLink?.from === root.id && branchLink.side === side;
     const rest = branchArrowPoint(root, side);
@@ -1889,11 +1984,21 @@ const actions = {
     else menu.querySelector('summary').focus();
   },
   source: toggleSource,
-  blog: toggleSource,
+  center: recenter,
   comment: toggleComment,
   branchLeft: () => setBranchDirection(-1),
   branchRight: () => setBranchDirection(1),
   search() {
+    const term = byId(selected)?.title?.trim();
+    hideSidebar(false);
+    if (!term) {
+      syncSearchBar(true);
+      return;
+    }
+    search.value = term;
+    searchWeb(term);
+  },
+  findNode() {
     if (byId(selected)) {
       if (panelMode !== 'node-search') {
         hideSidebar(false);
@@ -1903,9 +2008,13 @@ const actions = {
         search.setAttribute('aria-label', '搜索脑图节点');
         refreshNodeSearch();
       }
-    } else {
+    } else if (panelMode !== 'node-search') {
       hideSidebar(false);
       search.value = '';
+      nativeBrowser?.postMessage(JSON.stringify({ closeBrowser: true }));
+      sidebarContent('node-search');
+      search.setAttribute('aria-label', '搜索脑图节点');
+      refreshNodeSearch();
     }
     syncSearchBar(true);
   },
@@ -1998,7 +2107,7 @@ document.addEventListener('keydown', event => {
     draw();
     return;
   }
-  if ([keyFor('source'), keyFor('blog')].includes(combination) && !event.target.closest?.('input, textarea, select, [contenteditable]')) {
+  if (combination === keyFor('source') && combination !== keyFor('center') && !event.target.closest?.('input, textarea, select, [contenteditable]')) {
     event.preventDefault();
     toggleSource();
     return;
@@ -2689,10 +2798,16 @@ function refreshNodeSearch() {
     button.className = 'map-search-result';
     sidebar.append(button);
   }
+  showSidebarPanel(matches.length > 0);
 }
 
 window.cubaInheritBlog = () => inheritBlog?.();
 window.cubaCloseSearch = () => { hideSidebar(false); focusBoard(); };
+
+function showSidebarPanel(visible) {
+  sidebar.hidden = !visible;
+  document.body.classList.toggle('sidebar-open', visible);
+}
 
 function sidebarContent(mode) {
   if (mode !== 'content') sourceNode = null;
@@ -2702,9 +2817,8 @@ function sidebarContent(mode) {
   search.removeAttribute('placeholder');
   search.setAttribute('aria-label', '搜索网页');
   sidebar.replaceChildren();
-  sidebar.hidden = false;
+  showSidebarPanel(true);
   sidebar.dataset.mode = mode;
-  document.body.classList.add('sidebar-open');
   $('search-close').hidden = false;
   sidebar.scrollTop = 0;
   return sidebar;
@@ -3035,7 +3149,10 @@ function renderBlogSection(body, node, selectedURL, focusSearch = false) {
     choices.replaceChildren();
     const term = picker.value.trim().toLowerCase();
     suggestions.hidden = !term;
-    if (!term && !labels.length) return;
+    if (!term && !labels.length) {
+      showSidebarPanel(blogs.length > 0);
+      return;
+    }
     if (term) for (const tag of [...taxonomy.values()].filter(tag => tag.value.toLowerCase().includes(term)).slice(0, 8)) {
       const suggestion = actionButton(tag.value, () => apply(tag));
       suggestion.title = tag.kind === 'categories' ? '添加分类' : '添加标签';
@@ -3052,6 +3169,7 @@ function renderBlogSection(body, node, selectedURL, focusSearch = false) {
       choices.append(row);
       for (const section of sections) choices.append(actionButton(section.title, () => add(article.url + '#' + section.anchor)));
     }
+    showSidebarPanel(Boolean(blogs.length || labels.length || suggestions.childElementCount || choices.childElementCount));
   };
   blogSearchSubmit = () => {
     const term = picker.value.trim().toLowerCase();

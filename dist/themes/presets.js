@@ -5,7 +5,7 @@ globalThis.cubaThemes = {
     ink: ['#615b53', '#756b61', '#897f71', '#534f49', '#a49c90'],
     fill: ['#ded9cf', '#e5dccb', '#eeeae2', '#d9d3c9', '#e1ded7'],
     rootFont: '"Bodoni Moda", "Noto Serif CJK SC", Georgia, serif', font: 'Inter, "Noto Sans CJK SC", sans-serif',
-    rootSize: 36, size: 17, shape: 'plain', rootShape: 'plain', pigment: 'none', width: .85, rough: false,
+    rootSize: 40, size: 17, shape: 'plain', rootShape: 'plain', pigment: 'none', width: .85, rough: false,
   },
   memphis: {
     label: 'Memphis · 孟菲斯', paper: '#fff8e7', grid: 'dots', texture: '#e5c893', text: '#352637',
@@ -19,7 +19,7 @@ globalThis.cubaThemes = {
     ink: ['#b7e5ff', '#90c8eb', '#8cdef0', '#d9efff', '#a6c6ff'],
     fill: ['#244b6a', '#244b6a', '#183b56', '#244b6a', '#183b56'],
     font: '"IBM Plex Mono", "Noto Sans Mono", "Noto Sans CJK SC", monospace', size: 17,
-    shape: 'rect', rootShape: 'rect', pigment: 'solid', width: 1.4, fillOpacity: .66, angular: true, rough: false,
+    shape: 'rect', rootShape: 'rect', pigment: 'solid', width: 1.4, fillOpacity: .66, direction: 'compassArrow', selection: '#a9e4ff', angular: true, rough: false,
   },
   risograph: {
     label: 'Risograph · 复古印刷', paper: '#f5ebd6', grid: 'grain', texture: '#c4a980', text: '#343434',
@@ -69,14 +69,14 @@ globalThis.cubaThemes = {
     fill: ['#d5a66a', '#d9bc91', '#d39a78', '#b0be99', '#e0bd7d'],
     font: '"Cormorant Garamond", "Noto Serif CJK SC", Georgia, serif',
     shape: 'round', rootShape: 'ellipse', pigment: 'solid', width: 2.8,
-    outline: 1.65, fillOpacity: .77, pipe: true, trim: 'rivets', rough: false,
+    outline: 1.65, fillOpacity: .77, direction: 'brassArrow', selection: '#f3c674', curveRadius: 19, pipe: true, trim: 'rivets', rough: false,
   },
   ukiyo: {
-    label: '蓝白浮世绘', paper: '#f8f5ef', grid: 'grain', texture: '#a9b8b2', text: '#1f3a5f',
+    label: '浮世绘', paper: '#eee2c4', grid: 'blank', texture: '#a9b8b2', text: '#1f3a5f',
     ink: ['#2f5d7a', '#1f3a5f', '#537c8e', '#38647b', '#526d85'],
     fill: ['#b8c9d1', '#bacfdb', '#d6e2e6', '#9db8cb', '#cbdae0'],
     font: '"Noto Serif CJK SC", "Source Han Serif SC", Georgia, serif',
-    shape: 'underline', rootShape: 'ellipse', pigment: 'brush', width: 1.25, trim: 'wave',
+    shape: 'underline', rootShape: 'ellipse', pigment: 'brush', width: 1.25, direction: 'waveArrow', finish: 'woodblock', selection: '#426e8a', curveRadius: 27, trim: 'wave',
   },
   cosmos: {
     label: '宇宙', paper: '#080b20', grid: 'blank', texture: '#354080', text: '#e0e9ff',
@@ -84,6 +84,20 @@ globalThis.cubaThemes = {
     fill: ['#272f65', '#173c55', '#302557', '#51384e', '#1e335c'],
     font: '"Space Grotesk", "Noto Sans CJK SC", sans-serif', surface: '#141a34',
     shape: 'round', rootShape: 'ellipse', pigment: 'solid', width: 1.5, fillOpacity: .79,
-    glow: true, rough: false,
+    glow: true, direction: 'starArrow', finish: 'terminal', selection: '#79cff4', curveRadius: 25, rough: false,
+  },
+  monet: {
+    label: '莫奈', paper: '#f6efdf', grid: 'blank', texture: '#d1cfbc', text: '#29362c',
+    ink: ['#486957', '#47727d', '#79608b', '#856a43', '#6b8c72'],
+    fill: ['#e7eddb', '#e3eef0', '#eee5f0', '#f4e9cd', '#e6ebdc'],
+    font: '"Noto Serif CJK SC", Georgia, serif', shape: 'round', rootShape: 'ellipse',
+    pigment: 'solid', finish: 'wash', fillOpacity: .96, width: 1.35, curveRadius: 24, selection: '#64896e',
+  },
+  vangogh: {
+    label: '梵高', paper: '#e8d8aa', grid: 'blank', texture: '#ac8e55', text: '#293447',
+    ink: ['#304e83', '#244a66', '#5a658c', '#89602a', '#5b714c'],
+    fill: ['#f7edbd', '#e2e9ee', '#e8e6f1', '#f6e2ad', '#e8ebd0'],
+    font: '"Noto Serif CJK SC", Georgia, serif', shape: 'round', rootShape: 'ellipse',
+    pigment: 'solid', finish: 'impasto', fillOpacity: .95, width: 1.95, curveRadius: 22, selection: '#315584',
   },
 };

@@ -76,10 +76,11 @@ python3 serve.py
 | 调整连线起点 | 拖动线条。父节点与子节点留在原位 |
 | 一键整理 | `I`。按当前左右分布整理编辑中心的分支 |
 | Zen mode | `Z`。只保留当前节点和沿出线可达的内容 |
-| 设为编辑中心 | 选中节点，点左下角准星 |
-| 打开或关闭博客面板 | `B` 或 `D`。在共享搜索框中搜索博客、标签或分类 |
+| 设为编辑中心 | 选中节点后按 `D`，或点左下角准星 |
+| 打开或关闭博客面板 | `B`。在共享搜索框中搜索博客、标签或分类 |
 | 添加或查看节点评论 | `O` 新增，单击卡片查看，再点评论框编辑 |
-| 搜索并跳转到脑图节点 | 选中节点后按 `S` |
+| 网页搜索选中节点 | `S` |
+| 搜索并跳转到脑图节点 | `F` |
 | 框选与套索 | `Ctrl` 拖动框选，或用菜单切换套索 |
 | 撤销／重做 | `Ctrl+Z`／`Ctrl+Shift+Z` |
 
@@ -87,11 +88,13 @@ python3 serve.py
 
 ## 主题
 
-「主题」会同时切换画布、排版、节点、连线和菜单组件。除了默认手绘、Editorial、Memphis、Blueprint、Risograph、Botanical、Metro、Neo-Brutalism、Macintosh 和 Bauhaus，也可以选择带动效的蒸汽朋克、蓝白浮世绘和宇宙。启用系统的减少动态效果设置后，背景会保持静止。
+「主题」会同时切换画布、排版、节点、连线、标签和评论框。除了默认手绘、Editorial、Memphis、Blueprint、Risograph、Botanical、Metro、Neo-Brutalism、Macintosh 和 Bauhaus，也可以选择动态蒸汽朋克、浮世绘、莫奈、梵高和宇宙。启用系统的减少动态效果设置后，背景不会自行移动，仍会跟随画布平移和缩放。
+
+浮世绘、莫奈和梵高画廊把作品固定在画布坐标里。平移会沿着不同原作的画面编辑脑图。宇宙主题的月面来自 LRO 探测器影像拼图，黑洞来自事件视界望远镜，星云来自韦布太空望远镜。热巨行星使用 NASA 的科学概念图。除了随应用提供的《神奈川冲浪里》和蒸汽朋克配图，其余画廊和天文素材通过网络读取。 [浮世绘作品](https://www.metmuseum.org/art/collection/search/39799) · [莫奈《睡莲》](https://commons.wikimedia.org/wiki/File:Monet_Water_Lilies_1916.jpg) · [梵高《麦田与柏树》](https://commons.wikimedia.org/wiki/File:Wheat-Field-with-Cypresses-(1889)-Vincent-van-Gogh-Met.jpg) · [NASA 月球拼图](https://svs.gsfc.nasa.gov/5001/) · [NASA 黑洞影像](https://science.nasa.gov/resource/first-image-of-a-black-hole/) · [ESA 韦布星云](https://esawebb.org/news/weic2216/) · [NASA 热巨行星概念图](https://science.nasa.gov/photojournal/hottest-hot-jupiter-animation-artists-concept/)
 
 ## 博客索引
 
-选中节点后按 `B` 或 `D`，在右侧选择一篇或多篇博客。通过面板顶部的标签与分类可筛选相关文章，每个节点的标签独立保存。按波纹图标可把父节点的博客复制到子节点，再分别编辑摘录。选中文章中的正文后点剪刀，可把那一段保留为节点摘录。
+选中节点后按 `B`，在右侧选择一篇或多篇博客。通过面板顶部的标签与分类可筛选相关文章，每个节点的标签独立保存。按波纹图标可把父节点的博客复制到子节点，再分别编辑摘录。选中文章中的正文后点剪刀，可把那一段保留为节点摘录。
 
 桌面版可读取自己的 Hugo 博客索引。需要博客构建输出目录包含 `index.json` 和文章页面：
 
