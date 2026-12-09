@@ -1385,11 +1385,15 @@ function layoutPhotos() {
     let bottom = y - anchor.height / 2 - 1;
     for (let index = 0; index < photos.length; index += columns) {
       const batch = photos.slice(index, index + columns);
-      const cellWidth = (anchor.width * .84 - (batch.length - 1) * gap) / batch.length;
+      // Collected photos follow the size of the node they belong to: a wide
+      // card gets larger photos, and a portrait photo is allowed to grow as
+      // tall as the card is wide instead of being squeezed to the card's short
+      // height. The height cap only keeps unusually tall pictures in check.
+      const cellWidth = (anchor.width * .96 - (batch.length - 1) * gap) / batch.length;
       const row = batch.map(photo => {
         const open = pulledPhoto === photo.node.id;
-        const availableWidth = open ? Math.max(cellWidth * 1.32, Math.min(220, anchor.width * 1.7)) : cellWidth;
-        const availableHeight = Math.max(anchor.width * .62, anchor.height * .9) * (open ? 1.32 : 1);
+        const availableWidth = open ? Math.max(cellWidth * 1.32, Math.min(260, anchor.width * 1.8)) : cellWidth;
+        const availableHeight = Math.max(anchor.width * 1.6, anchor.height * 1.2) * (open ? 1.32 : 1);
         const scale = Math.min(availableWidth / photo.width, availableHeight / photo.height);
         const width = photo.width * scale, height = photo.height * scale;
         const tuck = index === 0 && !open ? Math.min(height * .13, anchor.height * .28) : 0;
@@ -4881,10 +4885,16 @@ function fittedDropSize(width, height, minimumWidth = 160, maximumWidth = 380, m
   return { width: target, height: ratio ? target / ratio : target };
 }
 
+// Dragged photos land at the size of a normal card on the map instead of the
+// size of the thumbnail in the page they came from. 184px is the default media
+// card width; the height cap only stops unusually tall posters from towering.
+const DROP_CARD_WIDTH = 184;
+const DROP_CARD_HEIGHT = 360;
+
 function droppedImageSize(width, height, minimumWidth = 160) {
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return {};
   // Give small toolbar/search thumbnails enough room on the canvas.
-  const size = fittedDropSize(width, height, minimumWidth);
+  const size = fittedDropSize(width, height, minimumWidth, DROP_CARD_WIDTH, DROP_CARD_HEIGHT);
   return { ...size, sizedToImage: true, dragSize: true };
 }
 
@@ -4892,7 +4902,7 @@ function droppedImageSize(width, height, minimumWidth = 160) {
 // crop of the real image. Keep the size the picture had where it was dragged
 // from, but take the frame's aspect from the natural image so the photo is not
 // cropped or letterboxed.
-function imageDropSize(payload, preview, minimumWidth = 160) {
+function imageDropSize(payload, preview, minimumWidth = 160, maximumWidth = DROP_CARD_WIDTH, maximumHeight = DROP_CARD_HEIGHT) {
   const shownWidth = Number(payload?.width);
   const shownHeight = Number(payload?.height);
   const shownRatio = shownWidth > 0 && shownHeight > 0 ? shownWidth / shownHeight : 0;
@@ -4903,7 +4913,7 @@ function imageDropSize(payload, preview, minimumWidth = 160) {
     : preview?.naturalWidth ? Math.min(preview.naturalWidth, 320) : minimumWidth;
   const height = ratio ? width / ratio
     : Number.isFinite(shownHeight) && shownHeight > 0 ? shownHeight : width;
-  const size = fittedDropSize(width, height, minimumWidth);
+  const size = fittedDropSize(width, height, minimumWidth, maximumWidth, maximumHeight);
   return { ...size, sizedToImage: Boolean(ratio), dragSize: true };
 }
 
@@ -5064,7 +5074,8 @@ board.addEventListener('drop', async event => {
     if (url) {
       const kind = payload.kind === 'video' || videoStream(url) ? 'video' : 'image';
       dropMedia(mapId, point, [{ kind, url, source: safeURL(payload.source), poster: safeURL(payload.poster), page: payload.page === true,
-        size: imageDropSize(payload, preview, kind === 'image' ? 160 : 240),
+        size: imageDropSize(payload, preview, kind === 'image' ? 160 : 240,
+          kind === 'image' ? DROP_CARD_WIDTH : 380, kind === 'image' ? DROP_CARD_HEIGHT : 460),
         info: kind === 'video' ? payload.info : undefined,
         preview: kind === 'image' ? preview : undefined, title: payload.title || (kind === 'video' ? '视频' : '图片') }], owner, true);
       return;
