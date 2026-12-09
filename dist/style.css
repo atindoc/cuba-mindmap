@@ -615,6 +615,7 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   background-repeat: no-repeat;
   background-size: contain;
 }
+.board .map-node.media[data-image-pending="preview"] .media-frame { background-color: transparent; }
 .map-node.media[data-image-pending] :is(.media-tools, .media-caption) { visibility: hidden; }
 .map-node.web-card {
   display: flex; align-items: center;
@@ -645,18 +646,23 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   color: inherit; font: inherit; font-weight: 650; overflow-wrap: anywhere;
 }
 .map-node.styled-web-link {
-  padding: 0; border: 0; background: transparent; box-shadow: none;
+  display: block; padding: 0; border: 0; border-radius: 0; background: transparent;
+  box-shadow: none; font: inherit; align-items: initial;
 }
 .styled-web-link .web-card-title {
-  color: #17479e; font-weight: 400; text-decoration: underline;
+  color: inherit; font-weight: inherit; text-decoration: none; overflow-wrap: normal;
+  word-break: normal;
 }
+.styled-web-link.web-link-only .web-card-title { white-space: nowrap; }
+.styled-web-link .web-card-title { white-space: nowrap; }
 .styled-web-link .web-card-content { width: 100%; }
+.styled-web-link.web-link-only .web-card-content { max-height: none; overflow: visible; }
 .styled-web-link .web-card-content :is(small, p) { opacity: 1; }
-.styled-web-link .web-card-content p { -webkit-line-clamp: unset; }
+.styled-web-link.web-link-only .web-card-content p { white-space: nowrap; }
 
 .pending-image-drop {
   position: absolute; pointer-events: none; object-fit: contain; border-radius: 3px;
-  background: color-mix(in srgb, var(--canvas-ink) 8%, var(--canvas-paper));
+  filter: drop-shadow(0 1px .5px #fff8e6b8) drop-shadow(0 1.5px 1px #392a2060) drop-shadow(1px 4px 4px #281d1845);
 }
 .map-node.media:has(.video-result-details) { display: block; }
 .map-node.media:has(.video-result-details) .media-frame {

@@ -255,6 +255,14 @@ let labelSizes = new WeakMap();
 
 function usesRootStyle(node) { return Boolean(node?.main || node?.rootStyle); }
 
+const textMetrics = document.createElement('canvas').getContext('2d');
+function measuredTextWidth(text, style = {}) {
+  if (!text || !textMetrics) return 0;
+  const { fontStyle = 'normal', fontWeight = '400', fontSize = '16px', fontFamily = 'sans-serif' } = style;
+  textMetrics.font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`;
+  return textMetrics.measureText(text).width;
+}
+
 function nodeScale(node) {
   return node.media ? clamp((node.media.width ?? 184) / (node.media.captionWidth ?? node.media.width ?? 184), .4, 8)
     : node.frameSize?.scale ?? 1;
@@ -268,10 +276,16 @@ function measure(node, value = labelOf(node)) {
   if (node.content?.web) {
     const { runs, text, site, width: sourceWidth, height: sourceHeight, dragScale = 1 } = node.content.web;
     const linkOnly = runs?.length && !text && !site;
-    const titleLength = (node.content.web.sourceTitle ?? labelOf(node)).length;
-    const largestFont = linkOnly ? Math.max(16, ...runs.map(run => parseFloat(run.fontSize) || 16)) : 16;
-    const width = (sourceWidth ?? (linkOnly ? clamp(titleLength * largestFont * .9 + 20, 100, 500) : 310)) * dragScale;
-    const height = (sourceHeight ?? (linkOnly ? Math.ceil(largestFont * (titleLength * largestFont > 500 ? 2.8 : 1.5)) + 12 : 126)) * dragScale;
+    const title = node.content.web.sourceTitle ?? labelOf(node);
+    const largestFont = linkOnly || runs?.length ? Math.max(16, ...(runs ?? []).map(run => parseFloat(run.fontSize) || 16)) : 16;
+    // Measure the captured title with the browser's own font metrics so a
+    // one-line link is never narrower than the text it has to show.
+    const natural = measuredTextWidth(title, runs?.[0] ?? { fontSize: largestFont + 'px' });
+    // A captured link title must never be squeezed: keep it on one line at its
+    // original size, whatever the excerpt does below it.
+    const naturalWidth = runs?.length ? clamp(natural + 24, linkOnly ? 100 : 310, 1600) : 310;
+    const width = (sourceWidth ?? naturalWidth) * dragScale;
+    const height = (sourceHeight ?? (linkOnly ? Math.ceil(largestFont * 1.6) + 10 : 126)) * dragScale;
     return { width: node.frameSize?.width ?? width, height: node.frameSize?.height ?? height, textWidth: width - 20 };
   }
   const scale = nodeScale(node);
@@ -1444,6 +1458,10 @@ function render() {
     element.classList.toggle('media', Boolean(node.media));
     element.classList.toggle('web-card', Boolean(node.content?.web));
     element.classList.toggle('styled-web-link', Boolean(node.content?.web?.runs?.length));
+    if (node.content?.web) {
+      const web = node.content.web;
+      element.classList.toggle('web-link-only', Boolean(web.runs?.length && !web.text && !web.site));
+    } else element.classList.remove('web-link-only');
     element.style.setProperty('--lean', roughness(node.id) * .9 + 'deg');
     element.style.zIndex = node.id === selected ? '4' : '3';
     element.setAttribute('aria-pressed', String(node.id === selected || multiple.has(node.id)));
@@ -1529,6 +1547,40 @@ function safeURL(value) {
     const url = new URL(value);
     return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
   } catch { return ''; }
+}
+
+// Bing wraps result links as /ck/a?...&u=a1<base64url>. Compare the real
+// destination so a dragged card keeps the styles captured at the source.
+function unwrappedWebURL(value) {
+  const url = safeURL(value);
+  if (!url) return '';
+  try {
+    const parsed = new URL(url);
+    if (/(^|\.)bing\.com$/i.test(parsed.hostname) && /^\/ck\/a\/?$/i.test(parsed.pathname)) {
+      const encoded = parsed.searchParams.get('u');
+      if (encoded?.startsWith('a1')) {
+        const raw = encoded.slice(2).replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
+        const decoded = safeURL(atob(raw + '='.repeat((4 - raw.length % 4) % 4)));
+        if (decoded) return decoded;
+      }
+      const direct = safeURL(parsed.searchParams.get('rurl') || parsed.searchParams.get('url'));
+      if (direct) return direct;
+    }
+  } catch { /* Keep the original URL when it is not URL-shaped. */ }
+  return url;
+}
+
+function sameWebURL(left, right) {
+  const a = unwrappedWebURL(left), b = unwrappedWebURL(right);
+  return Boolean(a && b && a === b);
+}
+
+function sameWebTitle(left, right) {
+  const a = String(left ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const b = String(right ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (a.length < 8 || b.length < 8) return false;
+  const size = Math.min(40, a.length, b.length);
+  return a.slice(0, size) === b.slice(0, size);
 }
 function createNode(x, y, parent = null, returnId = parent?.id, placedSide = null) {
   const node = { id: uid(), x, y, title: '', color: parent?.color ?? (map.nodes.length % colors.length),
@@ -2324,7 +2376,7 @@ function drawShortcuts() {
     const button = document.createElement('button');
     term.textContent = label;
     button.dataset.shortcut = action;
-    button.textContent = capturingKey === action ? '按下快捷键' : keyFor(action);
+    button.textContent = capturingKey === action ? '按下快捷键' : (keyFor(action) || '未设置');
     button.setAttribute('aria-pressed', String(capturingKey === action));
     value.append(button);
     row.append(term, value);
@@ -2338,12 +2390,18 @@ function applyShortcut(event) {
   event.preventDefault();
   if (!combination) return;
   if (combination !== 'Escape') {
-    const duplicate = Object.keys(keys).some(action => action !== capturingKey && keyFor(action) === combination);
     const directionArrow = ['branchLeft', 'branchRight'].includes(capturingKey) && ['ArrowLeft', 'ArrowRight'].includes(combination);
-    if (duplicate || combination === 'Shift+Enter' || (combination.startsWith('Arrow') && !directionArrow) || combination === '?') {
-      $('key-status').textContent = '该按键已用于其他操作';
+    if (combination === 'Shift+Enter' || (combination.startsWith('Arrow') && !directionArrow) || combination === '?') {
+      $('key-status').textContent = '该按键不能用于快捷键';
       $('key-status').hidden = false;
       return;
+    }
+    // Take the key from whoever holds it. A custom binding is dropped so the
+    // other action falls back to its default; a default binding is unbound.
+    for (const action of Object.keys(keys)) {
+      if (action === capturingKey || keyFor(action) !== combination) continue;
+      if (workspace.shortcuts[action] !== undefined && workspace.shortcuts[action] !== keys[action].bind) delete workspace.shortcuts[action];
+      else workspace.shortcuts[action] = '';
     }
     workspace.shortcuts[capturingKey] = combination;
     persist();
@@ -3892,7 +3950,14 @@ async function searchWeb(term, chosenEngine = searchEngine()) {
       row.draggable = true;
       row.addEventListener('dragstart', event => {
         event.dataTransfer.effectAllowed = 'copy';
-        event.dataTransfer.setData('application/x-cuba-web', JSON.stringify({ ...result, url }));
+        const titleElement = row.querySelector('.web-card-title, button');
+        const excerptElement = row.querySelector('p');
+        const payload = {
+          ...result, url,
+          runs: titleElement ? capturedTextRuns(titleElement) : undefined,
+          excerptStyle: capturedTextStyle(excerptElement),
+        };
+        event.dataTransfer.setData('application/x-cuba-web', JSON.stringify(payload));
         event.dataTransfer.setData('text/uri-list', url);
         event.dataTransfer.setData('text/plain', result.text || result.title);
       });
@@ -3921,6 +3986,35 @@ async function searchWeb(term, chosenEngine = searchEngine()) {
 
 function openOriginal(url) {
   if (safeURL(url) && !openNativeBrowser(url)) window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+function capturedTextStyle(element) {
+  if (!element) return undefined;
+  const style = getComputedStyle(element);
+  return {
+    color: style.color, fontFamily: style.fontFamily, fontSize: style.fontSize,
+    fontWeight: style.fontWeight, fontStyle: style.fontStyle, textDecorationLine: style.textDecorationLine,
+  };
+}
+
+function capturedTextRuns(root) {
+  const runs = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node && runs.length < 64; node = walker.nextNode()) {
+    const text = node.nodeValue ?? '';
+    if (!text.trim()) continue;
+    const style = getComputedStyle(node.parentElement ?? root);
+    runs.push({
+      text: text.slice(0, 220),
+      color: style.color,
+      fontFamily: style.fontFamily,
+      fontSize: style.fontSize,
+      fontWeight: style.fontWeight,
+      fontStyle: style.fontStyle,
+      textDecorationLine: style.textDecorationLine,
+    });
+  }
+  return runs;
 }
 
 function webTitleRuns(runs) {
@@ -3958,13 +4052,18 @@ function renderWebCard(item) {
   title.textContent = name;
   if (runs?.length) {
     if (site) Object.assign(addHeading(body, site, 'small').style, siteStyle);
-    if (runs.map(run => run.text).join('').trim() === name) {
+    const joined = runs.map(run => run.text).join('');
+    if (joined.trim() === name || joined.startsWith(name) || name.startsWith(joined.trim())) {
       title.replaceChildren();
       for (const { text, ...style } of runs) {
         const span = document.createElement('span');
         span.textContent = text;
         Object.assign(span.style, style);
         title.append(span);
+      }
+      const trimmed = joined.trim();
+      if (trimmed && name.startsWith(trimmed) && name.length > trimmed.length) {
+        title.append(document.createTextNode(name.slice(trimmed.length)));
       }
     } else if (runs[0].color) title.style.color = runs[0].color;
     body.append(title);
@@ -4278,8 +4377,8 @@ function renderMedia(item) {
     });
   } else if (asset.kind === 'image') {
     player.alt = '';
-    element.dataset.imagePending = 'true';
     const preview = imageDropPreviews.get(node.id);
+    element.dataset.imagePending = preview?.src ? 'preview' : 'true';
     if (preview?.src) frame.style.backgroundImage = 'url(' + JSON.stringify(preview.src) + ')';
   }
   const showFailure = () => {
@@ -4354,11 +4453,10 @@ function renderMedia(item) {
     if (asset.kind === 'image' && player.naturalWidth) {
       player.alt = labelOf(item.node);
       const aspect = mediaAspect(item);
-      if (!asset.dragSize) {
-        asset.width = asset.sizedToImage ? item.width : Math.min(item.width, item.height * aspect);
-        asset.height = asset.width / aspect;
-      }
+      asset.width = asset.sizedToImage ? item.width : Math.min(item.width, item.height * aspect);
+      asset.height = asset.width / aspect;
       asset.sizedToImage = true;
+      delete asset.dragSize;
       positionNode(item);
       draw();
     }
@@ -4510,6 +4608,16 @@ function droppedImageSize(width, height, minimumWidth = 160) {
   return { width: worldWidth, height: worldWidth * height / width, sizedToImage: true, dragSize: true };
 }
 
+// The drag payload often reports the visible thumbnail box, which can be a
+// crop of the real image. Prefer the preview's natural aspect so the frame
+// matches the picture instead of leaving tinted margins to crop away.
+function imageDropSize(payload, preview, minimumWidth = 160) {
+  if (preview?.naturalWidth && preview?.naturalHeight) {
+    return droppedImageSize(preview.naturalWidth, preview.naturalHeight, minimumWidth);
+  }
+  return droppedImageSize(payload?.width, payload?.height, minimumWidth);
+}
+
 function videoEmbed(value) {
   const url = safeURL(value);
   if (!url) return '';
@@ -4647,15 +4755,16 @@ board.addEventListener('drop', async event => {
     const links = pastedLinks(transfer, window.cubaNativeSource || previewSourceURL);
     const remembered = browserDrag && performance.now() - browserDrag.at < 45_000 && browserDrag.payload;
     browserDrag = null;
-    const matching = remembered && (links.some(link => link.url === remembered.url) ||
-      (dragged?.url && [remembered.url, remembered.poster].includes(dragged.url)));
+    const matching = remembered && (links.some(link => sameWebURL(link.url, remembered.url) ||
+      (remembered.kind === 'web' && sameWebTitle(link.title, remembered.title))) ||
+      (dragged?.url && [remembered.url, remembered.poster].some(url => sameWebURL(dragged.url, url))));
     const payload = matching ? remembered : dragged;
     if (payload?.kind === 'web') { addWebNode(payload, point); return; }
     const preview = draggedPhotoPreview?.source === safeURL(payload?.url) ? draggedPhotoPreview.preview : null;
     draggedPhotoPreview = null;
     const files = transferFiles(transfer);
     if (files.length && payload?.kind !== 'video') {
-      await addLocalFiles(files, mapId, point, owner, true, droppedImageSize(payload?.width, payload?.height), preview);
+      await addLocalFiles(files, mapId, point, owner, true, imageDropSize(payload, preview), preview);
       return;
     }
     if (payload?.data) {
@@ -4666,7 +4775,7 @@ board.addEventListener('drop', async event => {
     if (url) {
       const kind = payload.kind === 'video' || videoStream(url) ? 'video' : 'image';
       dropMedia(mapId, point, [{ kind, url, source: safeURL(payload.source), poster: safeURL(payload.poster), page: payload.page === true,
-        size: droppedImageSize(payload.width, payload.height, kind === 'image' ? 160 : 0),
+        size: imageDropSize(payload, preview, kind === 'image' ? 160 : 0),
         info: kind === 'video' ? payload.info : undefined,
         preview: kind === 'image' ? preview : undefined, title: payload.title || (kind === 'video' ? '视频' : '图片') }], owner, true);
       return;
