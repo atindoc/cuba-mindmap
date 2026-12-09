@@ -104,10 +104,16 @@ CUBA_ALLOW_ORIGIN=https://cuba.gohhip.cn CUBA_TRUST_PROXY=1 node search-proxy.mj
 放在 Nginx/Caddy 后面时设 `CUBA_TRUST_PROXY=1`，限流才会按真实客户端 IP 计算，而不是全部算成 `127.0.0.1`。
 
 ```js
-window.CUBA_SEARCH_API = 'https://search.example.com/api/search';
+window.CUBA_SEARCH_API = 'https://search.gohhip.cn/api/search';
 ```
 
-代理接口与 `serve.py` 的 `/api/search` 一致，支持 `bing` 和 `duckduckgo`，自带 CORS、缓存和限流。
+线上版本目前就是这样部署的：`search-proxy.mjs` 在 VPS 上以 systemd 服务监听 `127.0.0.1:8788`，Nginx 把 `search.gohhip.cn` 反代过去并由 Let's Encrypt 提供 HTTPS。
+
+代理接口与 `serve.py` 的 `/api/search` 一致，支持 `bing` 和 `duckduckgo`，自带 CORS、缓存和限流。涉及文件：
+
+- `/opt/cuba-search/search-proxy.mjs`
+- `/etc/systemd/system/cuba-search.service`
+- `/etc/nginx/sites-available/cuba-search.conf`
 
 ## 键盘操作
 
