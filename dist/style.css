@@ -582,10 +582,10 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
     radial-gradient(circle, color-mix(in srgb, var(--canvas-grid) 40%, transparent) .45px, transparent .8px);
   background-size: 7px 9px, 11px 13px; background-position: 0 0, 3px 5px;
 }
-.board[data-theme]:not([data-theme="cuba"]) .map-node {
+.board[data-theme]:not([data-theme="cuba"]) .map-node:not(.code-card) {
   font-family: var(--theme-font, var(--hand)); font-size: var(--theme-size, 20px); color: var(--theme-ink);
 }
-.board[data-theme]:not([data-theme="cuba"]) .map-node.main {
+.board[data-theme]:not([data-theme="cuba"]) .map-node.main:not(.code-card) {
   font-family: var(--theme-root-font, var(--hand)); font-size: var(--theme-root-size, 30px);
 }
 body[data-theme]:not([data-theme="cuba"]) {
@@ -662,10 +662,10 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   filter: drop-shadow(0 1px .5px #fff8e6b8) drop-shadow(0 1.5px 1px #392a2060) drop-shadow(1px 4px 4px #281d1845) !important;
 }
 
-.board[data-theme] .map-node:not(.media):not(.web-card) {
+.board[data-theme] .map-node:not(.media):not(.web-card):not(.code-card) {
   font-size: calc(var(--theme-size, 20px) * var(--content-scale, 1));
 }
-.board[data-theme] .map-node.main:not(.media):not(.web-card) {
+.board[data-theme] .map-node.main:not(.media):not(.web-card):not(.code-card) {
   font-size: calc(var(--theme-root-size, 30px) * var(--content-scale, 1));
 }
 .media-caption {
@@ -696,6 +696,18 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
 }
 .web-card-content strong { font-size: 1.1em; }
 .web-card-content p { margin: .25em 0 0; color: #454a51; }
+/* Code cards are a plain, quiet sheet: left aligned monospace, no canvas
+   handwriting font, and the body scrolls/clips inside the card. */
+.map-node.code-card {
+  display: block; padding: 10px 14px; border: 1px solid #dfe3e8;
+  border-radius: 6px; background: #f6f8fa; color: #24292f;
+  box-shadow: 0 2px 5px #392a2014; text-align: left; white-space: pre-wrap;
+  font: 400 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow: hidden;
+}
+.map-node.code-card > .code-content {
+  width: 100%; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4;
+}
 .embedded-video { background: #171717; }
 .embedded-video > div, .embedded-video iframe, .embedded-video img {
   display: block; width: 100%; height: 100%; border: 0; object-fit: contain;

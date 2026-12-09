@@ -246,6 +246,11 @@ function persist(record = true) {
 function byId(id) { return map.nodes.find(node => node.id === id); }
 function edgeById(id) { return map.edges.find(edge => edge.id === id); }
 function labelOf(node) { return node.title || '未命名'; }
+function codeText(node) {
+  const code = node?.content?.code;
+  if (typeof code?.text === 'string') return code.text;
+  return node?.content?.note ?? node?.title ?? '';
+}
 function focusBoard() { board.focus({ preventScroll: true }); }
 function clamp(value, low, high) { return Math.max(low, Math.min(high, value)); }
 
@@ -284,6 +289,17 @@ function measure(node, value = labelOf(node)) {
     width: node.media.width ?? 184,
     height: (node.media.height ?? 135) + videoDetailsHeight(node.media.info),
   };
+  if (node.content?.code) {
+    const text = codeText(node);
+    const lines = text.split('\n');
+    const longest = lines.reduce((width, line) => Math.max(width,
+      measuredTextWidth(line, { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: '13px' })), 0);
+    const width = Number.isFinite(node.frameSize?.width) ? clamp(node.frameSize.width, 120, 2400)
+      : clamp(Math.ceil(longest) + 30, 240, 560);
+    const height = Number.isFinite(node.frameSize?.height) ? clamp(node.frameSize.height, 48, 2400)
+      : clamp(lines.length * 20 + 24, 64, 480);
+    return { width, height, textWidth: width - 24 };
+  }
   if (node.content?.web) {
     const { runs, text, site, width: sourceWidth, height: sourceHeight } = node.content.web;
     const dragScale = webScale(node.content.web);
@@ -362,7 +378,7 @@ function port(item, nx, ny, toward, arrow = false, offset) {
   const clearance = arrow ? 4 : 1;
   let x, y;
   const shape = nodePaint(node).shape;
-  if (!node.media && !node.content?.web && shape === 'ellipse') {
+  if (!node.media && !node.content?.web && !node.content?.code && shape === 'ellipse') {
     const rx = width / 2 - 2, ry = height / 2 - 3;
     const aimX = toward.x - node.x, aimY = toward.y - node.y;
     const angle = Number.isFinite(offset) ? Math.asin(offset) : nx
@@ -374,7 +390,7 @@ function port(item, nx, ny, toward, arrow = false, offset) {
     x = node.x + localX * Math.cos(lean) - localY * Math.sin(lean);
     y = node.y + localX * Math.sin(lean) + localY * Math.cos(lean);
   } else {
-    const inset = node.media || node.content?.web ? 0 : shape === 'underline' ? 6 : 2;
+    const inset = node.media || node.content?.web || node.content?.code ? 0 : shape === 'underline' ? 6 : 2;
     x = node.x + nx * (width / 2 - inset + clearance) + (ny ? (offset ?? 0) * (width / 2 - 4) : 0);
     y = node.y + ny * (height / 2 + clearance) + (nx ? (offset ?? 0) * (height / 2 - 4) : 0);
   }
@@ -828,7 +844,7 @@ function drawNode({ node, width, height }) {
   const underline = y + height * .33;
   const left = x - width * .44, right = x + width * .44;
   const brushVisible = paint.fill === 'brush' && !usesRootStyle(node) && (paint.shape !== 'underline' || branch || node.pack || active);
-  if (!node.media && !node.content?.web) {
+  if (!node.media && !node.content?.web && !node.content?.code) {
     if (theme?.glow) {
       ctx.strokeStyle = paint.color;
       ctx.globalAlpha = .14;
@@ -929,7 +945,7 @@ function drawNode({ node, width, height }) {
       ctx.shadowColor = distance === 3 ? theme?.selection ?? '#ab761d42' : 'transparent';
       ctx.shadowBlur = distance === 3 ? theme?.glow ? 12 : 4 : 0;
       ctx.shadowOffsetY = distance === 3 ? 2 : 0;
-      outlineNode(node.media || node.content?.web ? 'round' : paint.shape, x + drift, y, width, height, distance);
+      outlineNode(node.media || node.content?.web || node.content?.code ? 'round' : paint.shape, x + drift, y, width, height, distance);
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
@@ -1330,9 +1346,18 @@ function positionNode(item, text) {
   if (cropEdit?.item === item) updateCropArea();
   element.style.setProperty('--content-scale', nodeScale(node));
   if (item.webContent) item.webContent.style.zoom = webScale(node.content?.web) * nodeScale(node);
-  if (!node.media) element.style.setProperty('--label-width', item.textWidth + 'px');
+  if (!node.media && !node.content?.code) element.style.setProperty('--label-width', item.textWidth + 'px');
   element.style.width = item.width + 'px';
   element.style.height = item.height + 'px';
+  // A code card sizes itself to the code it holds. Like a captured web card,
+  // offsetHeight is measured in map units before the layer transform, and a
+  // frame the user has resized by hand is left alone.
+  if (item.codeContent && !Number.isFinite(node.frameSize?.height)) {
+    element.style.height = 'auto';
+    const rendered = element.offsetHeight;
+    if (rendered > 0 && Math.abs(rendered - item.height) > 0.5) item.height = rendered;
+    element.style.height = item.height + 'px';
+  }
   // A captured link keeps the source's full text, which usually wraps taller
   // than the box captured at the source. Let the card size itself to the
   // rendered content instead of clipping the text to that box. offsetHeight is
@@ -1354,8 +1379,10 @@ function positionNode(item, text) {
 }
 
 function photoOwner(node) {
-  const owner = node?.media?.kind === 'image' && byId(node.media.ownerId);
-  return owner && !owner.media && !owner.content?.web ? owner : null;
+  const ownerId = node?.media?.kind === 'image' ? node.media.ownerId
+    : node?.content?.code ? node.content.code.ownerId : null;
+  const owner = ownerId && byId(ownerId);
+  return owner && !owner.media && !owner.content?.web && !owner.content?.code ? owner : null;
 }
 
 function layoutPhotos() {
@@ -1397,9 +1424,10 @@ function layoutPhotos() {
       const cellWidth = (anchor.width * .8 - (batch.length - 1) * gap) / batch.length;
       const row = batch.map(photo => {
         const open = pulledPhoto === photo.node.id;
+        const code = Boolean(photo.node.content?.code);
         const availableWidth = open ? Math.max(cellWidth * 1.32, Math.min(260, anchor.width * 1.8)) : cellWidth;
         const availableHeight = Math.max(anchor.width * 1.6, anchor.height * 1.2) * (open ? 1.32 : 1);
-        const scale = Math.min(availableWidth / photo.width, availableHeight / photo.height);
+        const scale = code ? Math.min(1, availableWidth / photo.width) : Math.min(availableWidth / photo.width, availableHeight / photo.height);
         const width = photo.width * scale, height = photo.height * scale;
         const tuck = index === 0 && !open ? Math.min(height * .28, anchor.height * .55) : 0;
         const caption = open ? visibleCaptionHeight(photo) * scale : 0;
@@ -1488,6 +1516,7 @@ function render() {
     element.classList.toggle('main', usesRootStyle(node));
     element.classList.toggle('media', Boolean(node.media));
     element.classList.toggle('web-card', Boolean(node.content?.web));
+    element.classList.toggle('code-card', Boolean(node.content?.code));
     element.classList.toggle('styled-web-link', Boolean(node.content?.web?.runs?.length));
     if (node.content?.web) {
       const web = node.content.web;
@@ -1501,6 +1530,7 @@ function render() {
       title.textContent = labelOf(node);
       if (node.media) renderMedia(item);
       else if (node.content?.web) renderWebCard(item);
+      else if (node.content?.code) renderCodeCard(item);
       else if (title.parentNode !== element) element.replaceChildren(title);
     }
     positionNode(item, edit?.id === node.id ? edit.input.value : undefined);
@@ -1560,6 +1590,24 @@ function selectNode(id) {
   selected = id;
   activeEdge = null;
   render();
+}
+
+// Turn the current selection into code cards. Already-code cards are skipped
+// so pressing the shortcut again is a no-op instead of toggling back.
+function codeAll(ids) {
+  const targets = (ids ?? []).map(byId).filter(node =>
+    node && !node.media && !node.content?.web && !node.content?.code && !photoOwner(node));
+  if (!targets.length) return false;
+  for (const node of targets) {
+    const content = { ...(node.content ?? {}) };
+    const text = (content.note?.trim() || node.title || '').trim();
+    node.content = { ...content, code: { ...content, text } };
+    delete node.frameSize;
+  }
+  persist();
+  render();
+  focusBoard();
+  return true;
 }
 
 function edgeBetween(a, b) {
@@ -1764,7 +1812,7 @@ function startAttachmentTitle(item) {
 
 function startTitle(node, draft = false, renameOnly = false, returnId) {
   const item = nodes.get(node.id);
-  if (!item || edit) return;
+  if (!item || edit || node.content?.code) return;
   if (node.media || node.content?.web) { startAttachmentTitle(item); return; }
   const input = document.createElement('textarea');
   input.className = 'node-input';
@@ -1806,6 +1854,9 @@ function removeNode(id) {
   for (const photo of map.nodes.filter(node => node.media?.ownerId === id)) {
     delete photo.media.ownerId;
     Object.assign(photo, mediaPlacement(photo, photo, map.nodes.filter(node => node !== photo && !photoOwner(node))));
+  }
+  for (const child of map.nodes.filter(node => node.content?.code?.ownerId === id)) {
+    delete child.content.code.ownerId;
   }
   if (pulledPhoto === id) pulledPhoto = null;
   if (selected === id) selected = null;
@@ -2017,7 +2068,7 @@ function drawResizeFrame(item) {
 // Accept the painted contour as well as the rectangular selection handles.
 function contourSide(event) {
   const item = nodes.get(selected);
-  if (resizeFrame.hidden || !item || event.target !== item.element || item.node.media) return '';
+  if (resizeFrame.hidden || !item || event.target !== item.element || item.node.media || item.node.content?.code) return '';
   const shape = nodePaint(item.node).shape;
   if (shape !== 'ellipse' && shape !== 'diamond') return '';
   const point = worldPoint(event);
@@ -2140,7 +2191,7 @@ function insidePolygon(point, polygon) {
 
 function previewCornerPort(item, x, y, arrow) {
   const { node, width, height } = item;
-  if (node.media || node.content?.web || nodePaint(node).shape !== 'rect') return null;
+  if (node.media || node.content?.web || node.content?.code || nodePaint(node).shape !== 'rect') return null;
   const beyondX = Math.abs(x) - Math.max(1, width / 2 - 4) * .9;
   const beyondY = Math.abs(y) - Math.max(1, height / 2 - 4) * .9;
   if (beyondX < 0 || beyondY < 0) return null;
@@ -2280,11 +2331,12 @@ function moveDrag(event) {
       positionNode(nodes.get(position.node.id), edit?.id === position.node.id ? edit.input.value : undefined);
     }
     const image = node.media?.kind === 'image';
-    const packed = !image && map.edges.some(edge => edge.pack && (edge.to === node.id || edge.from === node.id));
-    const target = drag.groupMove || drag.draftTitle || packed ? null : image
+    const collectable = image || Boolean(node.content?.code);
+    const packed = !collectable && map.edges.some(edge => edge.pack && (edge.to === node.id || edge.from === node.id));
+    const target = drag.groupMove || drag.draftTitle || packed ? null : collectable
       ? photoDropOwner(cursor, drag.positions) ?? photoDropOwner(node, drag.positions, nodes.get(node.id))
       : hitNode(cursor.x, cursor.y, drag.positions);
-    drag.target = !image && edgeBetween(node.id, target) ? null : target;
+    drag.target = !collectable && edgeBetween(node.id, target) ? null : target;
   } else {
     const time = performance.now();
     const last = drag.pan;
@@ -2355,14 +2407,21 @@ function endDrag(event, cancel = false) {
     if (!cancel) {
       if (draftTitle && edit?.id === node.id) edit.manuallyPlaced = true;
       const image = node.media?.kind === 'image' && !groupMove;
+      const code = Boolean(node.content?.code) && !groupMove;
       if (image) {
         if (target) {
           node.media.ownerId = target;
           selected = target;
         } else delete node.media.ownerId;
         pulledPhoto = null;
+      } else if (code) {
+        if (target) {
+          node.content.code.ownerId = target;
+          selected = target;
+        } else delete node.content.code.ownerId;
+        pulledPhoto = null;
       }
-      const edge = target && !image ? connect(node.id, target) : null;
+      const edge = target && !image && !code ? connect(node.id, target) : null;
       if (edge) {
         selected = null;
         activeEdge = edge.id;
@@ -2669,6 +2728,13 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (event.target.closest?.('button, summary, input, textarea, select')) return;
+  // Backtick converts the selected card(s) to a code block. It is a one-way
+  // shortcut: a second press does nothing because codeAll skips code cards.
+  if ((event.key === '`' || event.code === 'Backquote') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    const ids = multiple.size ? [...multiple] : selected ? [selected] : [];
+    if (ids.length && codeAll(ids)) event.preventDefault();
+    return;
+  }
   if (combination === 'Escape') {
     if (drag) endDrag({ pointerId: drag.id }, true);
     if (edgeDrag) endDrag({ pointerId: edgeDrag.pointer }, true);
@@ -4417,6 +4483,16 @@ function webTitleRuns(runs) {
   }));
 }
 
+function renderCodeCard(item) {
+  const text = codeText(item.node);
+  if (!item.codeContent) {
+    item.codeContent = document.createElement('div');
+    item.codeContent.className = 'code-content';
+  }
+  if (item.codeContent.textContent !== text) item.codeContent.textContent = text;
+  if (item.codeContent.parentElement !== item.element) item.element.replaceChildren(item.codeContent);
+}
+
 function renderWebCard(item) {
   const { node, element } = item;
   const { url, text, runs, site, siteStyle, excerptStyle, sourceTitle } = node.content.web;
@@ -4506,6 +4582,20 @@ function addWebNode(result, { x, y }) {
   selectNode(node.id);
   ensureVisible(node);
   focusBoard();
+}
+
+// Plain text or code dropped/pasted onto the board becomes a normal text
+// node. Backtick can then turn it into a code card in one step.
+function addTextNode(text, mapId, point) {
+  const destination = workspace.maps.find(item => item.id === mapId);
+  text = String(text ?? '').trim();
+  if (!destination || !text) return null;
+  const node = { id: uid(), ...point, title: text.split('\n')[0].slice(0, 46), color: 0,
+    frameSize: { ...newTextFrame }, content: { note: text } };
+  destination.nodes.push(node);
+  persist();
+  if (map.id === mapId) selectNode(node.id);
+  return node;
 }
 
 async function appendSearchImages(term, body, signal) {
@@ -5214,13 +5304,7 @@ board.addEventListener('drop', async event => {
     const text = transfer.getData('text/plain').trim();
     const [link] = links;
     if (link) addWebNode(link, point);
-    else if (text) {
-      const node = { id: uid(), ...point, title: text.split('\n')[0].slice(0, 46), color: 0,
-        frameSize: { ...newTextFrame }, content: { note: text } };
-      map.nodes.push(node);
-      persist();
-      selectNode(node.id);
-    }
+    else if (text) addTextNode(text, mapId, point);
   } catch {
     // Ignore data that is not a supported image or video.
   }
@@ -5500,6 +5584,9 @@ document.addEventListener('paste', event => {
         dropMedia(mapId, dest, [{ ...entry, kind, title: entry.title || (kind === 'video' ? '视频' : '图片') }]);
       } else addWebNode(entry, dest);
     }
+  } else if (transfer.getData('text/plain').trim()) {
+    event.preventDefault();
+    addTextNode(transfer.getData('text/plain'), mapId, point);
   } else if (clipboard && !transfer.getData('text/plain')) {
     event.preventDefault();
     actions.paste();
