@@ -269,13 +269,22 @@ function nodeScale(node) {
     : node.frameSize?.scale ?? 1;
 }
 
+// A dropped web card keeps the size it had on the source page, but never
+// scales above it. Older builds stored 1 / zoom, which inflated the card's
+// world size on zoomed-out maps, so anything above 1 is treated as 1.
+function webScale(web) {
+  const scale = Number(web?.dragScale);
+  return Number.isFinite(scale) && scale > 0 ? Math.min(scale, 1) : 1;
+}
+
 function measure(node, value = labelOf(node)) {
   if (node.media) return {
     width: node.media.width ?? 184,
     height: (node.media.height ?? 135) + videoDetailsHeight(node.media.info),
   };
   if (node.content?.web) {
-    const { runs, text, site, width: sourceWidth, height: sourceHeight, dragScale = 1 } = node.content.web;
+    const { runs, text, site, width: sourceWidth, height: sourceHeight } = node.content.web;
+    const dragScale = webScale(node.content.web);
     const linkOnly = runs?.length && !text && !site;
     const title = node.content.web.sourceTitle ?? labelOf(node);
     const largestFont = linkOnly || runs?.length ? Math.max(16, ...(runs ?? []).map(run => parseFloat(run.fontSize) || 16)) : 16;
@@ -1315,18 +1324,30 @@ function drawBranchDirection() {
 
 function positionNode(item, text) {
   Object.assign(item, measure(item.node, text));
-  const { element, node, width, height } = item;
+  const { element, node } = item;
   if (cropEdit?.item === item) updateCropArea();
+  element.style.setProperty('--content-scale', nodeScale(node));
+  if (item.webContent) item.webContent.style.zoom = webScale(node.content?.web) * nodeScale(node);
+  if (!node.media) element.style.setProperty('--label-width', item.textWidth + 'px');
+  element.style.width = item.width + 'px';
+  element.style.height = item.height + 'px';
+  // A captured link keeps the source's full text, which usually wraps taller
+  // than the box captured at the source. Let the card size itself to the
+  // rendered content instead of clipping the text to that box. The layer is
+  // scaled by view.scale, so convert the measured pixels back to map units.
+  if (item.webContent && node.content?.web?.runs?.length) {
+    const manualHeight = Number.isFinite(node.frameSize?.height) ? item.height : 0;
+    element.style.height = 'auto';
+    const rendered = Math.ceil(element.getBoundingClientRect().height / (view.scale || 1));
+    if (rendered > 0 && Math.abs(rendered - item.height) > 0.5) item.height = Math.max(manualHeight, rendered);
+    element.style.height = item.height + 'px';
+  }
+  const { width, height } = item;
   item.routeKey = [node.x, node.y, width, height, nodePaint(node).shape, Boolean(node.media)].join('/');
   if (!photoOwner(node) || (drag?.moved && drag.node === node && !drag.groupMove)) {
     element.style.left = node.x - width / 2 + 'px';
     element.style.top = node.y - height / 2 + 'px';
   }
-  element.style.setProperty('--content-scale', nodeScale(node));
-  if (item.webContent) item.webContent.style.zoom = Math.min(1, node.content?.web?.dragScale ?? 1) * nodeScale(node);
-  if (!node.media) element.style.setProperty('--label-width', item.textWidth + 'px');
-  element.style.width = width + 'px';
-  element.style.height = height + 'px';
 }
 
 function photoOwner(node) {
@@ -4256,8 +4277,8 @@ function capturedTextRuns(root) {
 
 function webTitleRuns(runs) {
   if (!Array.isArray(runs)) return [];
-  return runs.slice(0, 64).filter(run => typeof run?.text === 'string').map(run => ({
-    text: run.text.slice(0, 220),
+  return runs.slice(0, 256).filter(run => typeof run?.text === 'string').map(run => ({
+    text: run.text.slice(0, 2000),
     color: typeof run.color === 'string' && CSS.supports('color', run.color) ? run.color : '',
     fontFamily: typeof run.fontFamily === 'string' ? run.fontFamily.slice(0, 180) : '',
     fontSize: Number.isFinite(parseFloat(run.fontSize)) ? clamp(parseFloat(run.fontSize), 10, 42) + 'px' : '',
@@ -4329,15 +4350,22 @@ function addWebNode(result, { x, y }) {
     const { text, ...properties } = run;
     return properties;
   };
+  // The captured block is measured in the source page's CSS pixels, so it is
+  // already close to map units. Shrink oversized cards to a normal node-sized
+  // box instead of dividing by the current zoom (which blew up on zoomed-out
+  // maps). dragScale only ever shrinks, so the card content stays legible.
+  const dragScale = Math.min(1,
+    Number.isFinite(width) && width > 0 ? 380 / width : 1,
+    Number.isFinite(height) && height > 0 ? 460 / height : 1);
   const web = {
-    url, text: String(result.text || '').slice(0, 600), runs: webTitleRuns(result.runs),
-    site: String(result.site || '').slice(0, 100),
+    url, text: String(result.text || '').slice(0, 4000), runs: webTitleRuns(result.runs),
+    site: String(result.site || '').slice(0, 300),
     siteStyle: textStyle(result.siteStyle), excerptStyle: textStyle(result.excerptStyle),
-    dragScale: 1 / view.scale,
+    dragScale,
     width: Number.isFinite(width) && width > 0 ? width : undefined,
     height: Number.isFinite(height) && height > 0 ? height : undefined,
   };
-  const node = { id: uid(), x, y, title: String(result.title || new URL(url).hostname).slice(0, 220), color: 0, content: { web } };
+  const node = { id: uid(), x, y, title: String(result.title || new URL(url).hostname).slice(0, 400), color: 0, content: { web } };
   map.nodes.push(node);
   persist();
   selectNode(node.id);
@@ -4837,12 +4865,27 @@ async function playPublisherVideo(item, button, page) {
   });
 }
 
+// Dragged thumbnails are measured in the source page's CSS pixels, which are
+// already close to map units. Fit them into a normal card-sized box instead of
+// dividing by the current zoom: on a zoomed-out map that made every drop huge.
+function fittedDropSize(width, height, minimumWidth = 160, maximumWidth = 380, maximumHeight = 460) {
+  const ratio = Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0 ? width / height : 0;
+  let target = Number.isFinite(width) && width > 0 ? width : minimumWidth;
+  if (ratio) {
+    // Stay inside a normal card-sized box. Very tall thumbnails may get
+    // narrower than the minimum so they do not tower over the map.
+    const floor = Math.min(minimumWidth, maximumWidth, maximumHeight * ratio);
+    target = clamp(Math.min(target, maximumWidth), floor, maximumWidth);
+    target = Math.min(target, maximumHeight * ratio);
+  } else target = clamp(target, Math.min(minimumWidth, maximumWidth), maximumWidth);
+  return { width: target, height: ratio ? target / ratio : target };
+}
+
 function droppedImageSize(width, height, minimumWidth = 160) {
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return {};
   // Give small toolbar/search thumbnails enough room on the canvas.
-  const size = Math.max(minimumWidth, width);
-  const worldWidth = size / view.scale;
-  return { width: worldWidth, height: worldWidth * height / width, sizedToImage: true, dragSize: true };
+  const size = fittedDropSize(width, height, minimumWidth);
+  return { ...size, sizedToImage: true, dragSize: true };
 }
 
 // The drag payload often reports the visible thumbnail box, which can be a
@@ -4856,12 +4899,12 @@ function imageDropSize(payload, preview, minimumWidth = 160) {
   const naturalRatio = preview?.naturalWidth && preview?.naturalHeight
     ? preview.naturalWidth / preview.naturalHeight : 0;
   const ratio = naturalRatio || shownRatio;
-  let width = Number.isFinite(shownWidth) && shownWidth > 0 ? shownWidth : 0;
-  if (!width && preview?.naturalWidth) width = Math.min(preview.naturalWidth, 320);
-  if (!Number.isFinite(width) || width <= 0) width = minimumWidth;
-  const size = Math.max(minimumWidth, width);
-  const worldWidth = size / view.scale;
-  return { width: worldWidth, height: ratio ? worldWidth / ratio : worldWidth, sizedToImage: Boolean(ratio), dragSize: true };
+  const width = Number.isFinite(shownWidth) && shownWidth > 0 ? shownWidth
+    : preview?.naturalWidth ? Math.min(preview.naturalWidth, 320) : minimumWidth;
+  const height = ratio ? width / ratio
+    : Number.isFinite(shownHeight) && shownHeight > 0 ? shownHeight : width;
+  const size = fittedDropSize(width, height, minimumWidth);
+  return { ...size, sizedToImage: Boolean(ratio), dragSize: true };
 }
 
 function videoEmbed(value) {
@@ -5021,7 +5064,7 @@ board.addEventListener('drop', async event => {
     if (url) {
       const kind = payload.kind === 'video' || videoStream(url) ? 'video' : 'image';
       dropMedia(mapId, point, [{ kind, url, source: safeURL(payload.source), poster: safeURL(payload.poster), page: payload.page === true,
-        size: imageDropSize(payload, preview, kind === 'image' ? 160 : 0),
+        size: imageDropSize(payload, preview, kind === 'image' ? 160 : 240),
         info: kind === 'video' ? payload.info : undefined,
         preview: kind === 'image' ? preview : undefined, title: payload.title || (kind === 'video' ? '视频' : '图片') }], owner, true);
       return;
