@@ -4819,9 +4819,28 @@ function capturedTextRuns(root) {
   return runs;
 }
 
+// Dropped content keeps the look it had in the source page. A drag that comes
+// from another browser tab only carries inline colours, so text the source
+// styled through a stylesheet arrives with no colour. In the source that text
+// inherited the link's colour, so borrow the nearest captured colour (the run
+// before it, otherwise the first coloured run) instead of letting the card's
+// own ink repaint it. Without this, a multi-colour title lost every colour that
+// was not written inline and turned black once dropped.
+function inheritRunColors(runs) {
+  let previous = '';
+  for (const run of runs) {
+    if (run.color) previous = run.color;
+    else if (previous) run.color = previous;
+  }
+  const leading = runs.find(run => run.color)?.color;
+  if (!leading) return runs;
+  for (const run of runs) if (!run.color) run.color = leading;
+  return runs;
+}
+
 function webTitleRuns(runs) {
   if (!Array.isArray(runs)) return [];
-  return runs.slice(0, 256).filter(run => typeof run?.text === 'string').map(run => ({
+  const cleaned = runs.slice(0, 256).filter(run => typeof run?.text === 'string').map(run => ({
     text: run.text.slice(0, 2000),
     color: typeof run.color === 'string' && CSS.supports('color', run.color) ? run.color : '',
     fontFamily: typeof run.fontFamily === 'string' ? run.fontFamily.slice(0, 180) : '',
@@ -4830,6 +4849,7 @@ function webTitleRuns(runs) {
     fontStyle: typeof run.fontStyle === 'string' ? run.fontStyle : '',
     textDecorationLine: typeof run.textDecorationLine === 'string' ? run.textDecorationLine : '',
   }));
+  return inheritRunColors(cleaned);
 }
 
 function renderCodeCard(item) {
