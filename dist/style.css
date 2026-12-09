@@ -72,6 +72,8 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 #key-list dd { margin: 0; }
 #key-list button { border-radius: 5px; border: 1px solid var(--line); font: 13px ui-monospace, monospace; background: #f8f2e7; padding: 4px 7px; }
 #key-list button[aria-pressed="true"] { color: var(--focus); border-color: var(--focus); }
+#key-capture { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.key-hint { margin: 0 0 9px; font-size: 12px; line-height: 1.4; color: var(--muted); }
 #key-status { margin-bottom: 0; font-size: 13px; color: #85463c; }
 @media (max-width: 650px) {
   .toolbar { left: 11px; top: 11px; }

@@ -78,7 +78,9 @@
 
   <dialog id="key-dialog">
     <form method="dialog" class="dialog-heading"><h1>快捷键</h1><button class="icon-button" aria-label="关闭" data-icon="close"></button></form>
+    <input id="key-capture" type="text" readonly tabindex="-1" aria-label="快捷键录制" autocomplete="off" spellcheck="false">
     <dl id="key-list"></dl>
+    <p class="key-hint">装了 Vimium 等 Vim 类扩展时，请先把本站加入扩展的排除列表，否则 d、j、k 会被扩展拦截。</p>
     <button id="reset-keys" class="form-button">恢复默认</button>
     <p id="key-status" role="status" hidden></p>
   </dialog>
