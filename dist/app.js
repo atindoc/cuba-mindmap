@@ -3269,7 +3269,32 @@ $('blog-form').addEventListener('submit', event => {
   status.hidden = false;
   drawBlogList();
 });
+const settingsTabs = [...document.querySelectorAll('.settings-nav-item')];
+function showSettingsPage(name) {
+  for (const tab of settingsTabs) {
+    const active = tab.dataset.settingsPage === name;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    $(tab.getAttribute('aria-controls')).hidden = !active;
+  }
+}
+for (const tab of settingsTabs) {
+  tab.addEventListener('click', () => showSettingsPage(tab.dataset.settingsPage));
+  tab.addEventListener('keydown', event => {
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+    let index = settingsTabs.indexOf(tab);
+    if (event.key === 'Home') index = 0;
+    else if (event.key === 'End') index = settingsTabs.length - 1;
+    else if (step === undefined) return;
+    else index = (index + step + settingsTabs.length) % settingsTabs.length;
+    event.preventDefault();
+    const next = settingsTabs[index];
+    showSettingsPage(next.dataset.settingsPage);
+    next.focus();
+  });
+}
 function drawOtherDialog() {
+  showSettingsPage('search');
   const list = $('other-engines');
   list.replaceChildren();
   for (const [id, label] of Object.entries(searchEngines)) {

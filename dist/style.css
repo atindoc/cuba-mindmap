@@ -73,9 +73,18 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 #key-list button { border-radius: 5px; border: 1px solid var(--line); font: 13px ui-monospace, monospace; background: #f8f2e7; padding: 4px 7px; }
 #key-list button[aria-pressed="true"] { color: var(--focus); border-color: var(--focus); }
 #key-status { margin-bottom: 0; font-size: 13px; color: #85463c; }
-.settings-dialog { width: min(430px, calc(100% - 24px)); overflow: auto; }
-.settings-dialog section + section { margin-top: 14px; padding-top: 13px; border-top: 1px solid var(--line); }
-.settings-section h2 { margin: 0 0 6px; font-size: 12px; font-weight: 600; letter-spacing: .05em; color: #7b6a5d; }
+.settings-dialog { width: min(560px, calc(100% - 24px)); overflow: auto; }
+.settings-shell { display: flex; gap: 14px; align-items: stretch; min-height: 290px; }
+.settings-nav { display: flex; flex: none; flex-direction: column; gap: 2px; width: 118px; padding-right: 10px; border-right: 1px solid var(--line); }
+.settings-nav-item {
+  padding: 7px 8px; border: 0; border-radius: 6px; background: transparent;
+  color: #6f5f55; font: inherit; text-align: left; white-space: nowrap; cursor: pointer;
+}
+.settings-nav-item:hover { background: #f0e7df; }
+.settings-nav-item[aria-selected="true"] { background: #f2e9db; color: var(--ink); font-weight: 600; }
+.settings-pages { flex: 1; min-width: 0; }
+.settings-page:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.settings-page h2 { margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .05em; color: #7b6a5d; }
 .settings-list { display: grid; gap: 2px; }
 .settings-radio, .settings-entry, .settings-row {
   display: flex; align-items: center; gap: 8px; width: 100%;
@@ -102,6 +111,16 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 .settings-more { margin-top: 8px; }
 .settings-more > summary { padding: 3px 0; font-size: 13px; color: #6f5f55; cursor: pointer; }
 .settings-dialog .inline-form { margin-top: 8px; }
+.issues-body ul.settings-bullets { margin: 6px 0; padding: 0; list-style: none; }
+.issues-body ul.settings-bullets li { position: relative; padding-left: 13px; }
+.issues-body ul.settings-bullets li::before { content: "·"; position: absolute; left: 1px; top: 0; font-weight: 700; }
+@media (max-width: 560px) {
+  .settings-shell { flex-direction: column; gap: 9px; min-height: 0; }
+  .settings-nav {
+    flex-direction: row; width: auto; padding: 0 0 7px;
+    border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto;
+  }
+}
 @media (max-width: 650px) {
   .toolbar { left: 11px; top: 11px; }
 }
