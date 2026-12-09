@@ -336,7 +336,7 @@ function codeCommentRanges(text) {
 function codeCardMetrics() {
   const id = mapAppearance().theme;
   if (id === 'brutalist') return {
-    fontSize: '15px', fontWeight: '700', lineHeight: 25, padX: 38, padY: 70,
+    fontSize: '15px', fontWeight: '700', lineHeight: 25, padX: 38, padY: 38,
   };
   if (id === 'macintosh') return {
     fontSize: '13px', fontWeight: '400', lineHeight: 21, padX: 30, padY: 22,

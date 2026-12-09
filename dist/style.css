@@ -748,8 +748,7 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
 /* Only comments step back to grey; every other token stays the theme ink. */
 .map-node.code-card .code-comment { color: var(--code-muted); font-style: normal; }
 
-/* Blog-pop code fence: cream sheet, 3px black frame, flat offset shadow and
-   a quiet language bar along the top. */
+/* Blog-pop code fence: cream sheet and one 3px black frame. */
 .board[data-theme="brutalist"] .map-node.code-card {
   --code-bg: #fff8e7;
   --code-ink: #000;
@@ -757,21 +756,11 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   --code-border: #000;
   --code-border-width: 3px;
   --code-radius: 0;
-  --code-shadow: 5px 5px 0 #19191b;
-  --code-padding: 48px 16px 16px;
+  --code-shadow: none;
+  --code-padding: 16px;
   --code-weight: 700;
   --code-size: 15px;
   --code-leading: 1.65;
-  background-image: linear-gradient(#f2ead8, #f2ead8);
-  background-repeat: no-repeat;
-  background-size: 100% 38px;
-  background-position: 0 0;
-}
-.board[data-theme="brutalist"] .map-node.code-card::before {
-  content: 'CODE';
-  position: absolute; top: 0; left: 16px; height: 38px;
-  display: flex; align-items: center; color: #7a6f5c;
-  font-size: 11px; font-weight: 700; letter-spacing: .08em; line-height: 1;
 }
 /* Classic Macintosh: pure white page, black Courier, grey comments. */
 .board[data-theme="macintosh"] .map-node.code-card {
