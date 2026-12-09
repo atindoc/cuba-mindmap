@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=cuba-mindmap
-Comment=Keyboard-first mind maps
-Comment[zh_CN]=键盘优先的手绘脑图
+Name=Cuba
+Comment=Keyboard-first mind mapping
+Comment[zh_CN]=键盘优先的手绘思维导图
 Exec=cuba-mindmap
 Icon=app.cuba.MindMap
 Terminal=false

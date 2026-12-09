@@ -1,7 +1,7 @@
 /* Moving scenery sits behind the canvas and leaves its hit targets alone. */
 .theme-scene { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .theme-scene > i { position: absolute; display: none; }
-.board:is([data-theme="steampunk"], [data-theme="ukiyo"], [data-theme="cosmos"]) .theme-scene > i { display: block; }
+.board[data-theme="steampunk"] .theme-scene > i { display: block; }
 
 /* Copper wheels and a thin wash of steam at the edge of the page. */
 .board[data-theme="steampunk"] .theme-scene { box-shadow: inset 0 0 100px #9a64233d; }
@@ -21,70 +21,9 @@
   animation: steam-drift 9s ease-in-out infinite alternate;
 }
 
-/* Two layers of woodblock waves move at different speeds. */
-.board[data-theme="ukiyo"] .theme-scene > i:nth-child(-n + 2) {
-  inset: auto -100px 0; height: 135px;
-  background: radial-gradient(ellipse at 50% 120%, transparent 48%, #44749055 49% 52%, transparent 53% 62%, #39648146 63% 66%, transparent 67%);
-  background-size: 100px 35px;
-  mask: linear-gradient(transparent, #000 78%);
-  animation: waves-drift 14s linear infinite;
-}
-.board[data-theme="ukiyo"] .theme-scene > i:nth-child(2) { opacity: .6; bottom: -16px; animation-duration: 23s; animation-direction: reverse; }
-.board[data-theme="ukiyo"] .theme-scene > i:nth-child(3) {
-  right: 8%; top: 12%; width: 120px; height: 120px; border-radius: 50%;
-  background: #d6e1e58c; box-shadow: 0 0 0 9px #e2e6df73;
-}
-
-/* Starfields, a nebula and a moving moon use compositor-friendly transforms. */
-.board[data-theme="cosmos"] .theme-scene {
-  background: radial-gradient(ellipse at 28% 30%, #251c5529, transparent 50%),
-    radial-gradient(ellipse at 72% 65%, #24396d4d, transparent 45%),
-    radial-gradient(circle, #d3e2ff9f .8px, transparent 1.35px) 0 0 / 91px 85px,
-    radial-gradient(circle, #98b1ec66 .65px, transparent 1.1px) 13px 41px / 59px 63px;
-}
-.board[data-theme="cosmos"] .theme-scene > i:first-child {
-  inset: -35%; background: radial-gradient(ellipse at 63% 59%, #453c9066, transparent 43%),
-    radial-gradient(ellipse at 32% 53%, #47347a76, transparent 40%),
-    radial-gradient(ellipse at 44% 59%, #080b20d9, transparent 25%);
-  animation: nebula-drift 29s ease-in-out infinite alternate;
-}
-.board[data-theme="cosmos"] .theme-scene > i:nth-child(2) {
-  width: clamp(115px, 19vw, 295px); aspect-ratio: 1; border-radius: 50%;
-  right: -3%; bottom: -5%;
-  background: radial-gradient(circle at 32% 27%, #a4b4e3cf, #414a8799 45%, #171d4090 75%);
-  box-shadow: -7px -3px 24px #93aeff4d, inset -28px -14px 60px #090b22a1;
-  animation: moon-drift 18s ease-in-out infinite alternate;
-}
-.board[data-theme="cosmos"] .theme-scene > i:nth-child(3) {
-  width: 72px; height: 72px; border-radius: 50%; top: 12%; left: 7%;
-  background: radial-gradient(circle at 30% 25%, #b1bfea, #4e598d 52%, #131936 80%);
-  box-shadow: -2px 0 14px #b4c9fd41;
-  animation: moon-drift 13s ease-in-out infinite alternate-reverse;
-}
-
 @keyframes wheel-turn { to { transform: rotate(1turn); } }
 @keyframes steam-drift { to { transform: translate(19vw, -13vh) scale(1.2); opacity: .4; } }
-@keyframes waves-drift { to { transform: translateX(100px); } }
-@keyframes nebula-drift { to { transform: translate(4%, -6%) rotate(5deg); } }
-@keyframes moon-drift { to { transform: translate(-2vw, -2.5vh); } }
 @media (prefers-reduced-motion: reduce) { .theme-scene > i { animation: none !important; } }
-
-/* Page furniture and a shaded gutter give Editorial a two-page spread. */
-.board[data-theme="editorial"] .theme-scene {
-  inset: 12px clamp(12px, 5vw, 90px);
-  border: 1px solid #d9d0c0;
-  background: linear-gradient(90deg, #fbf9f4 0%, #fbf9f4 46%, #e5dccb 49.8%, #d0c5b4 50%, #f1eadd 50.3%, #fffdf8 54%, #faf7ee 100%);
-  box-shadow: 0 11px 32px #493f3029, 0 2px 0 #dad1c3, 0 4px 0 #f6f2e9, 0 5px 0 #d5cbbd;
-}
-.board[data-theme="editorial"] .theme-scene::before,
-.board[data-theme="editorial"] .theme-scene::after {
-  position: absolute; content: ''; top: 7%; bottom: 8%;
-  border-top: 2px solid #72665855; border-bottom: 1px solid #aaa09275;
-}
-.board[data-theme="editorial"] .theme-scene::before { left: 5%; right: 54%; }
-.board[data-theme="editorial"] .theme-scene::after { left: 54%; right: 5%; }
-body[data-theme="editorial"] .comment-card,
-body[data-theme="editorial"] #comment-preview { font-family: "Noto Serif CJK SC", Georgia, serif; border-radius: 0; border: 0; border-top: 1px solid #726658; }
 
 /* Theme furniture follows the displayed scene, including card annotations. */
 body[data-theme]:not([data-theme="cuba"]) :is(.comment-card,#comment-preview) {
@@ -98,8 +37,6 @@ body[data-theme]:not([data-theme="cuba"]) :is(#map-tags,.blog-tags) .map-tag {
 body[data-theme]:not([data-theme="cuba"]) #branch-direction button {
   --direction-ink: var(--theme-selection); color: var(--direction-ink);
 }
-body[data-theme="blueprint"] #branch-direction button { --direction-ink: #b7e5ff; }
-body[data-theme="blueprint"] :is(.map-tag,.comment-card,#comment-preview) { border-radius: 1px; box-shadow: inset 0 0 0 1px #8ac4df22; }
 body[data-theme="steampunk"] :is(#map-tags,.blog-tags) .map-tag,
 body[data-theme="steampunk"] :is(.comment-card,#comment-preview) {
   border: 1px solid #b58b54; border-radius: 4px;
@@ -107,12 +44,6 @@ body[data-theme="steampunk"] :is(.comment-card,#comment-preview) {
   box-shadow: inset 0 1px #f6e7bf, inset 0 -2px #89592951, 0 3px 8px #42281738;
 }
 body[data-theme="steampunk"] #branch-direction button { filter: drop-shadow(0 1px #9770446b); }
-body[data-theme="ukiyo"] :is(#map-tags,.blog-tags) .map-tag,
-body[data-theme="ukiyo"] :is(.comment-card,#comment-preview) {
-  border: 1px solid #3a6a86; border-radius: 2px; background: #e4ece9;
-  color: #1f3a5f; box-shadow: 2px 2px #507a8b45, inset 0 -3px #8bafbc50;
-  font-family: "Noto Serif CJK SC", Georgia, serif;
-}
 body[data-theme="cosmos"] :is(.menu-items,#project-list,#theme-options,#export-formats,.comment-card,#comment-preview),
 body[data-theme="cosmos"] :is(#map-tags,.blog-tags) .map-tag {
   color: #e8f4ff; background: linear-gradient(150deg, #192344ee, #10162dd9);
@@ -122,81 +53,138 @@ body[data-theme="cosmos"] :is(#map-tags,.blog-tags) .map-tag {
 body[data-theme="cosmos"] #branch-direction button { filter: drop-shadow(0 0 4px #80dcfc9c); }
 body[data-theme="cosmos"] .media-frame { box-shadow: 0 0 0 1px #a6caff65, 0 0 16px #81aef03d; }
 
-.board[data-theme="cosmos"] .theme-scene .meteor {
-  height: 2px; width: clamp(55px, 11vw, 155px); left: -18%; top: 7%;
-  background: linear-gradient(90deg, transparent, #86acd83d 33%, #f7e6cc 99%);
-  transform-origin: right; opacity: 0; animation: meteor-pass 32s linear 4s infinite;
-}
-.board[data-theme="cosmos"] .theme-scene .meteor::after {
-  content: ''; position: absolute; right: 0; top: -1px; width: 5px; height: 4px;
-  border-radius: 50%; background: #ffeccb; box-shadow: 0 0 12px #eabc83;
-}
-.board[data-theme="cosmos"] .theme-scene .asteroid {
-  left: 78%; top: 19%; width: 31px; height: 21px;
-  clip-path: polygon(4% 47%, 16% 20%, 40% 5%, 62% 14%, 84% 34%, 96% 63%, 79% 86%, 54% 96%, 30% 78%, 11% 66%);
-  background: radial-gradient(ellipse at 25% 21%, #c4b6a8 0%, #706762 26%, #443e45 54%, #1a2035 83%);
-  animation: asteroid-drift 29s linear infinite alternate;
-}
-@keyframes meteor-pass {
-  0%, 73%, 82%, 100% { opacity: 0; }
-  74% { opacity: .9; transform: translate(14vw, 0) rotate(28deg); }
-  80% { opacity: .65; transform: translate(111vw, 49vh) rotate(28deg); }
-}
-@keyframes asteroid-drift { to { transform: translate(-25vw, 7vh) rotate(-55deg); } }
-
 #world-art {
   position: absolute; inset: 0; transform-origin: 0 0; pointer-events: none;
 }
-.atlas-tile { position: absolute; overflow: hidden; }
-.gallery-tile { display: grid; place-items: center; }
-.gallery-artwork {
-  position: relative; display: flex; flex-direction: column; align-items: center;
-  margin: 0; width: 96%; height: 88%; padding: 15px 15px 8px;
-  background: #e8d9b67a; border: 1px solid #66513145;
-  box-shadow: 0 8px 27px #4c423039, inset 0 0 0 1px #fff6db58;
-}
-.gallery-artwork img { width: 100%; min-height: 0; flex: 1; object-fit: contain; opacity: .9; }
-.gallery-artwork figcaption { margin-top: 5px; color: var(--canvas-ink); font: 13px/1.3 var(--hand); letter-spacing: .08em; }
-.board[data-theme="ukiyo"] .gallery-artwork { width: 99.5%; padding-inline: 6px; background: #e7d6ad75; }
-.board[data-theme="ukiyo"] .gallery-artwork img { object-fit: cover; }
-.board[data-theme="monet"] .gallery-artwork { background: #fef8dd8c; border-color: #567b5c64; }
-.board[data-theme="vangogh"] .gallery-artwork { background: #b08b4a55; border-color: #9a743b92; }
-.celestial { position: absolute; margin: 0; transform: translate(-50%, -50%); mix-blend-mode: screen; }
-.celestial img { display: block; width: 100%; height: auto; }
-.celestial.moon { filter: brightness(.81) sepia(.09); }
-.celestial.moon img { border-radius: 50%; clip-path: circle(48%); }
-.celestial.nebula { opacity: .68; mask: radial-gradient(ellipse, #000 22%, #000c 46%, transparent 75%); }
-.celestial.black-hole { mask: radial-gradient(circle, #000 39%, transparent 72%); }
-.celestial.giant { mask: radial-gradient(ellipse, #000 36%, transparent 73%); }
-.board[data-theme="cosmos"] .theme-scene > i:nth-child(-n + 3) { display: none; }
-.board[data-theme="cosmos"] .theme-scene :is(.meteor,.asteroid) { z-index: 1; }
 .board[data-theme="steampunk"] .theme-scene {
   background: linear-gradient(90deg, #f0deb656, #faecd5a8 48%, #e9c88c43),
     url("./artwork/steam-engine.webp") center / cover no-repeat;
 }
 
-/* The picture is the presentation surface, across adjacent world sectors. */
-.gallery-tile { display: block; }
-.gallery-artwork,
-.board[data-theme="ukiyo"] .gallery-artwork,
-.board[data-theme="monet"] .gallery-artwork,
-.board[data-theme="vangogh"] .gallery-artwork {
-  margin: 0; padding: 0; width: 100%; height: 100%;
-  border: 0; background: transparent; box-shadow: none;
-  mask-image: linear-gradient(90deg, transparent, #000 1.8%, #000 98.2%, transparent);
-}
-.gallery-artwork img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: .91; }
-.gallery-artwork figcaption { display: none; }
-.board[data-theme="ukiyo"] .gallery-artwork img { opacity: .97; }
-.board[data-theme="monet"] :is(.comment-card,#comment-preview,.map-tag) {
-  background-color: #edf0df; border-color: #9dad88; box-shadow: 1px 4px 12px #6a806b35;
-}
-.board[data-theme="vangogh"] :is(.comment-card,#comment-preview,.map-tag) {
-  background: linear-gradient(125deg, #f7edbd, #ecdb9d); border-color: #7b6037;
-  box-shadow: 2px 3px 0 #4c60804d;
-}
 .board[data-theme="cosmos"] .theme-scene {
   background: radial-gradient(ellipse at 32% 69%, #131a334d, transparent 62%), #070910;
 }
-.atlas-tile .atlas-stars { position: absolute; top: 0; left: 0; display: block; width: 1px; height: 1px; border-radius: 50%; }
 .board[data-theme="cosmos"] .map-node.main { letter-spacing: .06em; }
+
+
+/* Fit the room and its framed paintings as one fixed backdrop. */
+.artist-studio { position: absolute; left: 50%; top: 50%; width: max(100%, 177.778vh); height: max(100%, 56.25vw); transform: translate(-50%, -50%); background: center / 100% 100% no-repeat; }
+.board[data-theme="monet"] .artist-studio { background-image: url("artwork/monet-studio.webp"); }
+.board[data-theme="vangogh"] .artist-studio { background-image: url("artwork/vangogh-studio.webp"); }
+.studio-painting {
+  position: absolute; margin: 0; left: 40%; top: 16%; width: 17%; aspect-ratio: 1.065;
+  background: #d5c8a3; border: clamp(3px,.45vw,9px) ridge #c6ab76;
+  box-shadow: 2px 5px 7px #382f2b70, 0 0 0 1px #63563e;
+}
+.studio-painting:nth-child(2) { left: 71%; top: 26%; width: 14%; aspect-ratio: 1.03; }
+.studio-painting img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.board[data-theme="vangogh"] .studio-painting { aspect-ratio: 1.29; border-color: #a47c3e; transform: rotate(-1deg); }
+.board[data-theme="vangogh"] .studio-painting:nth-child(2) { aspect-ratio: 1.28; transform: rotate(1.4deg); }
+.artist-studio::after {
+  content: ''; position: absolute; inset: -6%;
+  background: linear-gradient(110deg, transparent 8%, #fff6cf40 22%, transparent 40%, #fff4c115 60%, transparent 72%);
+  animation: studio-daylight 16s ease-in-out infinite alternate;
+}
+.board[data-theme="vangogh"] .artist-studio::after {
+  background: radial-gradient(ellipse at 10% 27%, #fff0a840, transparent 39%),
+    linear-gradient(112deg, transparent 12%, #ffd99728 30%, transparent 48%);
+  animation-duration: 10s;
+}
+@keyframes studio-daylight { from { opacity: .3; transform: translateX(-3%); } to { opacity: .92; transform: translateX(3%); } }
+@media (prefers-reduced-motion: reduce) { .artist-studio::after { animation: none; } }
+
+/* Panel materials are shared by the menus, search tools, annotations and dialogs. */
+body[data-theme="steampunk"] {
+  --panel-material: radial-gradient(circle at 6px 6px, #fff0b9 1px, #916a3f 2px, transparent 3px),
+    linear-gradient(120deg,#f4dfac,#e4c591 58%,#c19965);
+  --panel-border: #78552c; --panel-radius: 4px;
+  --panel-shadow: inset 0 0 0 2px #efdbad, inset 0 0 0 3px #ae8954, 2px 4px 0 #533b288c;
+  --panel-font: Georgia, "Noto Serif CJK SC", serif;
+}
+body[data-theme="cosmos"] {
+  --panel-material: linear-gradient(107deg,#1c3d54 0%,#111e39 42%,#181c36 100%);
+  --panel-border: #63a5bd; --panel-radius: 2px 13px 2px 13px;
+  --panel-shadow: inset 3px 0 #88deef, inset 0 1px #adcfff44, 0 3px 16px #05091999;
+  --panel-font: "IBM Plex Mono","Noto Sans Mono CJK SC",monospace;
+}
+body[data-theme="monet"] {
+  --panel-material: radial-gradient(ellipse at 97% 88%,#cabbd995,transparent 54%),linear-gradient(120deg,#f8f4df,#d8e7d6);
+  --panel-border: #7c988b; --panel-radius: 14px 5px 17px 7px;
+  --panel-shadow: inset 0 0 0 2px #f8f3dc, 1px 4px 10px #465b4b4a;
+  --panel-font: "Noto Serif CJK SC",Georgia,serif;
+}
+body[data-theme="vangogh"] {
+  --panel-material: repeating-linear-gradient(166deg,#fff2aa18 0 2px,transparent 2px 9px),
+    linear-gradient(110deg,#f2cf70,#ecd697 63%,#d9ac52);
+  --panel-border: #294f74; --panel-radius: 4px 10px 3px 6px;
+  --panel-shadow: inset 0 0 0 2px #f8e8a2, 3px 4px 0 #334d6a;
+  --panel-font: "Noto Serif CJK SC",Georgia,serif;
+}
+body[data-theme]:is([data-theme="cosmos"],[data-theme="steampunk"],[data-theme="monet"],[data-theme="vangogh"])
+:is(.menu-items,#theme-options,#project-list,#selection-choices,#export-formats,#search-engines,#key-dialog,
+#sidebar-body,#search-form,#recenter,#main-menu-trigger,.toolbar > .icon-button,.comment-card,#comment-preview,.map-tag,.media-tools) {
+  background: var(--panel-material); border: 1px solid var(--panel-border);
+  border-radius: var(--panel-radius); box-shadow: var(--panel-shadow); color: var(--ink);
+  font-family: var(--panel-font);
+}
+body[data-theme]:is([data-theme="cosmos"],[data-theme="steampunk"],[data-theme="monet"],[data-theme="vangogh"])
+:is(#theme-options,.menu-items) button:is(:focus-visible,:hover,[aria-expanded="true"],[aria-pressed="true"]) {
+  box-shadow: inset 3px 0 var(--panel-border);
+  background: color-mix(in srgb,var(--panel-border) 17%, transparent);
+}
+.studio-painting figcaption {
+  position: absolute; top: 100%; right: 0; margin-top: 8px; padding: 2px 5px;
+  font: 11px/1.35 Georgia,serif; color: #413a2d; background: #f6efdb;
+}
+
+.board[data-theme="monet"] .studio-painting:nth-child(3) { left: 59%; top: 10%; width: 10%; aspect-ratio: 1.46; }
+.board[data-theme="monet"] .studio-painting:nth-child(4) {
+  left: 90%; top: 46%; width: 9%; aspect-ratio: 1.33; border: 2px solid #ccb995; transform: rotate(2deg);
+}
+body[data-theme="steampunk"] {
+  --panel-material: radial-gradient(circle at 6px 6px, #31261e 1px, #d9bc88 1.6px, #634c36 2.5px, transparent 3px),
+    repeating-linear-gradient(175deg, transparent 0 2px, #51392912 3px, transparent 4px),
+    linear-gradient(110deg, #dfc8a2, #bda07b 47%, #dac5a7 60%, #a88b69);
+  --panel-shadow: inset 1px 1px 1px #fff0d5, inset -2px -2px 2px #62472f, 1px 3px 4px #30251988;
+}
+
+/* Cast iron housings, brass controls and a paper roll for annotations. */
+body[data-theme="steampunk"] {
+  --panel-material: linear-gradient(115deg,#394743,#28342f 45%,#1d2925);
+  --panel-border: #84714e;
+  --panel-shadow: inset 0 1px #868b75, inset 0 -2px #101813, 0 3px 5px #211c1680;
+}
+body[data-theme][data-theme="steampunk"] :is(.menu-items,#theme-options,#project-list,#selection-choices,#export-formats,#search-engines,
+#key-dialog,#sidebar-body,#search-form,#recenter,#main-menu-trigger,.toolbar > .icon-button,.map-tag,.media-tools) {
+  --ink: #f3e6c9; --surface: #30403a; --paper: #293632; --menu-hover: #4b5140;
+  color: var(--ink);
+}
+.board[data-theme="steampunk"] .map-node:not(.media) { color: #fff0ce; text-shadow: 0 1px 1px #0c110e; }
+body[data-theme][data-theme="steampunk"] :is(#main-menu-trigger,#undo,#redo,#recenter) {
+  border: 3px double #bb9b60; border-radius: 50%; color: #edd19a;
+  background: radial-gradient(circle at 38% 28%,#485650,#25312c 62%,#17211d 65%,#6a6653 70%,#25312c 76%);
+}
+body[data-theme][data-theme="steampunk"] :is(.menu-items,#sidebar-body,#key-dialog) {
+  border-left: 6px ridge #ab8b52; border-right: 6px ridge #ab8b52;
+}
+body[data-theme][data-theme="steampunk"] :is(#comment-preview,.comment-card) {
+  background: linear-gradient(90deg,#b89f74,#e3d2a9 7%,#eadcbc 88%,#c1aa81);
+  color: #32271f; border-block: 3px ridge #806a48; border-radius: 3px;
+}
+/* The editor and its saved preview use the same materials and typography. */
+body[data-theme]:not([data-theme="cuba"]) #node-footer :is(.comment-card,#comment-preview) {
+  font-family: var(--theme-font);
+}
+body[data-theme]:is([data-theme="metro"],[data-theme="botanical"],[data-theme="risograph"],[data-theme="bauhaus"],[data-theme="macintosh"],[data-theme="sierpinski"],[data-theme="koch"])
+#node-footer :is(.comment-card,#comment-preview) {
+  background: color-mix(in srgb,var(--comment-fill) 40%,var(--theme-paper)); color: var(--theme-ink);
+  border-color: var(--theme-accent);
+}
+body[data-theme="brutalist"] #node-footer :is(.comment-card,#comment-preview) {
+  border: 2px solid #19191b; background: #fff1c5; color: #19191b; border-radius: 1px; box-shadow: 3px 3px #19191b;
+}
+body[data-theme="steampunk"] #node-footer :is(.comment-card,#comment-preview) {
+  background: linear-gradient(115deg,#394743,#1d2925); color: #ffedc8; border: 2px ridge #a99061;
+  border-radius: 4px; box-shadow: inset 0 1px #677568, 1px 3px 5px #211c166e;
+}
+#node-footer .comment-card textarea { color: inherit; caret-color: currentColor; }

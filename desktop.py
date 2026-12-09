@@ -1,6 +1,13 @@
-"""Run cuba with a native browser pane in the same window."""
+"""Run Cuba with a native browser pane in the same window."""
 
+import base64
+import io
 import json
+import mimetypes
+import subprocess
+import threading
+import time
+import uuid
 import re
 import sys
 from pathlib import Path
@@ -9,9 +16,10 @@ from urllib.parse import urlsplit
 try:
     import gi
 
+    gi.require_version("Gdk", "3.0")
     gi.require_version("Gtk", "3.0")
     gi.require_version("WebKit2", "4.1")
-    from gi.repository import Gio, GLib, Gtk, WebKit2
+    from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2
 except (ImportError, ValueError) as error:
     sys.exit(f"cuba needs PyGObject, GTK 3 and WebKitGTK 4.1 ({error})")
 
@@ -31,6 +39,62 @@ def web_url(value):
         return False
 
 
+# Only raster decoders are eligible for generating a compatibility preview.
+RASTER_CODERS = {
+    "tif": "TIFF", "tiff": "TIFF", "heic": "HEIC", "heif": "HEIC", "avif": "AVIF",
+    "jxl": "JXL", "jp2": "JP2", "j2k": "J2K", "jpx": "JP2", "jpf": "JP2",
+    "tga": "TGA", "dds": "DDS", "psd": "PSD", "psb": "PSB", "exr": "EXR",
+    "hdr": "HDR", "pcx": "PCX", "ppm": "PPM", "pgm": "PGM", "pbm": "PBM",
+    "pnm": "PNM", "pam": "PAM", "qoi": "QOI", "dib": "DIB", "ico": "ICO",
+    "cur": "CUR", "bmp": "BMP", "icns": "ICNS",
+}
+
+
+def raster_preview(data, extension):
+    coder = RASTER_CODERS.get(extension.lower())
+    if not coder:
+        return None
+    # Flatten layered documents to their composite. Preserve frames for sequences.
+    source = coder + (":-[0]" if coder in {"PSD", "PSB", "ICO", "ICNS"} else ":-")
+    result = subprocess.run(
+        ["magick", "-limit", "thread", "2", "-limit", "memory", "256MiB",
+         "-limit", "disk", "1GiB", source, "-coalesce", "-define", "webp:lossless=true", "webp:-"],
+        input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=45, check=True)
+    return result.stdout
+
+
+FILE_TARGETS = ("x-special/gnome-copied-files", "x-special/gnome-icon-list", "x-special/nautilus-clipboard",
+                "text/uri-list", "application/vnd.portal.filetransfer")
+
+
+def transferred_paths(mime, data):
+    text = bytes(data).decode("utf-8", "replace").rstrip("\0")
+    if mime == "application/vnd.portal.filetransfer":
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        result = bus.call_sync("org.freedesktop.portal.Documents", "/org/freedesktop/portal/documents",
+                               "org.freedesktop.portal.FileTransfer", "RetrieveFiles",
+                               GLib.Variant("(sa{sv})", (text.strip(), {})), GLib.VariantType("(as)"),
+                               Gio.DBusCallFlags.NONE, 5000, None)
+        return [Path(value) for value in result.unpack()[0]]
+    paths = []
+    for uri in text.splitlines():
+        if uri.startswith("file://"):
+            local = Gio.File.new_for_uri(uri).get_path()
+            if local:
+                paths.append(Path(local))
+    return paths
+
+
+def media_sources(paths):
+    files = []
+    for path in paths:
+        ext = path.suffix[1:].lower()
+        mime = "video/mp4" if ext in {"mp4", "m4v"} else mimetypes.guess_type(path.name)[0] or ""
+        if path.is_file() and (mime.startswith("image/") or mime == "video/mp4" or ext in RASTER_CODERS):
+            files.append((path.name, mime or "application/octet-stream", lambda path=path: path.open("rb")))
+    return files
+
+
 class Cuba(Gtk.Application):
     def __init__(self):
         super().__init__(application_id="app.cuba.MindMap")
@@ -46,6 +110,7 @@ class Cuba(Gtk.Application):
         workspace_context = WebKit2.WebContext.new_with_website_data_manager(manager)
         workspace_context.connect("download-started", self.save_download)
         self.canvas = WebKit2.WebView.new_with_context(workspace_context)
+        self.canvas.set_is_muted(False)
         bridge = self.canvas.get_user_content_manager()
         bridge.connect("script-message-received::cuba", self.receive)
         bridge.register_script_message_handler("cuba")
@@ -55,6 +120,12 @@ class Cuba(Gtk.Application):
                 blog_index.read_text(encoding="utf-8"), WebKit2.UserContentInjectedFrames.TOP_FRAME,
                 WebKit2.UserScriptInjectionTime.START, [APP_URI], None
             ))
+        self.last_paste_key = 0
+        self.canvas.connect("key-press-event", self.record_paste_key)
+        self.native_drops = {}
+        self.canvas.connect("drag-motion", self.file_drag_motion)
+        self.canvas.connect("drag-drop", self.receive_file_drop)
+        self.canvas.connect("drag-data-received", self.receive_drop_data)
         self.canvas.connect("decide-policy", self.workspace_policy)
 
         self.browser = WebKit2.WebView.new_with_context(WebKit2.WebContext.new_ephemeral())
@@ -110,7 +181,7 @@ class Cuba(Gtk.Application):
         overlay.add(self.split)
         overlay.add_overlay(self.search_tools)
         overlay.connect("size-allocate", self.size_search_when_closed)
-        window = Gtk.ApplicationWindow(application=self, title="cuba-mindmap")
+        window = Gtk.ApplicationWindow(application=self, title="Cuba")
         window.set_icon_from_file(str(ASSETS / "icon.svg"))
         window.set_default_size(1280, 820)
         window.add(overlay)
@@ -150,6 +221,18 @@ class Cuba(Gtk.Application):
         except (ValueError, TypeError):
             return
         if isinstance(payload, dict):
+            token = payload.get("pasteMedia")
+            if isinstance(token, str):
+                if time.monotonic() - self.last_paste_key < 2:
+                    self.last_paste_key = 0
+                    self.read_pasted_media(token)
+                else:
+                    self.canvas.execute_editing_command("Paste")
+                return
+            preview = payload.get("imagePreview")
+            if isinstance(preview, dict):
+                self.convert_preview(preview)
+                return
             if isinstance(payload.get("theme"), dict):
                 self.set_search_theme(payload["theme"])
                 return
@@ -180,6 +263,136 @@ class Cuba(Gtk.Application):
                 self.query.set_text(payload["term"])
             self.navigate(payload.get("url"))
 
+    def record_paste_key(self, _widget, event):
+        if event.state & Gdk.ModifierType.CONTROL_MASK and Gdk.keyval_to_lower(event.keyval) == Gdk.KEY_v:
+            self.last_paste_key = time.monotonic()
+        return False
+
+    def call_canvas(self, function, args, callback=None):
+        if self.canvas.get_uri() == APP_URI:
+            script = "window." + function + "(" + ",".join(json.dumps(arg) for arg in args) + ")"
+            self.canvas.evaluate_javascript(script, -1, None, None, None, callback)
+        return False
+
+    def send_files(self, token, files, finish):
+        # Stream file-manager copies so long videos need no single huge JS string.
+        def chunks():
+            for name, mime, opener in files:
+                try:
+                    with opener() as stream:
+                        while block := stream.read(384 * 1024):
+                            yield [token, mime, name, base64.b64encode(block).decode("ascii"), False]
+                        yield [token, mime, name, "", True]
+                except OSError:
+                    yield [token, mime, name, "", "discard"]
+        pending = iter(chunks())
+        def send(*_):
+            args = next(pending, None)
+            if args is None:
+                finish()
+            else:
+                self.call_canvas("cubaClipboardPart", args, send)
+        send()
+
+    def file_drag_target(self, context):
+        offered = {atom.name() for atom in context.list_targets()}
+        if any(t in offered for t in FILE_TARGETS if t != "text/uri-list"):
+            return next(t for t in FILE_TARGETS if t in offered)
+        return None
+
+    def file_drag_motion(self, _widget, context, _x, _y, timestamp):
+        if not self.file_drag_target(context):
+            return False
+        Gdk.drag_status(context, Gdk.DragAction.COPY, timestamp)
+        return True
+
+    def receive_file_drop(self, widget, context, x, y, timestamp):
+        target = self.file_drag_target(context)
+        if not target:
+            return False
+        self.native_drops[context] = (x, y, target)
+        widget.drag_get_data(context, Gdk.Atom.intern(target, False), timestamp)
+        return True
+
+    def receive_drop_data(self, widget, context, _x, _y, selection, _info, timestamp):
+        pending = self.native_drops.pop(context, None)
+        if not pending:
+            return
+        widget.stop_emission_by_name("drag-data-received")
+        x, y, target = pending
+        try:
+            files = media_sources(transferred_paths(target, selection.get_data() or b""))
+        except GLib.Error:
+            files = []
+        Gtk.drag_finish(context, bool(files), False, timestamp)
+        if files:
+            token = str(uuid.uuid4())
+            zoom = widget.get_zoom_level() or 1
+            def started(webview, result):
+                try:
+                    accepted = webview.evaluate_javascript_finish(result).to_boolean()
+                except GLib.Error:
+                    return
+                if accepted:
+                    self.send_files(token, files, lambda: self.call_canvas("cubaClipboardDone", [token]))
+            self.call_canvas("cubaFileDrop", [token, x / zoom, y / zoom], started)
+
+    def read_pasted_media(self, token):
+        clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+        def fallback(view, result):
+            try:
+                if view.evaluate_javascript_finish(result).to_boolean() and view.get_uri() == APP_URI:
+                    view.execute_editing_command("Paste")
+            except GLib.Error:
+                pass
+
+        def finish():
+            self.call_canvas("cubaClipboardDone", [token], fallback)
+
+        def received(_clipboard, selection, mime):
+            data = selection.get_data()
+            if not data:
+                finish()
+                return
+            if mime in FILE_TARGETS:
+                try:
+                    files = media_sources(transferred_paths(mime, data))
+                except GLib.Error:
+                    files = []
+                self.send_files(token, files, finish)
+            else:
+                ext = mimetypes.guess_extension(mime) or "." + mime.split("/")[-1]
+                self.send_files(token, [("粘贴媒体" + ext, mime, lambda: io.BytesIO(bytes(data)))], finish)
+
+        def targets_ready(_clipboard, targets, *_):
+            names = {atom.name() for atom in (targets or [])}
+            for mime in (*FILE_TARGETS, "image/gif", "image/apng",
+                         "image/webp", "image/avif", "video/mp4"):
+                if mime in names:
+                    clipboard.request_contents(Gdk.Atom.intern(mime, False), received, mime)
+                    return
+            if "text/html" not in names:
+                for mime in sorted(names):
+                    if mime.startswith("image/"):
+                        clipboard.request_contents(Gdk.Atom.intern(mime, False), received, mime)
+                        return
+            finish()
+        clipboard.request_targets(targets_ready)
+
+    def convert_preview(self, request):
+        token = request.get("token")
+        def worker():
+            result = None
+            try:
+                data = base64.b64decode(request["bytes"], validate=True)
+                preview = raster_preview(data, request["extension"])
+                if preview:
+                    result = base64.b64encode(preview).decode("ascii")
+            except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError):
+                pass
+            GLib.idle_add(self.call_canvas, "cubaPreviewReady", [token, result])
+        threading.Thread(target=worker, daemon=True).start()
+
     def submit_search(self, entry):
         if entry.get_text().strip():
             self.send_search(entry, True)
@@ -200,12 +413,23 @@ class Cuba(Gtk.Application):
             value = theme.get(key)
             return value if isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", value) else default
         ink, surface = color("ink", "#504239"), color("surface", "#fcfaf5")
-        self.search_style.load_from_data(f"""
-            entry {{
-                border: none; border-bottom: 1px solid {ink}; border-radius: 0;
-                background: {surface}; box-shadow: none; min-height: 34px; color: {ink};
-            }}
-        """.encode())
+        materials = {
+            "steampunk": ("#394743", "#1d2925", "#ab8b52", 4),
+            "cosmos": ("#1c3d54", "#111e39", "#63a5bd", 9),
+            "monet": ("#f8f4df", "#d8e7d6", "#7c988b", 12),
+            "vangogh": ("#f2cf70", "#ecd697", "#294f74", 4),
+        }
+        if theme.get("id") == "steampunk":
+            ink = "#f3e6c9"
+        material = materials.get(str(theme.get("id")))
+        decoration = f"background: {surface}; border: none; border-bottom: 1px solid {ink}; border-radius: 0;"
+        if material:
+            start, end, border, radius = material
+            decoration = (f"background: linear-gradient(110deg, {start}, {end}); "
+                          f"border: 2px solid {border}; border-radius: {radius}px;")
+        self.search_style.load_from_data(
+            f"entry {{ {decoration} box-shadow: none; min-height: 34px; color: {ink}; }}".encode()
+        )
 
     def size_search_to_panel(self, panel, allocation):
         if panel.get_visible() and allocation.width > 100:

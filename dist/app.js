@@ -3,7 +3,6 @@ const icons = {
   blogRipple: '<circle cx="12" cy="12" r="2.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="5.7" opacity=".75"/><circle cx="12" cy="12" r="9.4" opacity=".36"/>',
   compassArrow: '<path d="m7 5 9 7-9 7m-2-7h11"/><circle cx="6" cy="12" r="1.2" fill="currentColor"/>',
   brassArrow: '<path d="M5 12h11m-5-5 5 5-5 5"/><circle cx="5" cy="12" r="2.6"/>',
-  waveArrow: '<path d="M5 7c3.8-.6 6.9 1.3 11 5-4.1 3.7-7.2 5.6-11 5"/>',
   starArrow: '<path d="M5 7 17 12 5 17l3-5z"/><circle cx="17" cy="12" r="1" fill="currentColor"/>',
   tagEntry: '<path d="m3 8 4 4-4 4m7 0h12"/>',
   style: '<path d="M3 12h18" stroke-width="2.45"/>',
@@ -21,7 +20,6 @@ const icons = {
   focusView: '<path fill="currentColor" stroke="none" d="M18.8 5.4C15.6 2.9 10.3 3 6.8 5.7 2.9 8.7 2.7 14.4 5.9 18 9 21.6 15.1 21.7 18.7 18.3 21.4 15.7 22 11.5 19.9 8.7 21.3 12.3 19.2 16.2 16.5 18 13.2 20.2 8.9 19.2 6.7 16.2 4.3 12.9 5.2 8.9 8.1 6.6 11.1 4.2 15.4 4 18.8 5.4Z"/>',
   locate: '<circle cx="12" cy="12" r="6"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3"/><circle cx="12" cy="12" r="1" fill="currentColor"/>',
   crop: '<path d="M6 3v15h15M3 6h15v15"/>',
-  expand: '<path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/>',
   select: '<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M4 12h.01M12 4h.01M20 12h.01M12 20h.01"/>',
   undo: '<path d="m8 5-5 5 5 5m-5-5h11a5 5 0 0 1 0 10h-3"/>',
   redo: '<path d="m16 5 5 5-5 5m5-5H10a5 5 0 0 0 0 10h3"/>',
@@ -31,6 +29,7 @@ const icons = {
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   link: '<path d="m10 13 4-4m-5 7-2 2a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0m2-1 2-2a3.5 3.5 0 0 1 5 5l-4 4a3.5 3.5 0 0 1-5 0"/>',
   book: '<path d="M12 6c-2-2-5-2-9-1v14c4-1 7-1 9 1 2-2 5-2 9-1V5c-4-1-7-1-9 1zm0 0v14"/>',
+  gear: '<path d="m10 2 4 0 .6 2.6 1.4.6 2.3-1.4 2.8 2.8-1.4 2.3.6 1.4 2.7.7v3l-2.7.7-.6 1.4 1.4 2.3-2.8 2.8-2.3-1.4-1.4.6-.6 2.6h-4l-.6-2.6-1.4-.6-2.3 1.4-2.8-2.8 1.4-2.3-.6-1.4L1 14v-3l2.7-.7.6-1.4-1.4-2.3 2.8-2.8L8 5.2l1.4-.6z"/><circle cx="12" cy="12.5" r="3.5"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   keyboard: '<rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M6.5 9h.1m3.5 0h.1m3.6 0h.1m3.6 0h.1M6.5 12.5h.1m3.5 0h.1m3.6 0h.1m3.6 0h.1M8 15.5h8"/>',
   download: '<path d="M12 3v12m-4-4 4 4 4-4M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/>',
@@ -145,6 +144,7 @@ let commentDraft = null;
 let shownComment = null;
 let activeEdge = null;
 let clickAnchor = null;
+let hoveredBranchNode = null;
 let branchLink = null;
 let returningBranch = null;
 let pulledPhoto = null;
@@ -234,17 +234,36 @@ function labelOf(node) { return node.title || '未命名'; }
 function focusBoard() { board.focus({ preventScroll: true }); }
 function clamp(value, low, high) { return Math.max(low, Math.min(high, value)); }
 
+// Measure with the same CSS line breaking and font metrics as the visible label.
+const labelProbe = document.createElement('div');
+labelProbe.className = 'map-node label-probe';
+labelProbe.setAttribute('aria-hidden', 'true');
+board.append(labelProbe);
+let labelSizes = new WeakMap();
+
 function measure(node, value = labelOf(node)) {
   if (node.media) return { width: node.media.width ?? 184, height: node.media.height ?? 135 };
-  const theme = selectedTheme();
-  const fontSize = node.main ? theme?.rootSize ?? 30 : theme?.size ?? 20;
-  const fallback = '"Noto Serif CJK SC", "Songti SC", Georgia, serif';
-  ctx.font = (node.main ? '700 ' : '550 ') + fontSize + 'px ' + (node.main ? theme?.rootFont ?? theme?.font ?? fallback : theme?.font ?? fallback);
-  const lines = value.split('\n');
-  const longest = Math.max(...lines.map(line => ctx.measureText(line).width));
-  const width = clamp(longest + (node.main ? 60 : 36), node.main ? 184 : 84, node.main ? 410 : 300);
-  const wrapped = lines.reduce((sum, line) => sum + Math.max(1, Math.ceil(ctx.measureText(line).width / (width - 26))), 0);
-  return { width, height: Math.max(node.main ? 104 : 45, wrapped * fontSize * 1.2 + (node.main ? 40 : 14)) };
+  const shape = nodePaint(node).shape;
+  const manualWidth = Number.isFinite(node.frameSize?.width) ? clamp(node.frameSize.width, 80, 2400) : 0;
+  const manualHeight = Number.isFinite(node.frameSize?.height) ? clamp(node.frameSize.height, 36, 2400) : 0;
+  const factor = shape === 'ellipse' ? 1.48 : shape === 'diamond' ? 2 : 1;
+  const key = [mapAppearance().theme, node.main, shape, manualWidth, manualHeight, value].join('\0');
+  const saved = labelSizes.get(node);
+  if (saved?.key === key) return saved.size;
+  labelProbe.classList.toggle('main', Boolean(node.main));
+  // A zero-width space also measures the empty final line while typing.
+  labelProbe.style.maxWidth = manualWidth ? Math.floor((manualWidth - 26) / factor) + 'px' : '';
+  labelProbe.textContent = value + '\u200b';
+  const textWidth = Math.max(1, Math.ceil(labelProbe.getBoundingClientRect().width));
+  const textHeight = labelProbe.offsetHeight;
+  const size = {
+    width: manualWidth || Math.max(node.main ? 184 : 84, Math.ceil(textWidth * factor + 26)),
+    height: Math.max(manualHeight || (node.main ? 104 : 45), Math.ceil(textHeight * factor + 18 +
+      (shape === 'ellipse' ? textWidth * .05 : 0))),
+    textWidth,
+  };
+  labelSizes.set(node, { key, size });
+  return size;
 }
 
 function roughness(id) {
@@ -428,10 +447,40 @@ function chooseRoute(edge, from, to) {
     if (!clear(route.samples, displayBoxes)) return;
     best = { ...route, a, b, score };
   };
+  // Give siblings on the same side ordered, independent ports. A manually
+  // positioned port keeps its own offset.
+  const side = aPorts[0][0];
+  let startOffset = edge.startOffset;
+  let laneMin = -.9, laneMax = .9;
+  if (side && startOffset == null && !edge.startPort) {
+    const siblings = map.edges.filter(other => {
+      const target = byId(other.to);
+      return other.from === edge.from && target &&
+        (other.startPort?.[0] ?? other.startSide ?? Math.sign(target.x - from.node.x)) === side;
+    }).sort((one, two) => byId(one.to).y - byId(two.to).y || one.id.localeCompare(two.id));
+    const rank = siblings.indexOf(edge);
+    if (rank >= 0 && siblings.length > 1) {
+      startOffset = (rank / (siblings.length - 1) - .5) * 1.52;
+      const halfLane = .72 / (siblings.length - 1);
+      laneMin = Math.max(laneMin, startOffset - halfLane);
+      laneMax = Math.min(laneMax, startOffset + halfLane);
+    }
+  }
   const pairs = [];
   for (const [ia, ap] of aPorts.entries()) for (const [ib, bp] of bPorts.entries()) {
-    const a = port(from, ap[0], ap[1], to.node, false, edge.startOffset);
-    const b = port(to, bp[0], bp[1], from.node, true);
+    let offset = ap[0] === side ? startOffset : edge.startOffset;
+    const across = ap[0] === sx && bp[0] === -sx && xRoom >= 12;
+    const flatSide = item => item.node.media || ['rect','round'].includes(nodePaint(item.node).shape);
+    if (across && flatSide(from) && !edge.startPort && edge.startOffset == null) {
+      offset = clamp(dy / Math.max(1, from.height / 2 - 4), laneMin, laneMax);
+    }
+    const a = port(from, ap[0], ap[1], to.node, false, offset);
+    const endOffset = across && flatSide(to)
+      ? clamp((a.y - to.node.y) / Math.max(1, to.height / 2 - 4), -.9, .9) : undefined;
+    const b = port(to, bp[0], bp[1], from.node, true, endOffset);
+    if (!ia && !ib && across && Math.abs(a.y - b.y) < .001 && !lineBlocked(a, b, obstacles)) {
+      return { a, b, samples: [a, { x: (a.x + b.x) / 2, y: a.y }, b], commands: [['lineTo', b.x, b.y]] };
+    }
     const facing = (b.x - a.x) * a.nx + (b.y - a.y) * a.ny;
     const approaching = (a.x - b.x) * b.nx + (a.y - b.y) * b.ny;
     const handle = clamp(Math.max(facing, approaching) * .53, 17, 175);
@@ -509,6 +558,11 @@ const shapeKinds = new Set(['underline', 'rect', 'round', 'diamond', 'ellipse', 
 function mapAppearance() { return map.appearance ?? {}; }
 function selectedTheme() { return themes[mapAppearance().theme] ?? null; }
 
+function zoomScale(value) {
+  // Leave room for screen-coordinate arithmetic in double precision.
+  return selectedTheme()?.group === 'fractal' ? clamp(value, 2 ** -36, 2 ** 36) : clamp(value, .08, 3);
+}
+
 function canvasPaper() {
   const paper = mapAppearance().paper;
   return paperKinds.has(paper) ? paper : 'cream';
@@ -550,12 +604,19 @@ function applyTheme() {
   const theme = selectedTheme();
   const id = theme ? defaults.theme : 'cuba';
   document.body.dataset.theme = board.dataset.theme = id;
+  const trigger = $('main-menu-trigger');
+  const menuIcon = id === 'steampunk' ? 'gear' : 'more';
+  if (trigger.dataset.icon !== menuIcon) {
+    trigger.dataset.icon = menuIcon;
+    trigger.innerHTML = icon(menuIcon);
+  }
   board.dataset.paper = canvasPaper();
   board.dataset.themedPaper = String(Boolean(theme));
   board.dataset.grid = theme?.grid ?? (gridKinds.has(defaults.grid) ? defaults.grid : 'dots');
   for (const [property, value] of Object.entries({
     'theme-paper': theme?.paper, 'theme-grid': theme?.texture, 'theme-ink': theme?.text,
     'theme-font': theme?.font, 'theme-root-font': theme?.rootFont ?? theme?.font,
+    'comment-fill': theme?.fill?.[0],
     'theme-size': theme?.size && theme.size + 'px', 'theme-root-size': theme?.rootSize && theme.rootSize + 'px',
     'theme-surface': theme?.surface ?? theme?.paper, 'theme-accent': theme?.ink[0],
     'theme-selection': theme?.selection ?? theme?.ink[1],
@@ -563,10 +624,10 @@ function applyTheme() {
     if (value) document.body.style.setProperty('--' + property, value);
     else document.body.style.removeProperty('--' + property);
   }
-  for (const button of $('theme-options').children) button.setAttribute('aria-pressed', String(button.dataset.value === id));
+  for (const button of $('theme-options').querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.value === id));
   if (nativeBrowser && sentTheme !== id) {
     sentTheme = id;
-    nativeBrowser.postMessage(JSON.stringify({ theme: { ink: theme?.text, surface: theme?.surface ?? theme?.paper } }));
+    nativeBrowser.postMessage(JSON.stringify({ theme: { id, ink: theme?.text, surface: theme?.surface ?? theme?.paper } }));
   }
 }
 
@@ -615,10 +676,32 @@ function drawEdge(edge, g) {
     ctx.lineWidth = .75;
     trace(0, -.65);
   }
-  if (theme?.finish === 'wash' || theme?.finish === 'impasto' || theme?.finish === 'woodblock') {
-    ctx.globalAlpha = theme.finish === 'impasto' ? .38 : .20;
+  if (theme?.finish === 'wash' || theme?.finish === 'impasto') {
+    ctx.strokeStyle = theme.finish === 'impasto' ? '#dfad4b' : '#86a998';
+    ctx.globalAlpha = theme.finish === 'impasto' ? .82 : .6;
     ctx.lineWidth = theme.finish === 'impasto' ? 2.5 : .85;
-    trace(theme.finish === 'woodblock' ? -1.2 : .7, theme.finish === 'impasto' ? 1.6 : .9);
+    trace(.7, theme.finish === 'impasto' ? 1.6 : .9);
+  }
+  if ((theme?.pipe || theme?.glow) && g.samples.length > 2) {
+    const index = Math.floor(g.samples.length / 2);
+    const mid = g.samples[index], before = g.samples[index - 1], after = g.samples[index + 1];
+    ctx.save();
+    ctx.translate(mid.x, mid.y);
+    ctx.rotate(Math.atan2(after.y - before.y, after.x - before.x));
+    ctx.globalAlpha = 1;
+    if (theme.pipe) {
+      ctx.fillStyle = '#644228';
+      ctx.fillRect(-4, -4.4, 8, 8.8);
+      ctx.fillStyle = '#e1b978';
+      ctx.fillRect(-3, -3.5, 2, 7);
+      ctx.fillRect(1, -3.5, 2, 7);
+    } else {
+      ctx.fillStyle = '#dbfaff';
+      ctx.beginPath();
+      ctx.moveTo(-4, 0); ctx.lineTo(0, -2.5); ctx.lineTo(4, 0); ctx.lineTo(0, 2.5);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
   }
   if (theme?.rough !== false) {
     ctx.globalAlpha = .25;
@@ -659,13 +742,8 @@ function drawArrow(edge, g) {
   ctx.lineWidth = Math.max(1.25, paint.width * .89);
   ctx.beginPath();
   ctx.moveTo(endX - tx * tip - ty * 3.6, endY - ty * tip + tx * 3.6);
-  if (theme?.trim === 'wave') {
-    ctx.quadraticCurveTo(endX - tx * tip * .72, endY - ty * tip * .72, endX, endY);
-    ctx.quadraticCurveTo(endX - tx * tip * .72, endY - ty * tip * .72, endX - tx * tip + ty * 3.6, endY - ty * tip - tx * 3.6);
-  } else {
-    ctx.lineTo(endX, endY);
-    ctx.lineTo(endX - tx * tip + ty * 3.6, endY - ty * tip - tx * 3.6);
-  }
+  ctx.lineTo(endX, endY);
+  ctx.lineTo(endX - tx * tip + ty * 3.6, endY - ty * tip - tx * 3.6);
   ctx.stroke();
 }
 
@@ -708,14 +786,16 @@ function drawThemeMarks(finish, node, paint, width, height) {
     ctx.lineTo(x + width * .20, y - height * .33);
     ctx.stroke();
   } else {
-    const dense = finish === 'impasto', carved = finish === 'woodblock';
+    const dense = finish === 'impasto';
     ctx.lineCap = dense ? 'round' : 'butt';
     for (let index = 0; index < (dense ? 8 : 5); index++) {
       const jitter = roughness(node.id + index);
       const start = x - width * .47 + (index % 3) * 7;
       const bottom = y + height * (.23 + index * .045);
-      ctx.globalAlpha = dense ? .10 + index * .018 : carved ? .13 : .12;
-      ctx.lineWidth = carved ? .65 : dense ? 1.6 + index * .29 : 3 + index;
+      ctx.globalAlpha = dense ? .22 + index * .025 : .27;
+      ctx.strokeStyle = dense ? ['#304c85','#926620','#df9b33'][index % 3] :
+        ['#8ab69a','#a897ba','#6ca3ac'][index % 3];
+      ctx.lineWidth = dense ? 1.6 + index * .29 : 3 + index;
       ctx.beginPath();
       ctx.moveTo(start, bottom + jitter * 2);
       ctx.quadraticCurveTo(x + width * .12, bottom - (dense ? 8 : 2) * jitter, x + width * (.41 - index * .02), bottom - 2);
@@ -725,11 +805,29 @@ function drawThemeMarks(finish, node, paint, width, height) {
   ctx.restore();
 }
 
+function nodeSurface(theme, paint, node, width, height) {
+  const { x, y } = node;
+  if (theme?.pipe) {
+    const metal = ctx.createLinearGradient(x, y - height / 2, x, y + height / 2);
+    for (const [stop, color] of [[0, '#151f1e'], [.09, '#54625d'], [.16, '#334440'],
+      [.74, '#23312f'], [.9, '#17211f'], [1, '#0d1413']]) metal.addColorStop(stop, color);
+    return metal;
+  }
+  if (theme?.glow || theme?.finish === 'wash' || theme?.finish === 'impasto') {
+    const ground = ctx.createLinearGradient(x - width / 2, y - height / 2, x + width / 2, y + height / 2);
+    ground.addColorStop(0, theme.glow ? '#24506a' : theme.finish === 'wash' ? '#d4e6cf' : '#e8b746');
+    ground.addColorStop(.48, paint.brush);
+    ground.addColorStop(1, theme.glow ? '#0b1026' : theme.finish === 'wash' ? '#e4d8ea' : '#efd78d');
+    return ground;
+  }
+  return paint.brush;
+}
+
 function drawNode({ node, width, height }) {
   const { x, y } = node;
   const paint = nodePaint(node);
   const theme = selectedTheme();
-  const active = node.id === selected || multiple.has(node.id) || drag?.target === node.id;
+  const active = node.id === selected || multiple.has(node.id) || (drag?.target === node.id && drag.node?.media?.kind !== 'image') || branchLink?.target === node.id;
   const branch = branchNodes.has(node.id);
   const underline = y + height * .33;
   const left = x - width * .44, right = x + width * .44;
@@ -749,7 +847,7 @@ function drawNode({ node, width, height }) {
       ctx.fill();
     }
     if (paint.fill === 'solid') {
-      ctx.fillStyle = paint.brush;
+      ctx.fillStyle = nodeSurface(theme, paint, node, width, height);
       ctx.globalAlpha = theme?.fillOpacity ?? (canvasPaper() === 'dark' ? .24 : .45);
       outlineNode(paint.shape, x, y, width, height);
       ctx.fill();
@@ -773,19 +871,41 @@ function drawNode({ node, width, height }) {
       outlineNode(paint.shape, x, y, width, height);
       ctx.stroke();
       if (theme?.trim === 'rivets') {
-        ctx.fillStyle = paint.color;
+        // Fluted brass drums sit between two dark bearing caps.
         for (const side of [-1, 1]) {
-          ctx.beginPath();
-          ctx.arc(x + side * (width / 2 - 12), y, 2.05, 0, 2 * Math.PI);
-          ctx.fill();
+          const axle = x + side * (width / 2 - 8);
+          const top = y - height * .27, span = height * .54;
+          const brass = ctx.createLinearGradient(axle - 4, 0, axle + 4, 0);
+          for (const [stop, tone] of [[0,'#30261e'],[.22,'#a57e3c'],[.48,'#f1d48a'],[.7,'#997643'],[1,'#332923']]) brass.addColorStop(stop, tone);
+          ctx.fillStyle = brass;
+          ctx.fillRect(axle - 3.8, top, 7.6, span);
+          ctx.fillStyle = '#3a3029';
+          for (let tick = top; tick < top + span; tick += 4) ctx.fillRect(axle - 3.8, tick, 7.6, 1.3);
         }
-      } else if (theme?.trim === 'wave' && node.main) {
-        const markY = y + height * .28;
-        ctx.beginPath();
-        ctx.moveTo(x - 15, markY);
-        ctx.quadraticCurveTo(x - 7, markY - 6, x, markY);
-        ctx.quadraticCurveTo(x + 7, markY + 6, x + 15, markY);
+        ctx.lineWidth = 1.3;
+        ctx.strokeStyle = '#fff0b9';
+        outlineNode(paint.shape, x, y, width, height, -4);
         ctx.stroke();
+        const oval = paint.shape === 'ellipse';
+        for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+          const px = x + sx * (oval ? width * .32 : width / 2 - 10);
+          const py = y + sy * (oval ? height * .29 : height / 2 - 10);
+          ctx.fillStyle = '#6b4428';
+          ctx.beginPath();
+          ctx.arc(px, py, 3.1, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(px - 1.4, py + 1.2);
+          ctx.lineTo(px + 1.4, py - 1.2);
+          ctx.stroke();
+        }
+      } else if (theme?.glow && node.main) {
+        ctx.save();
+        ctx.strokeStyle = '#9eeeff';
+        ctx.setLineDash([width * .18, 6, 2, 5]);
+        outlineNode(paint.shape, x, y, width, height, 4);
+        ctx.stroke();
+        ctx.restore();
       }
     } else if (paint.shape === 'underline') {
       ctx.lineWidth = .95;
@@ -842,6 +962,27 @@ function edgeAt(event) {
   return found;
 }
 
+const photoFeedback = new Map();
+let feedbackFrame = 0;
+function photoTargetScale(item) {
+  const id = item.node.id;
+  const hovered = drag?.node?.media?.kind === 'image' && drag.target === id;
+  let state = photoFeedback.get(id);
+  if (!hovered && !state) return 1;
+  const now = performance.now();
+  if (!state) {
+    state = { from: 1, to: 1, start: now, scale: 1 };
+    photoFeedback.set(id, state);
+  }
+  const target = hovered ? 1.065 : 1;
+  if (target !== state.to) Object.assign(state, { from: state.scale, to: target, start: now });
+  const t = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : Math.min(1, (now - state.start) / 150);
+  state.scale = state.to + (state.from - state.to) * (1 - t) ** 3;
+  if (t < 1 && !feedbackFrame) feedbackFrame = requestAnimationFrame(() => { feedbackFrame = 0; draw(); });
+  if (t === 1 && !hovered) photoFeedback.delete(id);
+  return state.scale;
+}
+
 function draw() {
   const { width, height, ratio } = viewport;
   globalThis.cubaAtlas?.draw($('world-art'), mapAppearance().theme, view, viewport);
@@ -855,7 +996,19 @@ function draw() {
     const geometry = edgeGeometry(edge);
     if (geometry) drawEdge(edge, geometry);
   }
-  for (const item of nodes.values()) if (isVisible(item.node.id) && !photoOwner(item.node)) drawNode(item);
+  for (const item of nodes.values()) {
+    if (!isVisible(item.node.id) || photoOwner(item.node)) continue;
+    const scale = photoTargetScale(item);
+    item.element.style.scale = scale === 1 ? '' : String(scale);
+    ctx.save();
+    if (scale !== 1) {
+      ctx.translate(item.node.x, item.node.y);
+      ctx.scale(scale, scale);
+      ctx.translate(-item.node.x, -item.node.y);
+    }
+    drawNode(item);
+    ctx.restore();
+  }
   for (const edge of map.edges) {
     const route = edgeGeometry(edge);
     if (route) drawArrow(edge, route);
@@ -876,31 +1029,28 @@ function draw() {
   layer.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')';
   layoutPhotos();
   const item = nodes.get(selected);
-  drawBranchDirection(item);
+  drawResizeFrame(item);
+  drawBranchDirection();
   const tags = $('map-tags');
   tags.hidden = !item || !tags.childElementCount || !isVisible(item.node.id);
-  if (!tags.hidden) {
-    const anchor = nodeFooter(item);
-    tags.style.left = anchor.x + 'px';
-    tags.style.top = anchor.y + 'px';
-  }
-  positionComments(tags.hidden ? 0 : (tags.offsetHeight || 0) + 5);
-}
-
-function nodeFooter(item) {
-  return item.photoFooter ?? { x: item.node.x, y: item.node.y + item.height / 2 + captionSpace(item.node) + 10 };
-}
-
-function positionComments(tagSpace) {
   const preview = $('comment-preview');
-  const item = nodes.get(commentDraft?.node.id ?? shownComment);
-  preview.hidden = Boolean(commentDraft) || item?.node.id !== selected || !item?.node.comment || item.element.hidden;
-  if (!item || (preview.hidden && !commentDraft)) return;
-  const { x, y } = nodeFooter(item);
-  const element = commentDraft?.element ?? preview;
-  if (!commentDraft && preview.textContent !== item.node.comment) preview.textContent = item.node.comment;
-  element.style.left = x + 'px';
-  element.style.top = y + tagSpace + 'px';
+  preview.hidden = Boolean(commentDraft) || !item || item.node.id !== shownComment ||
+    !item.node.comment || item.element.hidden;
+  if (!preview.hidden && preview.textContent !== item.node.comment) preview.textContent = item.node.comment;
+  if (item && (!tags.hidden || !preview.hidden || commentDraft)) {
+    const caption = item.caption;
+    const anchor = caption?.isConnected && !caption.hidden && getComputedStyle(caption).visibility !== 'hidden'
+      ? caption : item.element;
+    const rect = anchor.getBoundingClientRect();
+    const origin = layer.getBoundingClientRect();
+    const footer = $('node-footer');
+    footer.style.left = ((rect.left + rect.width / 2 - origin.left) / view.scale) + 'px';
+    footer.style.top = ((rect.bottom - origin.top) / view.scale + (item.node.media ? 2 : 10)) + 'px';
+  }
+}
+
+function visibleCaptionHeight(item) {
+  return item.caption && !item.caption.hidden ? item.caption.offsetHeight + 5 : 0;
 }
 
 function finishComment(cancel = false) {
@@ -934,11 +1084,12 @@ function toggleComment(id = selected) {
   input.rows = 3;
   input.value = node.comment ?? '';
   element.append(input);
-  layer.append(element);
+  $('node-footer').append(element);
   commentDraft = { node, element, input };
   input.addEventListener('blur', () => { if (commentDraft?.input === input) finishComment(); });
   input.addEventListener('keydown', event => {
-    if (event.isComposing || (event.key !== 'Escape' && (event.key !== 'Enter' || event.shiftKey))) return;
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key !== 'Escape' && !(event.key === 'Enter' && (event.ctrlKey || event.metaKey))) return;
     event.preventDefault();
     event.stopPropagation();
     finishComment(event.key === 'Escape');
@@ -954,8 +1105,8 @@ function editFocus() {
   return byId(map.focusId) ?? map.nodes.find(node => node.main) ?? map.nodes[0];
 }
 
-function directionRoot() {
-  return editFocus();
+function arrowOwner() {
+  return byId(branchLink?.from) ?? byId(hoveredBranchNode) ?? byId(selected);
 }
 
 function branchArrowPoint(node, side) {
@@ -971,9 +1122,9 @@ function branchArrowPoint(node, side) {
 }
 
 function setBranchDirection(side, startLink = false) {
-  const node = directionRoot();
+  const node = startLink ? arrowOwner() : byId(selected) ?? editFocus();
   if (!node) return;
-  if (node.branchSide !== side) {
+  if (!startLink && node.branchSide !== side) {
     node.branchSide = side;
     persist();
   }
@@ -991,6 +1142,7 @@ function cancelBranchLink() {
   const node = byId(link?.from);
   if (!node) return;
   const end = branchArrowPoint(node, link.side);
+  delete link.target;
   const origin = link.point;
   const duration = clamp(150 + pointDistance(origin, end) * view.scale * .24, 150, 290);
   const started = performance.now();
@@ -1008,14 +1160,53 @@ function cancelBranchLink() {
   requestAnimationFrame(retract);
 }
 
-function finishBranchLink(id) {
-  if (!id || id === branchLink?.from || hasEdge(branchLink?.from, id)) {
+function branchTarget(point) {
+  const source = branchLink.from;
+  let target = null;
+  let nearest = 24 / view.scale;
+  for (const item of nodes.values()) {
+    if (item.element.hidden || item.node.id === source || photoOwner(item.node)) continue;
+    const dx = Math.max(0, Math.abs(point.x - item.node.x) - item.width / 2);
+    const dy = Math.max(0, Math.abs(point.y - item.node.y) - item.height / 2);
+    const distance = Math.hypot(dx, dy);
+    if (distance <= nearest && !hasEdge(source, item.node.id)) {
+      nearest = distance;
+      target = item;
+    }
+  }
+  return target;
+}
+
+function aimBranch(point) {
+  const item = branchTarget(point);
+  branchLink.target = item?.node.id;
+  if (!item) { branchLink.point = point; return; }
+  // Aim at the approaching side, even when the pointer is already inside.
+  const origin = byId(branchLink.from);
+  const dx = (point.x - item.node.x) / item.width;
+  const dy = (point.y - item.node.y) / item.height;
+  const horizontal = Math.abs(dx) >= Math.abs(dy);
+  const nx = horizontal ? Math.sign(dx || origin.x - item.node.x) || 1 : 0;
+  const ny = horizontal ? 0 : Math.sign(dy) || 1;
+  branchLink.point = port(item, nx, ny, point, true);
+}
+
+function finishBranchLink(id, point) {
+  const link = branchLink;
+  const parent = byId(link?.from);
+  if (!parent) { branchLink = null; return; }
+  id = branchTarget(point)?.node.id ?? id;
+  if (!id) {
+    branchLink = returningBranch = hoveredBranchNode = null;
+    createNode(point.x, point.y, parent, parent.id, link.side);
+    return;
+  }
+  if (id === link.from || hasEdge(link.from, id)) {
     cancelBranchLink();
     draw();
     return;
   }
-  const link = branchLink;
-  branchLink = null;
+  branchLink = hoveredBranchNode = null;
   const added = connect(link.from, id);
   if (added) {
     added.startSide = link.side;
@@ -1040,14 +1231,14 @@ for (const [id, side] of [['branch-left', -1], ['branch-right', 1]]) {
     if (gesture?.id !== event.pointerId || !branchLink) return;
     if (Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < 4 && !gesture.moved) return;
     gesture.moved = true;
-    branchLink.point = worldPoint(event);
+    aimBranch(worldPoint(event));
     draw();
   });
   button.addEventListener('pointerup', event => {
     if (gesture?.id !== event.pointerId) return;
     if (gesture.moved && branchLink) {
       const point = worldPoint(event);
-      finishBranchLink(hitNode(point.x, point.y, new Set([branchLink.from])));
+      finishBranchLink(hitNode(point.x, point.y, new Set()), point);
     } else if (gesture.armed) cancelBranchLink();
     gesture = null;
   });
@@ -1069,24 +1260,55 @@ function drawBranchGuide(link) {
   ctx.beginPath();
   ctx.moveTo(anchor.x, anchor.y);
   ctx.bezierCurveTo(anchor.x + reach * side, anchor.y, point.x - reach * side, point.y, point.x, point.y);
-  ctx.moveTo(point.x - side * tip, point.y - wing);
+  const tipSide = Math.sign(point.x - anchor.x) || side;
+  if (link.target) {
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, 4 / view.scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    return;
+  }
+  ctx.moveTo(point.x - tipSide * tip, point.y - wing);
   ctx.quadraticCurveTo(point.x - side * tip * .55, point.y - wing * .55, point.x, point.y);
   ctx.quadraticCurveTo(point.x - side * tip * .55, point.y + wing * .55, point.x - side * tip, point.y + wing);
   ctx.stroke();
   ctx.globalAlpha = 1;
 }
 board.addEventListener('pointermove', event => {
-  if (!branchLink || drag?.moved) return;
-  branchLink.point = worldPoint(event);
+  if (!branchLink) {
+    if (drag || edit || event.pointerType === 'touch' || event.target.closest('#branch-direction')) return;
+    let next = event.target.closest('[data-node]')?.dataset.node ?? null;
+    // Keep the source while crossing the narrow gap between its border and the arrow.
+    const previous = nodes.get(hoveredBranchNode);
+    if (!next && previous && !event.target.closest(controls)) {
+      const p = worldPoint(event);
+      if (Math.abs(p.x - previous.node.x) <= previous.width / 2 + 33 / view.scale &&
+          Math.abs(p.y - previous.node.y) <= previous.height / 2 + 32 / view.scale) next = previous.node.id;
+    }
+    if (hoveredBranchNode !== next) {
+      hoveredBranchNode = next;
+      drawBranchDirection();
+    }
+    return;
+  }
+  if (drag?.moved) return;
+  aimBranch(worldPoint(event));
   draw();
 });
 
-function drawBranchDirection(selectedItem) {
+board.addEventListener('pointerleave', () => {
+  hoveredBranchNode = null;
+  drawBranchDirection();
+});
+
+function drawBranchDirection() {
   const choices = $('branch-direction');
-  const root = directionRoot();
-  const isSelected = root?.id === selectedItem?.node.id;
+  const root = arrowOwner();
   const item = root && nodes.get(root.id);
-  choices.hidden = !item || !isVisible(root.id) || (!isSelected && !root.branchSide) || Boolean(edit || drag?.moved || multiple.size);
+  choices.hidden = !item || !isVisible(root.id) || Boolean(edit || selectionMode || cropEdit ||
+    photoOwner(root) || drag?.moved || multiple.size);
   if (choices.hidden) return;
   for (const [id, side, action] of [['branch-left', -1, 'branchLeft'], ['branch-right', 1, 'branchRight']]) {
     const button = $(id);
@@ -1100,12 +1322,12 @@ function drawBranchDirection(selectedItem) {
     const moving = branchLink ?? returningBranch;
     const linking = branchLink?.from === root.id && branchLink.side === side;
     const rest = branchArrowPoint(root, side);
-    button.hidden = !isSelected && root.branchSide !== side;
+    button.hidden = false;
     button.style.left = view.x + rest.x * view.scale + 'px';
     button.style.top = view.y + rest.y * view.scale + 'px';
-    button.setAttribute('aria-pressed', String(root.branchSide === side));
+    button.setAttribute('aria-pressed', String(linking));
     button.classList.toggle('arrow-in-flight', moving?.from === root.id && moving.side === side);
-    button.title = linking ? '取消连线' : (side === -1 ? '从左侧连线' : '从右侧连线');
+    button.title = linking ? '取消连线' : (side === -1 ? '从左侧添加分支' : '从右侧添加分支');
     button.setAttribute('aria-keyshortcuts', keyFor(action));
   }
 }
@@ -1123,6 +1345,7 @@ function positionNode(item, text) {
     element.style.left = node.x - width / 2 + 'px';
     element.style.top = node.y - height / 2 + 'px';
   }
+  if (!node.media) element.style.setProperty('--label-width', item.textWidth + 'px');
   element.style.width = width + 'px';
   element.style.height = height + 'px';
 }
@@ -1140,11 +1363,8 @@ function layoutPhotos() {
     const detaching = drag?.moved && drag.node === item.node && !drag.groupMove;
     item.element.classList.toggle('collected-photo', Boolean(owner && !detaching));
     item.element.classList.toggle('pulled-photo', Boolean(owner && !detaching && pulledPhoto === item.node.id));
-    item.element.classList.toggle('photo-target', Boolean(drag?.moved && drag.node?.media?.kind === 'image' && drag.target === item.node.id));
     if (!owner || detaching) {
-      item.photoFooter = null;
       item.element.style.transform = '';
-      item.frame?.style.removeProperty('clip-path');
       continue;
     }
     if (!rows.has(owner.id)) rows.set(owner.id, []);
@@ -1154,35 +1374,26 @@ function layoutPhotos() {
     const anchor = nodes.get(id);
     if (!anchor) continue;
     const { x, y } = anchor.node;
-    const ellipse = nodePaint(anchor.node).shape === 'ellipse';
     const columns = Math.min(4, photos.length);
-    const gap = Math.min(125, anchor.width * .88 / columns);
-    const ceiling = y - anchor.height / 2;
-    for (const [index, photo] of photos.entries()) {
-      const open = pulledPhoto === photo.node.id;
-      const scale = Math.min((open ? 255 : 116) / photo.width, (open ? 300 : 142) / photo.height);
-      const column = index % columns, row = Math.floor(index / columns);
-      const centerX = x + (column - (Math.min(columns, photos.length - row * columns) - 1) / 2) * gap;
-      const bottom = ceiling + (open ? -30 : 28 - 5 * (column % 2)) - row * 100;
-      const top = bottom - photo.height * scale;
-      photo.element.style.left = centerX - photo.width / 2 + 'px';
-      photo.element.style.top = top + 'px';
-      photo.element.style.transform = 'scale(' + scale + ')';
-      photo.element.style.zIndex = open ? '30' : '2';
-      photo.photoFooter = { x: centerX, y: bottom + (open ? captionSpace(photo.node) * scale : 0) + 8 };
-      if (photo.frame) {
-        const outline = [];
-        if (!open && bottom > ceiling) for (let step = 16; step >= 0; step--) {
-          const offset = centerX + photo.width * scale * (step / 16 - .5) - x;
-          const clearance = anchor.node.id === selected || multiple.has(anchor.node.id) ? 9 : 4;
-          const t = offset / (anchor.width / 2 + clearance);
-          const edge = Math.abs(t) > 1 ? bottom : ellipse
-            ? y - (anchor.height / 2 + clearance) * Math.sqrt(1 - t * t) - offset * .045
-            : ceiling - clearance;
-          outline.push(step * 6.25 + '% ' + clamp((edge - top) / (photo.height * scale) * 100, 0, 100) + '%');
-        }
-        photo.frame.style.setProperty('clip-path', outline.length ? 'polygon(0 0, 100% 0, ' + outline.join(', ') + ')' : '');
+    let bottom = y - anchor.height / 2 + Math.min(2, 2 / view.scale);
+    for (let index = 0; index < photos.length; index += columns) {
+      const row = photos.slice(index, index + columns).map(photo => {
+        const open = pulledPhoto === photo.node.id;
+        const scale = Math.min((open ? 255 : 112) / photo.width, (open ? 300 : 106) / photo.height);
+        return { photo, scale, width: photo.width * scale, height: (photo.height + (open ? visibleCaptionHeight(photo) : 0)) * scale };
+      });
+      const rowWidth = row.reduce((sum, cell) => sum + cell.width, 0) + (row.length - 1) * 8;
+      let left = x - rowWidth / 2;
+      for (const { photo, scale, width, height } of row) {
+        const centerX = left + width / 2;
+        photo.element.style.left = centerX - photo.width / 2 + 'px';
+        const top = bottom - height;
+        photo.element.style.top = top + 'px';
+        photo.element.style.transform = 'scale(' + scale + ')';
+        photo.element.style.zIndex = pulledPhoto === photo.node.id ? '30' : '2';
+        left += width + 8;
       }
+      bottom -= Math.max(...row.map(cell => cell.height)) + 8;
     }
   }
 }
@@ -1212,6 +1423,7 @@ function updateFocusView() {
 }
 
 function render() {
+  applyTheme();
   updateFocusView();
   const nodeIds = new Set(map.nodes.map(node => node.id));
   for (const [id, item] of nodes) {
@@ -1242,6 +1454,7 @@ function render() {
     }
     const { element, title } = item;
     element.hidden = !isVisible(node.id);
+    element.style.cursor = '';
     item.node = node;
     element.classList.toggle('main', Boolean(node.main));
     element.classList.toggle('media', Boolean(node.media));
@@ -1254,10 +1467,17 @@ function render() {
       if (node.media) renderMedia(item);
       else if (title.parentNode !== element) element.replaceChildren(title);
     }
+    const webURL = safeURL(node.content?.web?.url);
+    if (webURL && !edit && !node.media && node.id === selected) {
+      if (!item.webLink || !element.contains(item.webLink)) {
+        item.webLink = actionButton('打开网页', () => openWebPreview(safeURL(item.node.content?.web?.url)), 'link');
+        item.webLink.classList.add('node-web-link');
+        element.append(item.webLink);
+      }
+    } else item.webLink?.remove();
     positionNode(item, edit?.id === node.id ? edit.input.value : undefined);
   }
-  document.title = map.title + ' · ' + (onlineEdition ? 'cuba-mindmap 在线版' : 'cuba-mindmap');
-  applyTheme();
+  document.title = map.title + ' · ' + (onlineEdition ? 'Cuba 在线版' : 'Cuba');
   renderTags();
   historyButtons();
   draw();
@@ -1303,6 +1523,7 @@ function worldPoint(event) {
 }
 
 function selectNode(id) {
+  hoveredBranchNode = null;
   if (cropEdit && cropEdit.item.node.id !== id) finishCrop(false, false);
   if (selected === id && !activeEdge) return;
   selected = id;
@@ -1319,6 +1540,7 @@ function connect(a, b, branch = false) {
   const edge = { id: uid(), from: a, to: b, label: '', ...(branch && { branch }),
     ...(source.branchSide && { startSide: source.branchSide }) };
   map.edges.push(edge);
+  routeRevision++;
   return edge;
 }
 function safeURL(value) {
@@ -1327,12 +1549,16 @@ function safeURL(value) {
     return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
   } catch { return ''; }
 }
-function createNode(x, y, parent = null, returnId = parent?.id) {
+function createNode(x, y, parent = null, returnId = parent?.id, placedSide = null) {
   const node = { id: uid(), x, y, title: '', color: parent?.color ?? (map.nodes.length % colors.length) };
   map.nodes.push(node);
-  if (parent) connect(parent.id, node.id, true);
+  if (parent) {
+    const edge = connect(parent.id, node.id, true);
+    if (placedSide) Object.assign(edge, { startSide: placedSide, fixedStart: true });
+  }
   selectNode(node.id);
-  startTitle(node, true, false, returnId);
+  startTitle(node, true, Boolean(placedSide), returnId);
+  if (placedSide && edit?.id === node.id) edit.manuallyPlaced = true;
 }
 
 function childDirection(node, children) {
@@ -1570,7 +1796,7 @@ function openDialog(id) {
   $(id).showModal();
 }
 
-const controls = '.toolbar, #map-tags, .comment-card, .crop-inline-stage, textarea, input, video, button';
+const controls = '#node-resize-frame, .toolbar, #map-tags, .comment-card, .crop-inline-stage, textarea, input, video, button';
 
 function toggleSelection(id) {
   if (!multiple.size && selected && selected !== id) multiple.add(selected);
@@ -1587,7 +1813,7 @@ board.addEventListener('click', event => {
   const id = event.target.closest('[data-node]')?.dataset.node;
   const edge = event.target.closest('[data-edge]')?.dataset.edge ?? (!id && !selectionMode ? edgeAt(event) : null);
   if (branchLink) {
-    finishBranchLink(id);
+    finishBranchLink(id, worldPoint(event));
     return;
   }
   shownComment = id && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey ? id : null;
@@ -1665,15 +1891,112 @@ function packedPositions(root) {
   return positions;
 }
 
+function photoDropOwner(point, ignored = new Set(), image) {
+  let target = null, best = Infinity;
+  const margin = 26 / view.scale;
+  for (const item of nodes.values()) {
+    if (item.node.media || item.element.hidden || ignored.has(item.node.id)) continue;
+    const dx = Math.max(0, Math.abs(point.x - item.node.x) - item.width / 2);
+    const dy = Math.max(0, Math.abs(point.y - item.node.y) - item.height / 2);
+    if (dx > margin + (image?.width ?? 0) * .35 || dy > margin + (image?.height ?? 0) * .35) continue;
+    const distance = Math.hypot(dx, dy);
+    if (distance < best) { target = item.node.id; best = distance; }
+  }
+  return target;
+}
+
 function hitNode(x, y, ignore, textOnly = false) {
   return [...nodes.values()].reverse().find(item =>
     isVisible(item.node.id) && !ignore.has(item.node.id) && (!textOnly || !item.node.media) && !photoOwner(item.node) &&
     Math.abs(x - item.node.x) <= item.width / 2 && Math.abs(y - item.node.y) <= item.height / 2)?.node.id;
 }
 
+const resizeFrame = $('node-resize-frame');
+for (const side of ['n', 's', 'w', 'e', 'nw', 'ne', 'sw', 'se']) {
+  const handle = document.createElement('i');
+  handle.dataset.side = side;
+  resizeFrame.append(handle);
+}
+
+function drawResizeFrame(item) {
+  resizeFrame.hidden = !item || item.element.hidden || Boolean(edit || multiple.size || selectionMode ||
+    branchLink || cropEdit || photoOwner(item.node) || (drag?.moved && !drag.resize));
+  if (resizeFrame.hidden) return;
+  Object.assign(resizeFrame.style, {
+    left: view.x + (item.node.x - item.width / 2) * view.scale + 'px',
+    top: view.y + (item.node.y - item.height / 2) * view.scale + 'px',
+    width: item.width * view.scale + 'px', height: item.height * view.scale + 'px',
+  });
+}
+
+// Accept the painted contour as well as the rectangular selection handles.
+function contourSide(event) {
+  const item = nodes.get(selected);
+  if (resizeFrame.hidden || !item || event.target !== item.element || item.node.media) return '';
+  const shape = nodePaint(item.node).shape;
+  if (shape !== 'ellipse' && shape !== 'diamond') return '';
+  const point = worldPoint(event);
+  let x = point.x - item.node.x, y = point.y - item.node.y;
+  if (shape === 'ellipse') {
+    const cos = Math.cos(.045), sin = Math.sin(.045);
+    [x, y] = [x * cos - y * sin, x * sin + y * cos];
+  }
+  const rx = item.width / 2 - 2, ry = item.height / 2 - 3;
+  const nx = x / rx, ny = y / ry;
+  const radius = shape === 'ellipse' ? Math.hypot(nx, ny) : Math.abs(nx) + Math.abs(ny);
+  if (!radius || Math.abs(1 - 1 / radius) * Math.hypot(x, y) * view.scale > 5) return '';
+  return (Math.abs(ny) > Math.abs(nx) * .45 ? (ny < 0 ? 'n' : 's') : '') +
+    (Math.abs(nx) > Math.abs(ny) * .45 ? (nx < 0 ? 'w' : 'e') : '');
+}
+
+board.addEventListener('pointermove', event => {
+  const item = nodes.get(selected);
+  if (!item || drag || event.target !== item.element) return;
+  const side = contourSide(event);
+  item.element.style.cursor = side ? side + '-resize' : '';
+});
+
+function resizeFromBorder(state, dx, dy) {
+  const { item, side, width, height, x, y } = state;
+  const horizontal = side.includes('w') ? -1 : Number(side.includes('e'));
+  const vertical = side.includes('n') ? -1 : Number(side.includes('s'));
+  const node = item.node;
+  if (node.media) {
+    const ratio = height / width;
+    const change = horizontal && vertical ? (horizontal * dx + vertical * dy * ratio) / (1 + ratio * ratio)
+      : horizontal ? horizontal * dx : vertical * dy / ratio;
+    node.media.width = clamp(width + change, 80, 1300);
+    node.media.height = node.media.width * ratio;
+  } else {
+    node.frameSize = { ...state.previous };
+    if (horizontal) node.frameSize.width = clamp(width + horizontal * dx, 80, 2400);
+    if (vertical) node.frameSize.height = clamp(height + vertical * dy, 36, 2400);
+  }
+  const size = measure(node);
+  node.x = x + horizontal * (size.width - width) / 2;
+  node.y = y + vertical * (size.height - height) / 2;
+  positionNode(item);
+  draw();
+}
+
 board.addEventListener('pointerdown', event => {
   if (event.button !== 0 && event.button !== 1) return;
   if (branchLink || drag || edgeDrag) return;
+  const side = event.target.closest('#node-resize-frame [data-side]')?.dataset.side ||
+    (!(event.shiftKey || event.ctrlKey || event.metaKey) && contourSide(event));
+  if (side && event.button === 0) {
+    const item = nodes.get(selected);
+    if (!item) return;
+    event.preventDefault();
+    cameraMotion = null;
+    const { node, width, height } = item;
+    drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY, scale: view.scale,
+      resize: { item, side, width, height, x: node.x, y: node.y,
+        previous: node.media ? { width: node.media.width, height: node.media.height } : node.frameSize } };
+    board.setPointerCapture(event.pointerId);
+    focusBoard();
+    return;
+  }
   const id = event.target.closest('[data-node]')?.dataset.node;
   const draftTitle = id && edit?.id === id && edit.draft && !edit.input.value.trim();
   if (event.target.closest(controls) && !(draftTitle && event.target === edit.input)) return;
@@ -1737,6 +2060,12 @@ function moveDrag(event) {
   if (drag?.id !== event.pointerId) return;
   const dx = event.clientX - drag.clientX;
   const dy = event.clientY - drag.clientY;
+  if (drag.resize) {
+    if (!drag.moved && Math.hypot(dx, dy) < 2) return;
+    drag.moved = true;
+    resizeFromBorder(drag.resize, dx / drag.scale, dy / drag.scale);
+    return;
+  }
   if (!drag.moved) {
     if (Math.hypot(dx, dy) < 5) return;
     drag.moved = true;
@@ -1801,8 +2130,9 @@ function moveDrag(event) {
       positionNode(nodes.get(position.node.id), edit?.id === position.node.id ? edit.input.value : undefined);
     }
     const image = node.media?.kind === 'image';
-    drag.target = drag.groupMove || drag.draftTitle ? null : hitNode(cursor.x, cursor.y, drag.positions, image) ??
-      (image ? null : hitNode(node.x, node.y, drag.positions));
+    drag.target = drag.groupMove || drag.draftTitle ? null : image
+      ? photoDropOwner(cursor, drag.positions) ?? photoDropOwner(node, drag.positions, nodes.get(node.id))
+      : hitNode(cursor.x, cursor.y, drag.positions) ?? hitNode(node.x, node.y, drag.positions);
   } else {
     const time = performance.now();
     const last = drag.pan;
@@ -1830,6 +2160,23 @@ function endDrag(event, cancel = false) {
     return;
   }
   if (drag?.id !== event.pointerId) return;
+  if (drag.resize) {
+    const { item, previous, x, y } = drag.resize;
+    const node = item.node;
+    const moved = drag.moved;
+    drag = null;
+    if (board.hasPointerCapture(event.pointerId)) board.releasePointerCapture(event.pointerId);
+    if (cancel && moved) {
+      if (node.media) Object.assign(node.media, previous);
+      else if (previous) node.frameSize = previous;
+      else delete node.frameSize;
+      Object.assign(node, { x, y });
+    } else if (moved) persist();
+    preventClick = true;
+    setTimeout(() => { preventClick = false; }, 0);
+    render();
+    return;
+  }
   const { node, target, moved, lasso, base, positions, groupMove, pan, draftTitle } = drag;
   drag = null;
   if (!moved) return;
@@ -1882,11 +2229,11 @@ board.addEventListener('lostpointercapture', event => {
 board.addEventListener('wheel', event => {
   if (event.target.closest(controls)) return;
   event.preventDefault();
-  if (drag?.moved) return;
+  if (drag?.moved || drag?.resize) return;
   cameraMotion = null;
   const world = worldPoint(event);
   const dy = event.deltaY * (event.deltaMode === 1 ? 16 : 1);
-  const scale = clamp(view.scale * Math.exp(-dy * .0015), .08, 3);
+  const scale = zoomScale(view.scale * Math.exp(-dy * .0015));
   view.x += world.x * (view.scale - scale);
   view.y += world.y * (view.scale - scale);
   view.scale = scale;
@@ -1984,7 +2331,7 @@ const actions = {
     else menu.querySelector('summary').focus();
   },
   source: toggleSource,
-  center: recenter,
+  center: () => recenter(true),
   comment: toggleComment,
   branchLeft: () => setBranchDirection(-1),
   branchRight: () => setBranchDirection(1),
@@ -2063,6 +2410,11 @@ const actions = {
 };
 
 document.addEventListener('keydown', event => {
+  if (drag?.resize) {
+    if (event.key === 'Escape') endDrag({ pointerId: drag.id }, true);
+    event.preventDefault();
+    return;
+  }
   if (event.isComposing) return;
   const emptyInput = edit?.input === event.target && !edit.input.value.trim();
   const emptyEnter = emptyInput && (event.key === 'Enter' || event.code === 'Enter' || event.code === 'NumpadEnter');
@@ -2140,7 +2492,7 @@ document.addEventListener('keydown', event => {
   }
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(combination)) {
     event.preventDefault();
-    const root = directionRoot();
+    const root = editFocus();
     const setDirection = (selected && root?.id === selected) || (!selected && !activeEdge && root?.branchSide);
     if (setDirection && combination === keyFor('branchLeft')) setBranchDirection(-1);
     else if (setDirection && combination === keyFor('branchRight')) setBranchDirection(1);
@@ -2148,7 +2500,13 @@ document.addEventListener('keydown', event => {
     return;
   }
   const action = Object.keys(actions).find(name => keyFor(name) === combination);
-  if (action === 'paste' && (combination === 'Ctrl+V' || combination === 'Meta+V')) return;
+  if (action === 'paste' && (combination === 'Ctrl+V' || combination === 'Meta+V')) {
+    if (nativeBrowser && document.activeElement === board && event.isTrusted) {
+      event.preventDefault();
+      beginDesktopPaste();
+    }
+    return;
+  }
   if (!action) return;
   if (action === 'child' && combination === 'Tab' && document.activeElement !== board) return;
   event.preventDefault();
@@ -2157,19 +2515,23 @@ document.addEventListener('keydown', event => {
 
 function organizeMap() {
   finishEdit();
-  const center = editFocus();
+  const region = multiple.size ? map.nodes.filter(node => multiple.has(node.id) && !photoOwner(node)) : null;
+  const incoming = region && new Set(map.edges.filter(edge => multiple.has(edge.from)).map(edge => edge.to));
+  const center = region ? region.find(node => !incoming.has(node.id)) ?? region[0] : byId(selected) ?? editFocus();
   if (!center) return;
   const byNodeId = new Map(map.nodes.map(node => [node.id, node]));
   const outgoing = new Map();
   for (const edge of map.edges) {
     if (!byNodeId.has(edge.from) || !byNodeId.has(edge.to)) continue;
+    if (region && !(multiple.has(edge.from) && multiple.has(edge.to))) continue;
     if (!outgoing.has(edge.from)) outgoing.set(edge.from, []);
     outgoing.get(edge.from).push(edge);
   }
   const root = { node: center, ...measure(center), children: [], depth: 0 };
   const tree = [root];
   const included = new Set([center.id]);
-  for (const parent of tree) {
+  for (let index = 0; index < tree.length; index++) {
+    const parent = tree[index];
     const edges = [...(outgoing.get(parent.node.id) ?? [])].sort((a, b) => Number(Boolean(b.branch)) - Number(Boolean(a.branch)) ||
       byNodeId.get(a.to).y - byNodeId.get(b.to).y);
     for (const edge of edges) {
@@ -2181,6 +2543,18 @@ function organizeMap() {
       parent.children.push(child);
       tree.push(child);
       included.add(node.id);
+    }
+    // Disconnected parts of a box selection participate without changing their edges.
+    if (region && index === tree.length - 1) {
+      const remaining = region.find(node => !included.has(node.id) && !incoming.has(node.id)) ??
+        region.find(node => !included.has(node.id));
+      if (remaining) {
+        const component = { node: remaining, ...measure(remaining), children: [], depth: 1,
+          side: Math.sign(remaining.x - center.x) || 1 };
+        tree.push(component);
+        root.children.push(component);
+        included.add(remaining.id);
+      }
     }
   }
 
@@ -2228,10 +2602,8 @@ function organizeMap() {
     for (const { item, x, y } of positions) Object.assign(item.node, { x: x + offset * side, y });
   }
 
-  multiple.clear();
-  selected = center.id;
+  if (!region) selected = center.id;
   activeEdge = clickAnchor = branchLink = null;
-  setSelectionMode(false);
   persist();
   render();
   centerNode(center);
@@ -2402,7 +2774,7 @@ $('search-engine-menu').addEventListener('click', () => {
     list.append(option);
   }
 });
-for (const [id, theme] of Object.entries({ cuba: { label: 'cuba · 手绘' }, ...themes })) {
+for (const [id, theme] of Object.entries({ cuba: { label: 'Cuba · 手绘' }, ...themes })) {
   const choice = actionButton(theme.label, () => {
     map.appearance ??= {};
     if (id === 'cuba') delete map.appearance.theme;
@@ -2671,7 +3043,7 @@ $('workspace-file').addEventListener('change', async event => {
       focusModeNode = byId(camera.zenNode)?.id ?? null;
       selected = byId(camera.selected)?.id ?? null;
       $('focus-mode').setAttribute('aria-pressed', String(focusMode));
-      view.scale = clamp(camera.scale, .08, 3);
+      view.scale = zoomScale(camera.scale);
       view.x = viewport.width / 2 - camera.x * view.scale;
       view.y = viewport.height / 2 - camera.y * view.scale;
       render();
@@ -2975,20 +3347,21 @@ function centerNode(node, animate = false) {
   }
 }
 
-function recenter() {
+function recenter(setCenter = false) {
   finishEdit();
-  const node = byId(selected) ?? editFocus();
-  if (!node) return;
-  if (map.focusId !== node.id) {
+  const node = (setCenter && byId(selected)) || editFocus();
+  if (setCenter && node && map.focusId !== node.id) {
     map.focusId = node.id;
     persist();
   }
   branchLink = null;
-  selectNode(node.id);
-  centerNode(node, true);
+  const alreadyAtNormalScale = view.scale === 1;
+  view.scale = 1;
+  centerNode(node, alreadyAtNormalScale);
+  selectNode(node?.id ?? null);
   focusBoard();
 }
-$('recenter').addEventListener('click', recenter);
+$('recenter').addEventListener('click', () => recenter());
 
 function textEditor(parent, label, value, onChange) {
   const editor = document.createElement('textarea');
@@ -3320,7 +3693,7 @@ function showSearchRecovery(body, status, engine, term, failure) {
     const help = document.createElement('details');
     help.className = 'search-recovery-help';
     const label = document.createElement('summary');
-    label.textContent = '在 cuba 内搜索';
+    label.textContent = '在 Cuba 内搜索';
     const command = document.createElement('code');
     command.textContent = 'python /home/arch/MyCode/cuba/desktop.py';
     const description = document.createElement('p');
@@ -3449,12 +3822,7 @@ async function appendSearchImages(term, body, signal) {
       image.src = url;
       image.alt = title;
       image.loading = 'lazy';
-      image.draggable = true;
-      image.addEventListener('dragstart', event => {
-        event.dataTransfer.effectAllowed = 'copy';
-        event.dataTransfer.setData('application/x-cuba-media', JSON.stringify({ kind: 'image', url, source, title }));
-        event.dataTransfer.setData('text/uri-list', url);
-      });
+      dragWebImage(image, { url: safeURL(info.url) || url, source, title });
       figure.append(image);
       if (source) figure.append(actionButton(title, () => openWebPreview(source, () => searchWeb(term))));
       gallery.append(figure);
@@ -3528,6 +3896,32 @@ function updateMediaCaption(item) {
   if (item.node.media.kind === 'image' && item.player) item.player.alt = labelOf(item.node);
 }
 
+layer.addEventListener('transitionend', event => {
+  if (event.target.matches('.collected-photo') && event.target.dataset.node === selected) draw();
+});
+
+const previewRequests = new Map();
+window.cubaPreviewReady = (token, bytes) => {
+  const resolve = previewRequests.get(token);
+  if (!resolve) return;
+  previewRequests.delete(token);
+  const blob = bytes && new Blob([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))], { type: 'image/webp' });
+  resolve(blob);
+};
+
+async function desktopImagePreview(asset) {
+  if (!nativeBrowser || !asset.id) return null;
+  const file = await mediaFile(asset.id);
+  if (!file) return null;
+  const extension = (file.name || asset.sourceTitle || '').split('.').pop().toLowerCase();
+  const bytes = (await fileData(file)).split(',')[1];
+  const token = uid();
+  return new Promise(resolve => {
+    previewRequests.set(token, resolve);
+    nativeBrowser.postMessage(JSON.stringify({ imagePreview: { token, extension, bytes } }));
+  });
+}
+
 function renderMedia(item) {
   const { node, element, title } = item;
   const asset = node.media;
@@ -3544,35 +3938,71 @@ function renderMedia(item) {
     player.controls = true;
     player.preload = 'metadata';
     player.playsInline = true;
-  } else player.alt = labelOf(node);
+    player.defaultMuted = false;
+    player.muted = false;
+    player.volume = 1;
+    player.addEventListener('loadedmetadata', () => {
+      if (player.videoWidth && !asset.sizedToImage) {
+        asset.height = item.width * player.videoHeight / player.videoWidth;
+        asset.sizedToImage = true;
+        positionNode(item);
+        draw();
+      }
+    });
+  } else {
+    player.alt = labelOf(node);
+    player.style.visibility = 'hidden';
+  }
   const showFailure = () => {
     if (item.mediaKey !== signature || !element.contains(player)) return;
-    title.textContent = labelOf(node) + ' · 媒体不可用';
-    element.replaceChildren(title);
+    const message = document.createElement('span');
+    message.textContent = '媒体加载失败';
+    frame.replaceChildren(message);
   };
-  player.addEventListener('error', showFailure);
+  player.addEventListener('error', async () => {
+    try {
+      const preview = asset.kind === 'image' && await desktopImagePreview(asset);
+      if (!preview) { showFailure(); return; }
+      if (item.mediaKey !== signature || !element.contains(player)) return;
+      const url = URL.createObjectURL(preview);
+      const old = mediaURLs.get(asset.id);
+      mediaURLs.set(asset.id, url);
+      player.addEventListener('error', showFailure, { once: true });
+      player.src = url;
+      if (old) URL.revokeObjectURL(old);
+    } catch { showFailure(); }
+  }, { once: true });
   item.player = player;
   const frame = document.createElement('div');
   frame.className = 'media-frame';
   item.frame = frame;
   frame.append(player);
+  if (asset.kind === 'video') {
+    const surface = document.createElement('div');
+    surface.className = 'video-drag-surface';
+    surface.title = '拖动画面移动视频，单击播放或暂停';
+    surface.addEventListener('click', event => {
+      if (preventClick || event.ctrlKey || event.shiftKey || event.metaKey || branchLink || selectionMode) return;
+      if (player.paused) player.play().catch(() => {});
+      else player.pause();
+    });
+    frame.append(surface);
+  }
   const toolbar = document.createElement('div');
   toolbar.className = 'media-tools';
   item.mediaTools = toolbar;
   if (asset.kind === 'image') toolbar.append(actionButton('裁切图片', () => openCrop(item), 'crop'));
-  const handle = actionButton('拖动调整大小', () => {}, 'expand');
-  handle.classList.add('media-resize');
-  resizeMedia(handle, item);
+  toolbar.hidden = !toolbar.childElementCount;
   const caption = document.createElement('div');
   caption.className = 'media-caption';
   item.caption = caption;
-  toolbar.append(handle);
   element.replaceChildren(frame, toolbar, caption);
   updateMediaCaption(item);
   player.addEventListener('load', () => {
-    if (asset.kind === 'image' && player.naturalWidth && !asset.sizedToImage) {
+    player.style.visibility = '';
+    if (asset.kind === 'image' && player.naturalWidth && item.player === player) {
       const aspect = mediaAspect(item);
-      asset.width = Math.min(item.width, item.height * aspect);
+      asset.width = asset.sizedToImage ? item.width : Math.min(item.width, item.height * aspect);
       asset.height = asset.width / aspect;
       asset.sizedToImage = true;
       positionNode(item);
@@ -3614,7 +4044,7 @@ function mediaPlacement(node, point, others) {
   return { x: right + size.width / 2 + 20, y: point.y };
 }
 
-function dropMedia(mapId, point, assets, ownerId) {
+function dropMedia(mapId, point, assets, ownerId, exact = false) {
   const destination = workspace.maps.find(item => item.id === mapId);
   if (!destination || !assets.length) return;
   const created = assets.map((asset, index) => ({
@@ -3625,7 +4055,7 @@ function dropMedia(mapId, point, assets, ownerId) {
   for (const node of created) {
     if (node.media.kind === 'image' && destination.nodes.some(owner => owner.id === ownerId && !owner.media)) {
       node.media.ownerId = ownerId;
-    } else {
+    } else if (!exact) {
       const freeNodes = destination.nodes.filter(other => !other.media?.ownerId);
       Object.assign(node, mediaPlacement(node, node, freeNodes));
     }
@@ -3641,7 +4071,19 @@ function dropMedia(mapId, point, assets, ownerId) {
     focusBoard();
   }
 }
-const imageExtension = /\.(?:png|jpe?g|gif|webp|avif|bmp|svg|ico)(?:$|[/?#])/i;
+const imageExtension = /\.(?:apng|png|jpe?g|jfif|gif|webp|avifs?|bmp|dib|svgz?|ico|cur|tiff?|heic|heif|jxl|jp2|j2k|jpf|jpx|tga|dds|psd|psb|exr|hdr|pcx|ppm|pgm|pbm|pnm|pam|qoi|jpe|xbm|xpm|icns)(?:$|[?#])/i;
+const mp4Extension = /\.(?:mp4|m4v)(?:$|[?#])/i;
+function transferFiles(transfer) {
+  const all = Array.from(transfer.files ?? []);
+  if (!all.length) {
+    for (const item of transfer.items ?? []) {
+      const file = item.kind === 'file' && item.getAsFile();
+      if (file) all.push(file);
+    }
+  }
+  return all.filter(file => file.type.startsWith('image/') || file.type === 'video/mp4' ||
+    imageExtension.test(file.name) || mp4Extension.test(file.name));
+}
 
 function resolveDraggedURL(value, base) {
   if (!value) return '';
@@ -3660,8 +4102,13 @@ function draggedImage(transfer) {
     const image = doc.querySelector('img');
     const imageBase = resolveDraggedURL(doc.querySelector('base[href]')?.getAttribute('href'), base) || base;
     const srcset = image?.getAttribute('srcset')?.split(',')[0]?.trim()?.split(/\s+/)[0];
-    const url = resolveDraggedURL(image?.getAttribute('src') || srcset, imageBase);
-    if (url) return { url, source: base, title: image.getAttribute('alt')?.trim() || '' };
+    const src = image?.getAttribute('src') || srcset;
+    if (/^data:image\/[^;,]+[;,]/i.test(src)) return { data: src, title: image.alt || '图片' };
+    const url = resolveDraggedURL(src, imageBase);
+    if (image && url) return { url, source: base, title: image.getAttribute('alt')?.trim() || '' };
+    const video = doc.querySelector('video[src],video source[src]');
+    const videoURL = resolveDraggedURL(video?.getAttribute('src'), imageBase);
+    if (video && videoURL) return { kind: 'video', url: videoURL, source: base };
   }
   const download = transfer.getData('DownloadURL').match(/^image\/[^:]+:[^:]*:(https?:\/\/.+)$/i);
   if (download) {
@@ -3670,9 +4117,9 @@ function draggedImage(transfer) {
   }
   for (const type of ['text/uri-list', 'text/x-moz-url', 'URL', 'text/plain']) {
     const candidate = transfer.getData(type).split(/\r?\n/).find(line => line && !line.startsWith('#'));
-    if (!candidate || !imageExtension.test(candidate)) continue;
+    if (!candidate || !(imageExtension.test(candidate) || mp4Extension.test(candidate))) continue;
     const url = resolveDraggedURL(candidate, base);
-    if (url) return { url, source: base };
+    if (url) return { url, kind: mp4Extension.test(url) ? 'video' : 'image', source: base };
   }
   return null;
 }
@@ -3693,30 +4140,27 @@ board.addEventListener('drop', async event => {
   const transfer = event.dataTransfer;
   const point = worldPoint(event);
   const mapId = map.id;
-  const owner = hitNode(point.x, point.y, new Set(), true);
+  const owner = photoDropOwner(point);
   const webResult = transfer.getData('application/x-cuba-web');
   if (webResult) {
     try { addWebNode(JSON.parse(webResult), point); } catch { /* Ignore invalid drag data. */ }
     return;
   }
-  const transferredFiles = [...transfer.files];
-  if (!transferredFiles.length) for (const entry of transfer.items ?? []) {
-    if (entry.kind === 'file') {
-      const file = entry.getAsFile();
-      if (file) transferredFiles.push(file);
-    }
-  }
-  const files = transferredFiles.filter(file => file.type.startsWith('image/') || file.type === 'video/mp4' ||
-    (!file.type && (/\.mp4$/i.test(file.name) || imageExtension.test(file.name))));
+  const files = transferFiles(transfer);
   if (files.length) {
-    await addLocalFiles(files, mapId, point, owner);
+    await addLocalFiles(files, mapId, point, owner, true);
     return;
   }
   try {
     const payload = JSON.parse(transfer.getData('application/x-cuba-media') || 'null') ?? draggedImage(transfer);
+    if (payload?.data) {
+      await addInlineImage(payload, mapId, point, owner);
+      return;
+    }
     const url = safeURL(payload?.url);
     if (url) {
-      dropMedia(mapId, point, [{ kind: 'image', url, source: safeURL(payload?.source), title: payload?.title || '图片' }], owner);
+      const kind = payload.kind === 'video' || mp4Extension.test(url) ? 'video' : 'image';
+      dropMedia(mapId, point, [{ kind, url, source: safeURL(payload.source), title: payload.title || (kind === 'video' ? '视频' : '图片') }], owner);
       return;
     }
     const text = transfer.getData('text/plain').trim();
@@ -3740,7 +4184,7 @@ function mediaAspect(item, crop = item.node.media.crop ?? fullCrop) {
   const source = item.player;
   const ratio = source?.naturalWidth && source?.naturalHeight ? source.naturalWidth / source.naturalHeight :
     (item.node.media.width ?? 184) / (item.node.media.height ?? 135);
-  return clamp(ratio * crop.width / crop.height, .15, 8);
+  return ratio * crop.width / crop.height;
 }
 
 function updateCrop(item) {
@@ -3845,68 +4289,122 @@ function openCrop(item) {
   focusBoard();
 }
 
-function resizeMedia(handle, item) {
-  let size = null;
-  handle.addEventListener('pointerdown', event => {
-    if (event.button !== 0) return;
-    event.stopPropagation();
-    event.preventDefault();
-    selectNode(item.node.id);
-    size = { id: event.pointerId, startX: event.clientX, startY: event.clientY, width: item.width, height: item.height,
-      x: item.node.x, y: item.node.y, previous: { width: item.node.media.width, height: item.node.media.height } };
-    handle.setPointerCapture(event.pointerId);
-  });
-  handle.addEventListener('pointermove', event => {
-    if (size?.id !== event.pointerId) return;
-    const ratio = size.height / size.width;
-    const dx = event.clientX - size.startX;
-    const dy = (event.clientY ?? size.startY) - size.startY;
-    const change = (dx - dy * ratio) / (1 + ratio * ratio) / view.scale;
-    const width = clamp(size.width + change, 80, 1300);
-    const height = width * ratio;
-    Object.assign(item.node.media, { width, height });
-    Object.assign(item.node, { x: size.x + (width - size.width) / 2, y: size.y - (height - size.height) / 2 });
-    positionNode(item);
-    draw();
-  });
-  handle.addEventListener('pointerup', () => {
-    if (!size) return;
-    size = null;
-    persist();
-    render();
-  });
-  handle.addEventListener('lostpointercapture', () => {
-    if (!size) return;
-    Object.assign(item.node.media, size.previous);
-    Object.assign(item.node, { x: size.x, y: size.y });
-    size = null;
-    render();
-  });
-}
-
-async function addLocalFiles(files, mapId, point, owner) {
+async function addLocalFiles(files, mapId, point, owner, exact = false) {
   const results = await Promise.allSettled(files.map(async file => {
     const id = uid();
-    const video = file.type === 'video/mp4' || /\.mp4$/i.test(file.name);
-    const blob = !file.type && video ? file.slice(0, file.size, 'video/mp4') : file;
+    const video = file.type === 'video/mp4' || mp4Extension.test(file.name);
+    const blob = video && file.type !== 'video/mp4' ? file.slice(0, file.size, 'video/mp4') : file;
     await mediaFile(id, blob);
     return { id, kind: video ? 'video' : 'image', title: file.name || '图片' };
   }));
-  dropMedia(mapId, point, results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []), owner);
+  dropMedia(mapId, point, results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []), owner, exact);
   if (results.some(result => result.status === 'rejected')) {
     $('status').textContent = '部分媒体无法保存';
     $('status').hidden = false;
   }
 }
-document.addEventListener('paste', event => {
-  if (document.activeElement !== board || document.querySelector('dialog[open]')) return;
-  const images = [...(event.clipboardData?.files ?? [])].filter(file => file.type.startsWith('image/'));
-  if (!images.length) return;
-  event.preventDefault();
+async function addInlineImage(payload, mapId, point, owner) {
+  try {
+    if (!/^data:image\//i.test(payload.data)) return;
+    const blob = await (await fetch(payload.data)).blob();
+    await addLocalFiles([new File([blob], payload.title, { type: blob.type })], mapId, point, owner);
+  } catch { workspaceError('无法读取粘贴的图片'); }
+}
+
+function pasteDestination() {
   const node = byId(selected);
   const point = node ? { x: node.x + 156, y: node.y + 78 } :
     { x: (viewport.width / 2 - view.x) / view.scale, y: (viewport.height / 2 - view.y) / view.scale };
-  addLocalFiles(images, map.id, point);
+  return { mapId: map.id, point };
+}
+
+const desktopTransfers = new Map();
+function beginDesktopPaste() {
+  const token = uid();
+  desktopTransfers.set(token, { ...pasteDestination(), parts: [], files: [] });
+  nativeBrowser.postMessage(JSON.stringify({ pasteMedia: token }));
+}
+window.cubaFileDrop = (token, clientX, clientY) => {
+  const hit = document.elementFromPoint(clientX, clientY);
+  if (!hit || !board.contains(hit) || hit.closest('.toolbar, #map-tags')) return false;
+  finishEdit();
+  const point = worldPoint({ clientX, clientY });
+  desktopTransfers.set(token, { mapId: map.id, point, owner: photoDropOwner(point), exact: true, parts: [], files: [] });
+  return true;
+};
+window.cubaClipboardPart = (token, mime, name, data, end) => {
+  const job = desktopTransfers.get(token);
+  if (!job) return;
+  if (end === 'discard') { job.parts = []; return; }
+  if (data) job.parts.push(Uint8Array.from(atob(data), c => c.charCodeAt(0)));
+  if (end) {
+    job.files.push(new File(job.parts, name, { type: mime }));
+    job.parts = [];
+  }
+};
+window.cubaClipboardDone = token => {
+  const job = desktopTransfers.get(token);
+  if (!job) return false;
+  desktopTransfers.delete(token);
+  if (job.files.length) addLocalFiles(job.files, job.mapId, job.point, job.owner, job.exact);
+  return !job.files.length && document.activeElement === board && map.id === job.mapId;
+};
+
+function pastedLinks(transfer) {
+  const unique = new Map();
+  function add(raw, title) {
+    raw = raw.trim();
+    const url = safeURL(raw) || (/^www\.[^\s]+$/i.test(raw) && safeURL('https://' + raw));
+    if (url && !unique.has(url)) unique.set(url, { url, title });
+  }
+  const html = transfer.getData('text/html');
+  if (html) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    for (const a of doc.querySelectorAll('a[href]')) add(a.getAttribute('href'), a.textContent.trim());
+  }
+  const moz = transfer.getData('text/x-moz-url').split(/\r?\n/);
+  add(moz[0], moz[1]);
+  for (const type of ['text/uri-list','text/plain']) {
+    for (const line of transfer.getData(type).split(/\r?\n/)) {
+      if (!line.startsWith('#') && !/\s/.test(line.trim())) add(line, '');
+    }
+  }
+  return [...unique.values()];
+}
+
+document.addEventListener('paste', event => {
+  if ((document.activeElement !== board && document.activeElement !== document.body) ||
+      document.querySelector('dialog[open]') || edit) return;
+  const transfer = event.clipboardData;
+  if (!transfer) return;
+  const { mapId, point } = pasteDestination();
+  const files = transferFiles(transfer);
+  const links = pastedLinks(transfer);
+  const remote = draggedImage(transfer);
+  // Browsers often offer a flattened PNG alongside the animated source URL.
+  const preferSource = remote && files.length === 1 && files[0].type === 'image/png' &&
+    /\.(?:gif|webp|apng|avif)(?:$|[?#])/i.test(remote.url);
+  if (remote?.data && (!files.length || /^data:image\/(gif|apng|webp)/i.test(remote.data))) {
+    event.preventDefault();
+    addInlineImage(remote, mapId, point);
+  } else if (files.length && !preferSource) {
+    event.preventDefault();
+    addLocalFiles(files, mapId, point);
+  } else if (links.length || remote) {
+    event.preventDefault();
+    const entries = preferSource ? [remote] : links.length ? links : [remote];
+    for (const [index, entry] of entries.entries()) {
+      const dest = { x: point.x + index % 3 * 240, y: point.y + Math.floor(index / 3) * 170 };
+      const media = remote?.url === entry.url || imageExtension.test(entry.url) || mp4Extension.test(entry.url);
+      if (media) {
+        const kind = mp4Extension.test(entry.url) || (remote?.url === entry.url && remote.kind === 'video') ? 'video' : 'image';
+        dropMedia(mapId, dest, [{ ...entry, kind, title: entry.title || (kind === 'video' ? '视频' : '图片') }]);
+      } else addWebNode(entry, dest);
+    }
+  } else if (clipboard && !transfer.getData('text/plain')) {
+    event.preventDefault();
+    actions.paste();
+  }
 });
 
 new ResizeObserver(() => {
@@ -3928,5 +4426,5 @@ if (viewport.width) fit();
 focusBoard();
 
 if (document.fonts) {
-  document.fonts.ready.then(() => { if (!edit && !drag) render(); });
+  document.fonts.ready.then(() => { labelSizes = new WeakMap(); if (!edit && !drag) render(); });
 }

@@ -22,17 +22,15 @@ def main():
     root = Path(__file__).resolve().parent
     data = Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local' / 'share').expanduser().resolve()
     app = data / 'cuba-mindmap'
-    files = {
-        root / 'desktop.py': app / 'desktop.py',
-        root / 'dist' / 'app.js': app / 'dist' / 'app.js',
-        root / 'dist' / 'index.html': app / 'dist' / 'index.html',
-        root / 'dist' / 'style.css': app / 'dist' / 'style.css',
-        root / 'dist' / 'icon.svg': app / 'dist' / 'icon.svg',
-        root / 'dist' / 'icon.svg': data / 'icons' / 'hicolor' / 'scalable' / 'apps' / 'app.cuba.MindMap.svg',
-    }
-    for source, target in files.items():
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, target)
+    app.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(root / 'desktop.py', app / 'desktop.py')
+    assets = app / 'dist'
+    assets.mkdir(exist_ok=True)
+    for name in ('app.js', 'index.html', 'style.css', 'icon.svg'):
+        shutil.copyfile(root / 'dist' / name, assets / name)
+    icon = data / 'icons' / 'hicolor' / 'scalable' / 'apps' / 'app.cuba.MindMap.svg'
+    icon.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(assets / 'icon.svg', icon)
     shutil.copytree(root / 'dist' / 'themes', app / 'dist' / 'themes', dirs_exist_ok=True)
     local_index = root / 'dist' / 'blog-index.js'
     if local_index.is_file():
@@ -43,7 +41,10 @@ def main():
     command = ' '.join(desktop_argument(str(value)) for value in (sys.executable, app / 'desktop.py'))
     entry = data / 'applications' / 'app.cuba.MindMap.desktop'
     entry.parent.mkdir(parents=True, exist_ok=True)
-    entry.write_text(template.replace('Exec=cuba-mindmap\n', f'Exec={command}\n'), encoding='utf-8')
+    launcher_text = template.replace('Exec=cuba-mindmap\n', f'Exec={command}\n')
+    # Use the installed image directly, including before the icon cache refreshes.
+    icon_path = str(icon).replace('\\', '\\\\').replace('\n', '\\n').replace('\r', '\\r')
+    entry.write_text(launcher_text.replace('Icon=app.cuba.MindMap\n', f'Icon={icon_path}\n'), encoding='utf-8')
     print(entry)
     if options.desktop:
         target = Path.home() / "Desktop"
@@ -52,10 +53,17 @@ def main():
             if directory and Path(directory) != Path.home():
                 target = Path(directory)
         target.mkdir(parents=True, exist_ok=True)
-        launcher = target / "cuba-mindmap.desktop"
+        launcher = target / "Cuba.desktop"
+        stale = target / "cuba-mindmap.desktop"
+        if stale.is_file():
+            stale.unlink()
         shutil.copyfile(entry, launcher)
         launcher.chmod(0o755)
         print(launcher)
+        if 'GNOME' in os.environ.get('XDG_CURRENT_DESKTOP', '').split(':') and shutil.which('gio'):
+            result = subprocess.run(['gio', 'set', str(launcher), 'metadata::trusted', 'true'], capture_output=True)
+            if result.returncode:
+                print('请右键桌面上的「Cuba」，选择「允许启动」。', file=sys.stderr)
 
 
 if __name__ == '__main__':
