@@ -64,7 +64,9 @@ const colors = ['#a36937', '#547e72', '#845c91', '#ae6658', '#57758f'];
 const pigments = ['#e4bb6c', '#acd1b6', '#d9b8e3', '#ecb3a0', '#adc9de'];
 const keys = {
   newMap: { label: '新建脑图', bind: 'Ctrl+N' },
-  openFolder: { label: '打开脑图保存文件夹', bind: 'Ctrl+O' },
+  importProject: { label: '导入项目', bind: 'Ctrl+O' },
+  save: { label: '导出当前脑图', bind: 'Ctrl+S' },
+  openFolder: { label: '打开脑图保存文件夹', bind: 'Ctrl+Shift+O' },
   organize: { label: '一键整理', bind: 'I' },
   zen: { label: 'Zen mode', bind: 'Z' },
   edit: { label: '编辑标题／继续输入', bind: 'Enter' },
@@ -637,7 +639,7 @@ function applyTheme() {
     if (value) document.body.style.setProperty('--' + property, value);
     else document.body.style.removeProperty('--' + property);
   }
-  for (const button of $('theme-options').querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.value === id));
+  for (const button of $('theme-list').querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.value === id));
   if (nativeBrowser && sentTheme !== id) {
     sentTheme = id;
     nativeBrowser.postMessage(JSON.stringify({ theme: { id, ink: theme?.text, surface: theme?.surface ?? theme?.paper } }));
@@ -2482,6 +2484,7 @@ function drawShortcuts() {
   const list = $('key-list');
   list.replaceChildren();
   for (const [action, { label }] of Object.entries(keys)) {
+    if (action === 'openFolder' && !nativeBrowser) continue;
     const row = document.createElement('div');
     const term = document.createElement('dt');
     const value = document.createElement('dd');
@@ -2550,6 +2553,8 @@ function navigate(direction) {
 
 const actions = {
   newMap: createMap,
+  importProject,
+  save: () => exportProject('cuba'),
   openFolder: openProjectsFolder,
   organize: organizeCurrentMap,
   zen: toggleZenMode,
@@ -2687,7 +2692,7 @@ document.addEventListener('keydown', event => {
   if (document.querySelector('dialog[open]')) return;
   const combination = emptyEnter ? 'Enter' : emptyBackspace ? 'Backspace' : shortcut(event);
   if (event.ctrlKey || event.metaKey) {
-    const action = ['newMap', 'openFolder'].find(name => keyFor(name) === combination);
+    const action = ['newMap', 'importProject', 'save', 'openFolder'].find(name => keyFor(name) === combination);
     if (action) { event.preventDefault(); actions[action](); return; }
   }
   if (cropEdit && (combination === 'Escape' || combination === 'Enter')) {
@@ -2949,6 +2954,7 @@ function renderProjects() {
   const list = $('project-list');
   list.replaceChildren();
   for (const item of workspace.maps) {
+    if (!item.nodes.length) continue;
     const row = document.createElement('div');
     row.className = 'project-row';
     const title = document.createElement('button');
@@ -2980,10 +2986,6 @@ function renderProjects() {
   symbol.innerHTML = icon('trash');
   remove.prepend(symbol);
   list.append(remove);
-  const files = document.createElement('div');
-  files.className = 'project-files';
-  files.append(actionButton('导出项目', () => exportWorkspace('json')), actionButton('导入项目', () => $('workspace-file').click()));
-  list.append(files);
 }
 function setSelectionMode(enabled) {
   selectionMode = enabled;
@@ -3024,10 +3026,8 @@ $('select-lasso').addEventListener('click', () => activateSelection('lasso', fal
 $('selection-menu').addEventListener('click', () => {
   if (menuSelection) { closeSubmenu('selection-choices', 'selection-menu'); return; }
   closeSubmenu('theme-options', 'theme-menu');
-  closeSubmenu('search-engines', 'search-engine-menu');
   closeSubmenu('project-list', 'projects');
   closeSubmenu('export-formats', 'export-menu');
-  closeSubmenu('other-options', 'other-menu');
   const choices = $('selection-choices');
   activateSelection('box', false, true);
   choices.hidden = false;
@@ -3035,46 +3035,13 @@ $('selection-menu').addEventListener('click', () => {
 });
 $('projects').addEventListener('click', () => {
   closeSubmenu('theme-options', 'theme-menu');
-  closeSubmenu('search-engines', 'search-engine-menu');
   closeSubmenu('selection-choices', 'selection-menu');
   closeSubmenu('export-formats', 'export-menu');
-  closeSubmenu('other-options', 'other-menu');
   const list = $('project-list');
   list.hidden = !list.hidden;
   pendingDelete = null;
   $('projects').setAttribute('aria-expanded', String(!list.hidden));
   renderProjects();
-});
-$('search-engine-menu').addEventListener('click', () => {
-  closeSubmenu('theme-options', 'theme-menu');
-  closeSubmenu('project-list', 'projects');
-  closeSubmenu('selection-choices', 'selection-menu');
-  closeSubmenu('export-formats', 'export-menu');
-  closeSubmenu('other-options', 'other-menu');
-  const list = $('search-engines');
-  list.hidden = !list.hidden;
-  $('search-engine-menu').setAttribute('aria-expanded', String(!list.hidden));
-  list.replaceChildren();
-  for (const [id, label] of Object.entries(searchEngines)) {
-    const option = actionButton(label, () => {
-      workspace.searchEngine = id;
-      persist(false);
-      menu.open = false;
-      $('search').title = label;
-      if ($('search').value.trim()) searchWeb($('search').value.trim());
-      else if (nativeBrowser) nativeBrowser.postMessage(JSON.stringify({ focusSearch: true }));
-      else $('search').focus();
-    });
-    option.setAttribute('role', 'menuitemradio');
-    option.setAttribute('aria-checked', String(searchEngine() === id));
-    if (searchEngine() === id) {
-      const mark = document.createElement('span');
-      mark.setAttribute('aria-hidden', 'true');
-      mark.innerHTML = icon('check');
-      option.append(mark);
-    }
-    list.append(option);
-  }
 });
 const onlineThemes = ['brutalist', 'macintosh', 'bauhaus'];
 for (const [id, theme] of Object.entries(themes)) {
@@ -3086,27 +3053,28 @@ for (const [id, theme] of Object.entries(themes)) {
     render();
   });
   choice.dataset.value = id;
-  $('theme-options').append(choice);
+  $('theme-list').append(choice);
 }
 if (onlineEdition) {
   const hint = document.createElement('p');
   hint.className = 'theme-hint';
   hint.textContent = '在线版只提供这三套主题。桌面版会读取 theme 文件夹，可以安装或自己编写主题，也能获得更完整的浏览器体验。';
-  $('theme-options').append(hint);
+  $('theme-list').append(hint);
+  $('theme-folder').hidden = true;
 }
 $('theme-menu').addEventListener('click', () => {
   const options = $('theme-options');
-  options.hidden = !options.hidden;
-  $('theme-menu').setAttribute('aria-expanded', String(!options.hidden));
+  const open = options.hidden;
+  resetMenuPanels();
+  options.hidden = !open;
+  $('theme-menu').setAttribute('aria-expanded', String(open));
 });
 function resetMenuPanels() {
   pendingDelete = null;
   closeSubmenu('project-list', 'projects');
   closeSubmenu('selection-choices', 'selection-menu');
-  closeSubmenu('search-engines', 'search-engine-menu');
   closeSubmenu('export-formats', 'export-menu');
   closeSubmenu('theme-options', 'theme-menu');
-  closeSubmenu('other-options', 'other-menu');
 }
 $('export-menu').addEventListener('click', () => {
   const formats = $('export-formats');
@@ -3119,15 +3087,9 @@ $('export-menu').addEventListener('click', () => {
   $('export-menu').setAttribute('aria-expanded', 'true');
 });
 $('other-menu').addEventListener('click', () => {
-  const options = $('other-options');
-  if (!options.hidden) {
-    closeSubmenu('theme-options', 'theme-menu');
-    closeSubmenu('other-options', 'other-menu');
-    return;
-  }
-  resetMenuPanels();
-  options.hidden = false;
-  $('other-menu').setAttribute('aria-expanded', 'true');
+  menu.open = false;
+  drawOtherDialog();
+  openDialog('other-dialog');
 });
 menu.addEventListener('click', event => {
   if (event.target.closest('[aria-controls]:not(#export-menu):not(#theme-menu), summary')) closeSubmenu('export-formats', 'export-menu');
@@ -3150,11 +3112,18 @@ $('new-map').addEventListener('click', createMap);
 function openProjectsFolder() {
   menu.open = false;
   if (nativeBrowser) nativeBrowser.postMessage(JSON.stringify({ openProjectsFolder: true }));
-  else $('workspace-file').click();
+}
+function importProject() {
+  menu.open = false;
+  $('workspace-file').click();
 }
 $('undo').addEventListener('click', () => replay());
 $('redo').addEventListener('click', () => replay(true));
-$('shortcuts').addEventListener('click', () => { drawShortcuts(); openDialog('key-dialog'); });
+$('shortcuts').addEventListener('click', () => {
+  $('other-dialog').close();
+  drawShortcuts();
+  openDialog('key-dialog');
+});
 $('key-list').addEventListener('click', event => {
   const button = event.target.closest('[data-shortcut]');
   if (!button) return;
@@ -3168,11 +3137,6 @@ $('reset-keys').addEventListener('click', () => {
   $('key-status').hidden = true;
   persist();
   drawShortcuts();
-});
-$('browse-mode').addEventListener('click', () => {
-  menu.open = false;
-  drawBrowseDialog();
-  openDialog('browse-dialog');
 });
 $('server-form').addEventListener('submit', event => {
   event.preventDefault();
@@ -3202,63 +3166,128 @@ $('server-form').addEventListener('submit', event => {
     status.hidden = false;
     return;
   }
-  $('browse-dialog').close();
-  workspaceError(endpoint ? '搜索地址已更新' : '已恢复默认搜索地址');
+  drawBrowseDialog();
+  status.textContent = endpoint ? '搜索地址已更新' : '已恢复默认搜索地址';
+  status.hidden = false;
   const term = search.value.trim();
   if (term && panelMode === 'web-search') searchWeb(term);
 });
 $('reset-server').addEventListener('click', () => {
   try { localStorage.removeItem(SEARCH_API_KEY); } catch { /* ignore */ }
-  $('browse-dialog').close();
-  workspaceError('已恢复默认搜索地址');
+  drawBrowseDialog();
+  const status = $('server-status');
+  status.textContent = '已恢复默认搜索地址';
+  status.hidden = false;
   const term = search.value.trim();
   if (term && panelMode === 'web-search') searchWeb(term);
 });
+const BLOG_URLS_KEY = 'cuba.blog.urls';
 const BLOG_URL_KEY = 'cuba.blog.url';
-function blogHome() {
-  try { return httpURL(localStorage.getItem(BLOG_URL_KEY)); } catch { return ''; }
+function blogHomes() {
+  let stored = [];
+  try {
+    const raw = localStorage.getItem(BLOG_URLS_KEY);
+    stored = raw ? JSON.parse(raw) : [localStorage.getItem(BLOG_URL_KEY)];
+  } catch { /* ignore */ }
+  return (Array.isArray(stored) ? stored : []).map(httpURL).filter(Boolean);
 }
-$('blog-address').addEventListener('click', () => {
-  menu.open = false;
-  $('blog-input').value = blogHome();
-  $('blog-status').hidden = true;
-  openDialog('blog-dialog');
-});
+function saveBlogHomes(list) {
+  localStorage.setItem(BLOG_URLS_KEY, JSON.stringify(list));
+  localStorage.removeItem(BLOG_URL_KEY);
+}
+function drawBlogList() {
+  const list = $('blog-list');
+  list.replaceChildren();
+  const homes = blogHomes();
+  if (!homes.length) {
+    const empty = document.createElement('p');
+    empty.className = 'settings-empty';
+    empty.textContent = '还没有保存博客地址。';
+    list.append(empty);
+    return;
+  }
+  for (const url of homes) {
+    const row = document.createElement('div');
+    row.className = 'settings-row';
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'settings-link';
+    open.textContent = new URL(url).host;
+    open.title = url;
+    open.addEventListener('click', () => openExternal(url));
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'settings-remove';
+    remove.textContent = '删除';
+    remove.setAttribute('aria-label', '删除 ' + url);
+    remove.addEventListener('click', () => {
+      try { saveBlogHomes(blogHomes().filter(item => item !== url)); } catch { /* ignore */ }
+      drawBlogList();
+    });
+    row.append(open, remove);
+    list.append(row);
+  }
+}
 $('blog-form').addEventListener('submit', event => {
   event.preventDefault();
   const status = $('blog-status');
-  const value = $('blog-input').value.trim();
-  const url = value ? httpURL(value) : '';
-  if (value && !url) {
+  const url = httpURL($('blog-input').value);
+  if (!url) {
     status.textContent = '请填写 http(s) 开头的完整地址';
     status.hidden = false;
     return;
   }
+  const homes = blogHomes();
+  if (homes.includes(url)) {
+    status.textContent = '这个地址已经在列表里了';
+    status.hidden = false;
+    return;
+  }
   try {
-    if (url) localStorage.setItem(BLOG_URL_KEY, url);
-    else localStorage.removeItem(BLOG_URL_KEY);
+    saveBlogHomes(homes.concat(url));
   } catch {
     status.textContent = '本机保存失败';
     status.hidden = false;
     return;
   }
-  $('blog-dialog').close();
-  workspaceError(url ? '博客地址已保存' : '已清除博客地址');
+  $('blog-input').value = '';
+  status.textContent = '已添加博客地址';
+  status.hidden = false;
+  drawBlogList();
 });
-$('blog-open').addEventListener('click', () => {
-  const url = blogHome() || httpURL($('blog-input').value);
-  if (!url) {
-    const status = $('blog-status');
-    status.textContent = '请先填写一个博客地址';
-    status.hidden = false;
-    return;
+function drawOtherDialog() {
+  const list = $('other-engines');
+  list.replaceChildren();
+  for (const [id, label] of Object.entries(searchEngines)) {
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.className = 'settings-radio';
+    option.setAttribute('role', 'radio');
+    option.setAttribute('aria-checked', String(searchEngine() === id));
+    option.textContent = label;
+    if (searchEngine() === id) {
+      const mark = document.createElement('span');
+      mark.className = 'settings-check';
+      mark.setAttribute('aria-hidden', 'true');
+      mark.innerHTML = icon('check');
+      option.append(mark);
+    }
+    option.addEventListener('click', () => {
+      workspace.searchEngine = id;
+      persist(false);
+      $('search').title = label;
+      drawOtherDialog();
+      const term = search.value.trim();
+      if (term && panelMode === 'web-search') searchWeb(term);
+    });
+    list.append(option);
   }
-  openExternal(url);
-});
-$('issues').addEventListener('click', () => {
-  menu.open = false;
-  openDialog('issues-dialog');
-});
+  for (const item of $('other-dialog').querySelectorAll('[data-online-only]')) item.hidden = !onlineEdition;
+  $('blog-status').hidden = true;
+  $('blog-input').value = '';
+  drawBlogList();
+  drawBrowseDialog();
+}
 function openThemeFolder() {
   menu.open = false;
   if (nativeBrowser) nativeBrowser.postMessage(JSON.stringify({ openThemeFolder: true }));
@@ -3321,17 +3350,13 @@ function exportMarkdown(current) {
   }
   return lines.join('\n') + '\n';
 }
-function exportWorkspaceMarkdown() {
-  const parts = workspace.maps.map(project => exportMarkdown(project));
-  if (parts.length <= 1) return parts[0] ?? '\n';
-  return parts.map(part => part.replace(/^# /, '## ')).join('\n---\n\n');
+function fileName(title, extension) {
+  return (title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim() || '未命名脑图') + '.' + extension;
 }
 $('export-md').addEventListener('click', () => {
   finishEdit();
   menu.open = false;
-  const base = workspace.maps.length === 1 ? map.title : 'cuba-workspace';
-  downloadFile(new Blob([exportWorkspaceMarkdown()], { type: 'text/markdown;charset=utf-8' }),
-    (base.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_') || '未命名脑图') + '.md');
+  downloadFile(new Blob([exportMarkdown(map)], { type: 'text/markdown;charset=utf-8' }), fileName(map.title, 'md'));
   focusBoard();
 });
 
@@ -3412,14 +3437,16 @@ function currentCamera() {
     scale: view.scale, selected, zen: focusMode, zenNode: focusModeNode,
   };
 }
-function exportWorkspace(extension) {
+function exportProject(extension) {
   finishEdit();
   menu.open = false;
-  return writeArchive(structuredClone(workspace), 'cuba-workspace.' + extension, currentCamera());
+  const project = structuredClone(map);
+  const snapshot = { maps: [project], current: project.id, shortcuts: structuredClone(workspace.shortcuts) };
+  return writeArchive(snapshot, fileName(map.title, extension), currentCamera());
 }
 
-$('export-json').addEventListener('click', () => exportWorkspace('json'));
-$('export-cuba').addEventListener('click', () => exportWorkspace('cuba'));
+$('export-json').addEventListener('click', () => exportProject('json'));
+$('export-cuba').addEventListener('click', () => exportProject('cuba'));
 
 $('workspace-file').addEventListener('change', async event => {
   const file = event.target.files[0];
@@ -3562,15 +3589,9 @@ if (onlineEdition) {
   let noteClosed = false;
   try { noteClosed = sessionStorage.getItem('cuba.onlineNoteClosed') === '1'; } catch {}
   onlineNote.hidden = noteClosed;
-  $('online-help').hidden = false;
   $('online-note-close').addEventListener('click', () => {
     onlineNote.hidden = true;
     try { sessionStorage.setItem('cuba.onlineNoteClosed', '1'); } catch {}
-  });
-  $('online-help').addEventListener('click', () => {
-    menu.open = false;
-    onlineNote.hidden = false;
-    try { sessionStorage.removeItem('cuba.onlineNoteClosed'); } catch {}
   });
 }
 search.title = searchEngines[searchEngine()];
@@ -4080,55 +4101,6 @@ async function addWikipediaPreviewImage(body, before, source) {
   }
 }
 
-// Reader mode: most news sites refuse to be embedded (X-Frame-Options), so the
-// proxy fetches the page and returns a cleaned article. Links inside are kept
-// and clicked links load into this same panel, which makes browsing continuous
-// instead of ending at the first page.
-const READER_TAGS = new Set([
-  'a', 'abbr', 'article', 'aside', 'b', 'blockquote', 'br', 'caption', 'cite', 'code',
-  'col', 'colgroup', 'dd', 'del', 'details', 'dfn', 'div', 'dl', 'dt', 'em', 'figcaption',
-  'figure', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'img', 'ins', 'kbd', 'li',
-  'main', 'mark', 'ol', 'p', 'pre', 'q', 'rp', 'rt', 'ruby', 's', 'samp', 'section',
-  'small', 'span', 'strong', 'sub', 'summary', 'sup', 'table', 'tbody', 'td', 'tfoot',
-  'th', 'thead', 'time', 'tr', 'u', 'ul', 'var', 'wbr',
-]);
-const READER_ATTRS = new Set(['href', 'src', 'alt', 'title', 'colspan', 'rowspan', 'lang', 'dir', 'datetime', 'cite', 'start', 'value']);
-const READER_REMOVE = new Set(['script', 'style', 'iframe', 'object', 'embed', 'svg', 'math', 'link', 'meta', 'form', 'input', 'textarea', 'select', 'button', 'noscript', 'template', 'canvas', 'video', 'audio']);
-
-function readerFragment(html) {
-  const template = document.createElement('template');
-  template.innerHTML = html;
-  for (const element of [...template.content.querySelectorAll('*')]) {
-    const name = element.localName;
-    if (!READER_TAGS.has(name)) {
-      if (READER_REMOVE.has(name)) element.remove();
-      else element.replaceWith(...element.childNodes);
-      continue;
-    }
-    for (const attribute of [...element.attributes]) {
-      const key = attribute.name.toLowerCase();
-      if (!READER_ATTRS.has(key) || (key === 'href' && name !== 'a') ||
-          ((key === 'href' || key === 'src') && !safeURL(attribute.value))) {
-        element.removeAttribute(attribute.name);
-      }
-    }
-    if (name === 'a') element.rel = 'noopener noreferrer';
-    if (name === 'img') { element.loading = 'lazy'; element.alt ||= ''; }
-  }
-  return template.content;
-}
-
-function readerEndpoint() {
-  try {
-    const url = new URL(searchEndpoint(), location.href);
-    if (!/\/api\/search\/?$/.test(url.pathname)) return '';
-    url.pathname = url.pathname.replace(/\/api\/search\/?$/, '/api/page');
-    url.search = '';
-    url.hash = '';
-    return url.href;
-  } catch { return ''; }
-}
-
 function openWebPreview(url, back) {
   if (!safeURL(url)) return;
   if (openNativeBrowser(url)) return;
@@ -4142,15 +4114,12 @@ function openWebPreview(url, back) {
   address.setAttribute('aria-label', '网页地址');
   address.value = url;
   address.spellcheck = false;
-  const page = document.createElement('div');
-  page.className = 'web-reader';
-  page.hidden = true;
-  const status = document.createElement('p');
-  status.className = 'web-reader-status';
   const frame = document.createElement('iframe');
   frame.title = '网页';
-  frame.referrerPolicy = 'no-referrer';
-  frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox');
+  // Behave like a browser tab: the page keeps its own origin, so cookies,
+  // storage, fonts and images work the way the site expects. Sandboxing is
+  // kept so a page cannot navigate the app itself away from the canvas.
+  frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox');
   frame.hidden = true;
 
   const previous = actionButton('后退', () => session.go(-1), 'left');
@@ -4160,63 +4129,26 @@ function openWebPreview(url, back) {
   original.classList.add('browser-external');
 
   const session = {
-    entries: [url], index: 0, token: 0,
+    entries: [url], index: 0,
     current() { return this.entries[this.index] || url; },
     go(step) {
       const target = this.entries[this.index + step];
       if (target) { this.index += step; this.load(target, 'none'); }
     },
     reload() { this.load(this.current(), 'none'); },
-    embed(target, note) {
-      address.value = target;
-      previewSourceURL = target;
-      page.hidden = true;
-      page.replaceChildren();
-      if (note) { status.hidden = false; status.textContent = note; }
-      else status.hidden = true;
-      frame.src = target;
-      frame.hidden = false;
-      if (/wikipedia\.org$/i.test(new URL(target).hostname)) addWikipediaPreviewImage(body, frame, target);
-    },
-    async load(target, mode = 'push') {
+    // Pages open exactly as the site serves them, so the panel is a real
+    // browser view instead of a rewritten copy of the article.
+    load(target, mode = 'push') {
       if (mode === 'push') {
         this.entries = this.entries.slice(0, this.index + 1);
         this.entries.push(target);
         this.index = this.entries.length - 1;
       }
-      const token = ++this.token;
       address.value = target;
       previewSourceURL = target;
-      page.hidden = true;
-      page.replaceChildren();
-      frame.hidden = true;
-      frame.removeAttribute('src');
-      status.hidden = false;
-      status.textContent = '正在打开 ' + new URL(target).hostname + '…';
-      const endpoint = readerEndpoint();
-      if (!endpoint) { this.embed(target, '未配置网页阅读服务，已直接嵌入原网页'); return; }
-      try {
-        const response = await fetch(endpoint + '?' + new URLSearchParams({ url: target }), { credentials: 'omit' });
-        if (!response.ok) throw new Error('reader ' + response.status);
-        const data = await response.json();
-        if (token !== this.token || !page.isConnected) return;
-        const html = typeof data?.html === 'string' ? data.html : '';
-        if (!html.trim()) throw new Error('empty reader document');
-        page.replaceChildren(readerFragment(html));
-        page.hidden = false;
-        status.hidden = true;
-        const final = safeURL(data.url);
-        if (final) {
-          this.entries[this.index] = final;
-          address.value = final;
-          previewSourceURL = final;
-        }
-        page.scrollTop = 0;
-        sidebar.scrollTop = 0;
-      } catch {
-        if (token !== this.token || !page.isConnected) return;
-        this.embed(target, '该站点不支持阅读模式，已直接嵌入原网页');
-      }
+      frame.src = target;
+      frame.hidden = false;
+      if (/wikipedia\.org$/i.test(new URL(target).hostname)) addWikipediaPreviewImage(body, frame, target);
     },
   };
 
@@ -4229,24 +4161,16 @@ function openWebPreview(url, back) {
     if (target === session.current()) session.reload();
     else session.load(target);
   });
-  page.addEventListener('click', event => {
-    const anchor = event.target.closest?.('a[href]');
-    if (!anchor) return;
-    const href = safeURL(anchor.getAttribute('href'));
-    if (!href) return;
-    event.preventDefault();
-    session.load(href);
-  });
-  body.append(tools, status, page, frame);
+  body.append(tools, frame);
 
   const syncHistory = () => {
     previous.disabled = session.index <= 0;
     forward.disabled = session.index >= session.entries.length - 1;
   };
-  const updateHistory = session.load.bind(session);
-  session.load = async (target, mode) => {
-    await updateHistory(target, mode);
-    if (page.isConnected) syncHistory();
+  const navigate = session.load.bind(session);
+  session.load = (target, mode) => {
+    navigate(target, mode);
+    if (frame.isConnected) syncHistory();
   };
   syncHistory();
   session.load(url, 'none');
@@ -4321,17 +4245,35 @@ function drawBrowseDialog() {
   input.placeholder = defaultSearchEndpoint();
 }
 
+const pendingNativeSearches = new Map();
+let nativeSearchToken = 0;
+
+// The desktop shell runs from file://, so it cannot fetch a result page
+// directly. The native side does the request and answers here, keeping the
+// results in the sidebar just like the online edition.
+function nativeSearch(term, engine, signal) {
+  return new Promise((resolve, reject) => {
+    const token = ++nativeSearchToken;
+    const drop = () => {
+      if (pendingNativeSearches.delete(token)) reject(new DOMException('Aborted', 'AbortError'));
+    };
+    if (signal?.aborted) { reject(new DOMException('Aborted', 'AbortError')); return; }
+    signal?.addEventListener('abort', drop, { once: true });
+    pendingNativeSearches.set(token, { resolve, reject });
+    nativeBrowser.postMessage(JSON.stringify({ webSearch: { token, term, engine } }));
+  });
+}
+
+window.cubaWebSearchResults = (token, results) => {
+  const pending = pendingNativeSearches.get(token);
+  if (!pending) return;
+  pendingNativeSearches.delete(token);
+  if (Array.isArray(results)) pending.resolve(results);
+  else pending.reject(new Error('Search failed'));
+};
+
 async function searchWeb(term, chosenEngine = searchEngine()) {
   const url = providerSearchURL(chosenEngine, term);
-  if (chosenEngine === 'bing' && url && nativeBrowser) {
-    hideSidebar(false);
-    search.value = term;
-    panelMode = 'bing';
-    syncSearchBar();
-    nativeBrowser.postMessage(JSON.stringify({ bingSearch: term }));
-    return;
-  }
-  if (openNativeBrowser(url, term)) return;
   imageSearch?.abort();
   const request = new AbortController();
   imageSearch = request;
@@ -4348,10 +4290,15 @@ async function searchWeb(term, chosenEngine = searchEngine()) {
     let results = null;
     if (engine !== 'wikipedia') {
       try {
-        const endpoint = searchEndpoint();
-        const response = await fetch(endpoint + '?' + new URLSearchParams({ q: term, engine }), { signal: request.signal, credentials: 'omit' });
-        const payload = await response.json();
-        if (payload.engine === engine && response.ok && Array.isArray(payload.results)) results = payload.results;
+        if (nativeBrowser) {
+          const list = await nativeSearch(term, engine, request.signal);
+          results = list;
+        } else {
+          const endpoint = searchEndpoint();
+          const response = await fetch(endpoint + '?' + new URLSearchParams({ q: term, engine }), { signal: request.signal, credentials: 'omit' });
+          const payload = await response.json();
+          if (payload.engine === engine && response.ok && Array.isArray(payload.results)) results = payload.results;
+        }
       } catch {
         if (request.signal.aborted) return;
       }
@@ -4432,8 +4379,8 @@ function openOriginal(url) {
   if (safeURL(url) && !openNativeBrowser(url)) window.open(url, '_blank', 'noopener,noreferrer');
 }
 
-// The corner link on a dropped page opens the real site in the system browser,
-// while S (actions.search) keeps the page in the built-in browser panel.
+// The corner link on a dropped page opens the real site in the built-in browser
+// panel, matching the online edition, which keeps every page inside the app.
 function openExternal(url) {
   const target = safeURL(url);
   if (!target) return;
