@@ -10,7 +10,9 @@
 //   CUBA_ALLOW_ORIGIN=https://cuba.gohhip.cn node search-proxy.mjs
 //
 // Then put a reverse proxy (Caddy, Nginx) in front so the browser sees
-// https://search.example.com/api/search. No dependencies, Node 18+.
+// https://search.example.com/api/search. Set CUBA_TRUST_PROXY=1 behind that
+// proxy so the per-IP rate limit reads X-Forwarded-For instead of 127.0.0.1.
+// No dependencies, Node 18+.
 
 import { createServer } from 'node:http';
 
@@ -19,6 +21,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const CACHE_TTL = Number(process.env.CUBA_CACHE_TTL || 5 * 60 * 1000);
 const CACHE_LIMIT = 200;
 const RATE_LIMIT = Number(process.env.CUBA_RATE_LIMIT || 40); // requests per minute per IP
+const TRUST_PROXY = process.env.CUBA_TRUST_PROXY === '1';
 const ALLOWED_ORIGINS = (process.env.CUBA_ALLOW_ORIGIN || '')
   .split(',').map(value => value.trim()).filter(Boolean);
 
@@ -203,7 +206,10 @@ const server = createServer(async (request, response) => {
   }
   if (url.pathname !== '/api/search') return sendJSON(response, 404, { error: 'not_found' }, origin);
 
-  const ip = request.socket.remoteAddress || 'unknown';
+  const forwarded = TRUST_PROXY
+    ? String(request.headers['x-forwarded-for'] || '').split(',')[0].trim()
+    : '';
+  const ip = forwarded || request.socket.remoteAddress || 'unknown';
   if (rateLimited(ip)) return sendJSON(response, 429, { error: 'too_many_requests' }, origin);
 
   const term = (url.searchParams.get('q') || '').trim().slice(0, 180);

@@ -98,8 +98,10 @@ python3 serve.py
 静态在线版（GitHub Pages）没有后端，默认会退回维基百科结果。若想让在线版也显示 Bing 结果，把 `search-proxy.mjs` 跑在一台常开的机器上，并在 `dist/config.js` 里写入代理地址：
 
 ```bash
-CUBA_ALLOW_ORIGIN=https://cuba.gohhip.cn node search-proxy.mjs
+CUBA_ALLOW_ORIGIN=https://cuba.gohhip.cn CUBA_TRUST_PROXY=1 node search-proxy.mjs
 ```
+
+放在 Nginx/Caddy 后面时设 `CUBA_TRUST_PROXY=1`，限流才会按真实客户端 IP 计算，而不是全部算成 `127.0.0.1`。
 
 ```js
 window.CUBA_SEARCH_API = 'https://search.example.com/api/search';
