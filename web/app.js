@@ -5158,7 +5158,7 @@ function videoDetails(info, title, source) {
 
 function normalizeVideoNode(node) {
   const media = node.media;
-  if (media?.kind !== 'video' || media.dragStyle || !(media.source || media.info)) return;
+  if (media?.kind !== 'video' || !(media.source || media.info)) return;
   const original = media.sourceTitle ?? node.title;
   const customName = media.hasCaption && node.title !== original;
   media.info = videoDetails(media.info, original, media.source);
@@ -5167,6 +5167,10 @@ function normalizeVideoNode(node) {
     node.title = media.info.title;
     delete media.hasCaption;
   }
+  // Older builds marked dragged videos with dragStyle and rendered them as a
+  // bare thumbnail plus an outside caption. Migrating them here folds the
+  // title back into the card, matching the source result card.
+  delete media.dragStyle;
 }
 
 function videoDetailsHeight(info) {
@@ -5391,9 +5395,11 @@ function dropMedia(mapId, point, assets, ownerId, exact = false) {
   if (!destination || !assets.length) return;
   const created = assets.map((asset, index) => {
     const video = asset.kind === 'video';
-    // A video dragged in from the browser keeps the plain thumbnail look it
-    // had while dragging: no rebuilt details box, duration badge or title swap.
-    const info = video && !asset.dragStyle && (asset.info || asset.source)
+    // A video dropped from the browser stays one card, exactly like the result
+    // it was dragged from: thumbnail, duration badge and title/metadata all
+    // live inside this node. Never push the title out into a handwritten
+    // caption and never fall back to a bare black player frame.
+    const info = video && (asset.info || asset.source)
       ? videoDetails(asset.info, asset.title, asset.source) : null;
     const title = info?.title ?? asset.title;
     return {
@@ -5401,7 +5407,7 @@ function dropMedia(mapId, point, assets, ownerId, exact = false) {
       color: (destination.nodes.length + index) % colors.length,
       media: { id: asset.id, url: asset.url, source: asset.source, sourceTitle: title, kind: asset.kind,
         ...(video && { poster: asset.poster, page: asset.page, width: 320, height: 180,
-          ...(asset.dragStyle ? { dragStyle: true, hasCaption: true } : info ? { info } : { hasCaption: true }) }),
+          ...(info ? { info } : { hasCaption: true }) }),
         ...asset.size },
     };
   });
@@ -5686,7 +5692,6 @@ board.addEventListener('drop', async event => {
     if (url) {
       const kind = payload.kind === 'video' || videoStream(url) ? 'video' : 'image';
       dropMedia(mapId, point, [{ kind, url, source: safeURL(payload.source), poster: safeURL(payload.poster), page: payload.page === true,
-        dragStyle: kind === 'video' && payload.kind === 'video' ? true : undefined,
         size: imageDropSize(payload, preview, kind === 'image' ? 160 : 240,
           kind === 'image' ? DROP_CARD_WIDTH : 380, kind === 'image' ? DROP_CARD_HEIGHT : 460),
         info: kind === 'video' ? payload.info : undefined,
