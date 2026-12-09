@@ -1436,8 +1436,11 @@ function layoutPhotos() {
       const row = batch.map(photo => {
         const open = pulledPhoto === photo.node.id;
         const code = Boolean(photo.node.content?.code);
+        // Pulling a photo out of a row should feel like picking it up: clearly
+        // larger than its own cell, while still staying close to the card's
+        // width so it does not swamp the node it belongs to.
         const availableWidth = open
-          ? Math.min(anchor.width * .9, Math.max(cellWidth * 1.3, stackWidth * 1.05))
+          ? Math.min(anchor.width * 1.1, Math.max(cellWidth * 1.45, stackWidth * 1.3))
           : cellWidth;
         const availableHeight = Math.max(anchor.width * 1.6, anchor.height * 1.2) * (open ? 1.15 : 1);
         const scale = code ? Math.min(1, availableWidth / photo.width) : Math.min(availableWidth / photo.width, availableHeight / photo.height);
