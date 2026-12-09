@@ -47,6 +47,7 @@ document.querySelectorAll('[data-icon]').forEach(element => {
 });
 
 const $ = id => document.getElementById(id);
+const onlineEdition = !window.webkit?.messageHandlers?.cuba && ['http:', 'https:'].includes(location.protocol);
 const board = $('board');
 const layer = $('node-layer');
 const photoLayer = $('collected-photo-layer');
@@ -1578,6 +1579,15 @@ function safeURL(value) {
     return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
   } catch { return ''; }
 }
+// Accepts a bare host as well as a full URL and always yields http(s).
+function httpURL(value) {
+  const text = String(value ?? '').trim();
+  if (!text) return '';
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : 'https://' + text);
+    return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
+  } catch { return ''; }
+}
 
 // Bing wraps result links as /ck/a?...&u=a1<base64url>. Compare the real
 // destination so a dragged card keeps the styles captured at the source.
@@ -2906,7 +2916,7 @@ function renderProjects() {
   list.append(remove);
   const files = document.createElement('div');
   files.className = 'project-files';
-  files.append(actionButton('导出项目备份', exportWorkspace), actionButton('导入项目备份', () => $('workspace-file').click()));
+  files.append(actionButton('导出项目', () => exportWorkspace('json')), actionButton('导入项目', () => $('workspace-file').click()));
   list.append(files);
 }
 function setSelectionMode(enabled) {
@@ -2950,6 +2960,8 @@ $('selection-menu').addEventListener('click', () => {
   closeSubmenu('theme-options', 'theme-menu');
   closeSubmenu('search-engines', 'search-engine-menu');
   closeSubmenu('project-list', 'projects');
+  closeSubmenu('export-formats', 'export-menu');
+  closeSubmenu('other-options', 'other-menu');
   const choices = $('selection-choices');
   activateSelection('box', false, true);
   choices.hidden = false;
@@ -2959,6 +2971,8 @@ $('projects').addEventListener('click', () => {
   closeSubmenu('theme-options', 'theme-menu');
   closeSubmenu('search-engines', 'search-engine-menu');
   closeSubmenu('selection-choices', 'selection-menu');
+  closeSubmenu('export-formats', 'export-menu');
+  closeSubmenu('other-options', 'other-menu');
   const list = $('project-list');
   list.hidden = !list.hidden;
   pendingDelete = null;
@@ -2969,6 +2983,8 @@ $('search-engine-menu').addEventListener('click', () => {
   closeSubmenu('theme-options', 'theme-menu');
   closeSubmenu('project-list', 'projects');
   closeSubmenu('selection-choices', 'selection-menu');
+  closeSubmenu('export-formats', 'export-menu');
+  closeSubmenu('other-options', 'other-menu');
   const list = $('search-engines');
   list.hidden = !list.hidden;
   $('search-engine-menu').setAttribute('aria-expanded', String(!list.hidden));
@@ -2994,7 +3010,9 @@ $('search-engine-menu').addEventListener('click', () => {
     list.append(option);
   }
 });
+const onlineThemes = ['brutalist', 'macintosh', 'bauhaus'];
 for (const [id, theme] of Object.entries(themes)) {
+  if (onlineEdition && !onlineThemes.includes(id)) continue;
   const choice = actionButton(theme.label, () => {
     map.appearance ??= {};
     map.appearance.theme = id;
@@ -3004,23 +3022,25 @@ for (const [id, theme] of Object.entries(themes)) {
   choice.dataset.value = id;
   $('theme-options').append(choice);
 }
+if (onlineEdition) {
+  const hint = document.createElement('p');
+  hint.className = 'theme-hint';
+  hint.textContent = '在线版只提供这三套主题。桌面版会读取 theme 文件夹，可以安装或自己编写主题，也能获得更完整的浏览器体验。';
+  $('theme-options').append(hint);
+}
 $('theme-menu').addEventListener('click', () => {
   const options = $('theme-options');
-  if (!options.hidden) {
-    closeSubmenu('theme-options', 'theme-menu');
-    return;
-  }
-  resetMenuPanels();
-  options.hidden = false;
-  $('theme-menu').setAttribute('aria-expanded', 'true');
+  options.hidden = !options.hidden;
+  $('theme-menu').setAttribute('aria-expanded', String(!options.hidden));
 });
 function resetMenuPanels() {
   pendingDelete = null;
   closeSubmenu('project-list', 'projects');
   closeSubmenu('selection-choices', 'selection-menu');
   closeSubmenu('search-engines', 'search-engine-menu');
-  closeSubmenu('theme-options', 'theme-menu');
   closeSubmenu('export-formats', 'export-menu');
+  closeSubmenu('theme-options', 'theme-menu');
+  closeSubmenu('other-options', 'other-menu');
 }
 $('export-menu').addEventListener('click', () => {
   const formats = $('export-formats');
@@ -3032,8 +3052,19 @@ $('export-menu').addEventListener('click', () => {
   formats.hidden = false;
   $('export-menu').setAttribute('aria-expanded', 'true');
 });
+$('other-menu').addEventListener('click', () => {
+  const options = $('other-options');
+  if (!options.hidden) {
+    closeSubmenu('theme-options', 'theme-menu');
+    closeSubmenu('other-options', 'other-menu');
+    return;
+  }
+  resetMenuPanels();
+  options.hidden = false;
+  $('other-menu').setAttribute('aria-expanded', 'true');
+});
 menu.addEventListener('click', event => {
-  if (event.target.closest('[aria-controls]:not(#export-menu), summary')) closeSubmenu('export-formats', 'export-menu');
+  if (event.target.closest('[aria-controls]:not(#export-menu):not(#theme-menu), summary')) closeSubmenu('export-formats', 'export-menu');
 });
 $('main-menu-trigger').addEventListener('click', resetMenuPanels);
 menu.addEventListener('toggle', () => { if (!menu.open) resetMenuPanels(); });
@@ -3072,10 +3103,10 @@ $('reset-keys').addEventListener('click', () => {
   persist();
   drawShortcuts();
 });
-$('search-server').addEventListener('click', () => {
+$('browse-mode').addEventListener('click', () => {
   menu.open = false;
-  drawServerDialog();
-  openDialog('server-dialog');
+  drawBrowseDialog();
+  openDialog('browse-dialog');
 });
 $('server-form').addEventListener('submit', event => {
   event.preventDefault();
@@ -3084,10 +3115,9 @@ $('server-form').addEventListener('submit', event => {
   let endpoint = '';
   if (value) {
     try {
-      const raw = /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : 'https://' + value;
-      const url = new URL(raw);
+      const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : 'https://' + value);
       if (!['http:', 'https:'].includes(url.protocol)) throw new Error('protocol');
-      // The reader endpoint is derived from /api/search, so normalize to it.
+      // The search endpoint is normalized so the input accepts a bare host.
       if (!/\/api\/search\/?$/.test(url.pathname)) {
         url.pathname = url.pathname.replace(/\/+$/, '') + '/api/search';
       }
@@ -3106,18 +3136,69 @@ $('server-form').addEventListener('submit', event => {
     status.hidden = false;
     return;
   }
-  $('server-dialog').close();
-  workspaceError(endpoint ? '搜索服务已更新' : '已恢复默认搜索服务');
+  $('browse-dialog').close();
+  workspaceError(endpoint ? '搜索地址已更新' : '已恢复默认搜索地址');
   const term = search.value.trim();
   if (term && panelMode === 'web-search') searchWeb(term);
 });
 $('reset-server').addEventListener('click', () => {
   try { localStorage.removeItem(SEARCH_API_KEY); } catch { /* ignore */ }
-  $('server-dialog').close();
-  workspaceError('已恢复默认搜索服务');
+  $('browse-dialog').close();
+  workspaceError('已恢复默认搜索地址');
   const term = search.value.trim();
   if (term && panelMode === 'web-search') searchWeb(term);
 });
+const BLOG_URL_KEY = 'cuba.blog.url';
+function blogHome() {
+  try { return httpURL(localStorage.getItem(BLOG_URL_KEY)); } catch { return ''; }
+}
+$('blog-address').addEventListener('click', () => {
+  menu.open = false;
+  $('blog-input').value = blogHome();
+  $('blog-status').hidden = true;
+  openDialog('blog-dialog');
+});
+$('blog-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const status = $('blog-status');
+  const value = $('blog-input').value.trim();
+  const url = value ? httpURL(value) : '';
+  if (value && !url) {
+    status.textContent = '请填写 http(s) 开头的完整地址';
+    status.hidden = false;
+    return;
+  }
+  try {
+    if (url) localStorage.setItem(BLOG_URL_KEY, url);
+    else localStorage.removeItem(BLOG_URL_KEY);
+  } catch {
+    status.textContent = '本机保存失败';
+    status.hidden = false;
+    return;
+  }
+  $('blog-dialog').close();
+  workspaceError(url ? '博客地址已保存' : '已清除博客地址');
+});
+$('blog-open').addEventListener('click', () => {
+  const url = blogHome() || httpURL($('blog-input').value);
+  if (!url) {
+    const status = $('blog-status');
+    status.textContent = '请先填写一个博客地址';
+    status.hidden = false;
+    return;
+  }
+  openExternal(url);
+});
+$('issues').addEventListener('click', () => {
+  menu.open = false;
+  openDialog('issues-dialog');
+});
+function openThemeFolder() {
+  menu.open = false;
+  if (nativeBrowser) nativeBrowser.postMessage(JSON.stringify({ openThemeFolder: true }));
+  else workspaceError('在线版无法访问本机文件；在本地运行时会直接打开 theme 文件夹');
+}
+$('theme-folder').addEventListener('click', openThemeFolder);
 function importOutline(article) {
   const origin = byId(selected);
   const next = blank(article.title);
@@ -3174,11 +3255,17 @@ function exportMarkdown(current) {
   }
   return lines.join('\n') + '\n';
 }
-$('export').addEventListener('click', () => {
+function exportWorkspaceMarkdown() {
+  const parts = workspace.maps.map(project => exportMarkdown(project));
+  if (parts.length <= 1) return parts[0] ?? '\n';
+  return parts.map(part => part.replace(/^# /, '## ')).join('\n---\n\n');
+}
+$('export-md').addEventListener('click', () => {
   finishEdit();
   menu.open = false;
-  downloadFile(new Blob([exportMarkdown(map)], { type: 'text/markdown;charset=utf-8' }),
-    map.title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_') + '.md');
+  const base = workspace.maps.length === 1 ? map.title : 'cuba-workspace';
+  downloadFile(new Blob([exportWorkspaceMarkdown()], { type: 'text/markdown;charset=utf-8' }),
+    (base.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_') || '未命名脑图') + '.md');
   focusBoard();
 });
 
@@ -3218,8 +3305,9 @@ async function writeArchive(snapshot, name, camera) {
       assets[id] = await fileData(file);
     }
     if (camera) {
+      const cameraMap = snapshot.maps.find(project => project.id === snapshot.current) ?? snapshot.maps[0];
       const embedded = new Map();
-      for (const node of snapshot.maps[0].nodes) {
+      for (const node of cameraMap.nodes) {
         const asset = node.media;
         const url = safeURL(asset?.url);
         if (!url || asset.id) continue;
@@ -3251,24 +3339,21 @@ async function writeArchive(snapshot, name, camera) {
   }
 }
 
-function exportWorkspace() {
-  finishEdit();
-  menu.open = false;
-  return writeArchive(structuredClone(workspace), 'cuba-projects.json');
-}
-
-$('export-map').addEventListener('click', () => {
-  finishEdit();
-  menu.open = false;
-  const camera = {
+function currentCamera() {
+  return {
     x: (viewport.width / 2 - view.x) / view.scale,
     y: (viewport.height / 2 - view.y) / view.scale,
     scale: view.scale, selected, zen: focusMode, zenNode: focusModeNode,
   };
-  const snapshot = structuredClone({ maps: [map], current: map.id });
-  const name = map.title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_') || '未命名脑图';
-  return writeArchive(snapshot, name + '.cuba', camera);
-});
+}
+function exportWorkspace(extension) {
+  finishEdit();
+  menu.open = false;
+  return writeArchive(structuredClone(workspace), 'cuba-workspace.' + extension, currentCamera());
+}
+
+$('export-json').addEventListener('click', () => exportWorkspace('json'));
+$('export-cuba').addEventListener('click', () => exportWorkspace('cuba'));
 
 $('workspace-file').addEventListener('change', async event => {
   const file = event.target.files[0];
@@ -3316,7 +3401,7 @@ $('workspace-file').addEventListener('change', async event => {
       render();
     }
   } catch {
-    workspaceError('导入失败，请选择完整的 cuba 项目备份');
+    workspaceError('导入失败，请选择完整的 cuba 项目');
   }
 });
 function arrangePack(members, center, outside) {
@@ -3406,7 +3491,6 @@ const search = $('search');
 const nativeBrowser = window.webkit?.messageHandlers?.cuba;
 let sentTheme = null;
 if (nativeBrowser) $('search-form').hidden = true;
-const onlineEdition = !nativeBrowser && ['http:', 'https:'].includes(location.protocol);
 const onlineNote = $('online-note');
 if (onlineEdition) {
   let noteClosed = false;
@@ -4149,14 +4233,26 @@ function defaultSearchEndpoint() {
 // The static build cannot reach Bing directly (CORS), so it needs a proxy. By
 // default it points at the hosted one, but anyone running search-proxy.mjs on
 // their own machine can override it here. The value is kept on this device.
-function drawServerDialog() {
+// The desktop build opens sites in its own WebKit engine, so no proxy is used.
+function drawBrowseDialog() {
   let custom = '';
   try { custom = String(localStorage.getItem(SEARCH_API_KEY) || '').trim(); } catch { /* ignore */ }
+  const native = Boolean(nativeBrowser);
+  $('browse-mode-note').textContent = native
+    ? '桌面版：直接在本机 WebKit 引擎里打开网站，不经过任何搜索服务器。'
+    : onlineEdition
+      ? '在线版：浏览器不允许网页直接读取 Bing 的结果页，搜索需要经过一台代理服务器。'
+      : '当前在浏览器里打开本地文件，搜索同样需要经过一台代理服务器。';
+  $('browse-mode-detail').textContent = native
+    ? '网页、博客和搜索结果都在本地打开，无需配置搜索地址。'
+    : '当前搜索地址：' + (custom || defaultSearchEndpoint());
+  $('server-form').hidden = native;
+  $('reset-server').hidden = native || !custom;
+  $('server-status').hidden = true;
+  if (native) return;
   const input = $('server-input');
   input.value = custom;
   input.placeholder = defaultSearchEndpoint();
-  $('reset-server').hidden = !custom;
-  $('server-status').hidden = true;
 }
 
 async function searchWeb(term, chosenEngine = searchEngine()) {

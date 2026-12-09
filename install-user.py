@@ -31,7 +31,10 @@ def main():
     icon = data / 'icons' / 'hicolor' / 'scalable' / 'apps' / 'app.cuba.MindMap.svg'
     icon.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(assets / 'icon.svg', icon)
-    shutil.copytree(root / 'dist' / 'themes', app / 'dist' / 'themes', dirs_exist_ok=True)
+    theme = assets / 'theme'
+    # Keep a theme the user wrote themselves when reinstalling.
+    keep_custom = shutil.ignore_patterns('custom.js') if (theme / 'custom.js').is_file() else None
+    shutil.copytree(root / 'dist' / 'theme', theme, dirs_exist_ok=True, ignore=keep_custom)
     shutil.copytree(root / 'dist' / 'vendor', assets / 'vendor', dirs_exist_ok=True)
     local_index = root / 'dist' / 'blog-index.js'
     if local_index.is_file():

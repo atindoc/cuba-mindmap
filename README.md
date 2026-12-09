@@ -83,11 +83,11 @@ python3 desktop.py
 
 ### 网页体验
 
-打开 [Cuba 在线版](https://cuba.gohhip.cn/)，即可体验思维导图编辑、媒体拖拽、Zen mode 和项目备份。网页与桌面分别使用自己的本地存储，可用项目备份迁移。在线版页脚会说明搜索代理的限制，并给出桌面版的下载地址。
+打开 [Cuba 在线版](https://cuba.gohhip.cn/)，即可体验思维导图编辑、媒体拖拽、Zen mode 和项目导出。网页与桌面分别使用自己的本地存储，可用导出的项目文件迁移。在线版页脚会说明搜索代理的限制，并给出桌面版的下载地址。
 
-桌面版在 Cuba 右侧搜索面板中直接显示 Bing 结果，面板与网页版一样保持窄栏，并隐藏 Bing 自带的页头和搜索框。网页版通过搜索服务取回结果后原生排版。
+桌面版在 Cuba 右侧搜索面板中直接显示 Bing 结果，面板与网页版一样保持窄栏，并隐藏 Bing 自带的页头和搜索框。网页版通过自己的搜索代理取回结果后原生排版。
 
-在线版默认使用 `https://search.gohhip.cn` 这个托管代理。你不想走别人的服务器时，可以自己运行 `search-proxy.mjs`，然后打开三点菜单里的「搜索服务」，填入自己的 `https://你的域名/api/search`；设置只保存在当前浏览器里。「恢复默认」会切回内置地址。没有可用的搜索服务时，界面会改用维基百科结果，并保留「在 Bing 打开 ↗」链接。
+在线版默认使用 `https://search.gohhip.cn` 这个托管代理。你不想走别人的服务器时，可以自己运行 `search-proxy.mjs`，然后打开三点菜单里的「其他 → 浏览方式」，填入自己的 `https://你的域名/api/search`；设置只保存在当前浏览器里。「恢复默认」会切回内置地址。没有可用的搜索地址时，界面会改用维基百科结果，并保留「在 Bing 打开 ↗」链接。
 
 若要在本地开发网页版：
 
@@ -152,13 +152,15 @@ window.CUBA_SEARCH_API = 'https://search.gohhip.cn/api/search';
 
 可将网页链接、图片和 MP4 拖入或粘贴到画布上。选中网页节点后按 `S` 打开原网页，视频使用播放器控件。拖动选中节点的边框调整大小，图片工具栏提供裁切。收藏图片排列在所属节点上沿，多张会向上换行。
 
-GIF、动态 WebP 和 APNG 会保留原文件。Linux 桌面版优先读取剪贴板提供的动图或文件，WebKit 无法显示的部分图片格式通过 ImageMagick 生成预览，项目备份仍保存原文件。网页端依赖浏览器解码。MP4 播放取决于系统安装的视频编解码器；Arch 桌面包包含 ImageMagick、GStreamer Good 和 libav 依赖。
+GIF、动态 WebP 和 APNG 会保留原文件。Linux 桌面版优先读取剪贴板提供的动图或文件，WebKit 无法显示的部分图片格式通过 ImageMagick 生成预览，导出的项目仍保存原文件。网页端依赖浏览器解码。MP4 播放取决于系统安装的视频编解码器；Arch 桌面包包含 ImageMagick、GStreamer Good 和 libav 依赖。
 
 节点评论以卡片形式贴在节点旁，适合放不适合写进标题的补充说明。标签和分类既用于自己归档，也用于博客面板的筛选。
 
 ## 主题
 
-「主题」在同一列表中列出所有样式。蒸汽朋克使用黄铜铭牌、螺钉与管接头；宇宙使用深色舷窗、轨道刻度和星标连线。莫奈的画室以花园窗景和柔光为背景，梵高的画室采用钴蓝墙与赭黄色木地板。两间画室都是想象场景，缓慢变化的光照遵循系统的减少动态效果设置。墙上展示原尺寸画作，原图加载失败时显示本地习作和提示。莫奈画廊含[《睡莲》](https://commons.wikimedia.org/wiki/File:Claude_Monet_-_Water_Lilies_-_Google_Art_Project.jpg)与[《睡莲池》](https://commons.wikimedia.org/wiki/File:Claude_Monet,_The_Water-Lily_Pond_(National_Gallery,_London).jpg)，梵高画廊含[《罗讷河上的星夜》](https://commons.wikimedia.org/wiki/File:Starry_Night_Over_the_Rhone.jpg)与[《麦田与柏树》](https://www.metmuseum.org/art/collection/search/436535)。宇宙主题在一个画布中绘制连续的银河、尘埃带和星野，离线可用。
+「其他 → 主题」在同一列表中列出所有样式。蒸汽朋克使用黄铜铭牌、螺钉与管接头；宇宙使用深色舷窗、轨道刻度和星标连线。莫奈的画室以花园窗景和柔光为背景，梵高的画室采用钴蓝墙与赭黄色木地板。两间画室都是想象场景，缓慢变化的光照遵循系统的减少动态效果设置。墙上展示原尺寸画作，原图加载失败时显示本地习作和提示。莫奈画廊含[《睡莲》](https://commons.wikimedia.org/wiki/File:Claude_Monet_-_Water_Lilies_-_Google_Art_Project.jpg)与[《睡莲池》](https://commons.wikimedia.org/wiki/File:Claude_Monet,_The_Water-Lily_Pond_(National_Gallery,_London).jpg)，梵高画廊含[《罗讷河上的星夜》](https://commons.wikimedia.org/wiki/File:Starry_Night_Over_the_Rhone.jpg)与[《麦田与柏树》](https://www.metmuseum.org/art/collection/search/436535)。宇宙主题在一个画布中绘制连续的银河、尘埃带和星野，离线可用。
+
+所有主题都在 `dist/theme` 文件夹里。桌面版可以用「其他 → 打开主题文件夹」直接打开查看，也可以编辑同目录的 `custom.js`，按示例加一段自己的颜色配置，重启后就会出现在主题列表里。在线版只显示新粗野主义、经典黑白和包豪斯三套，不能读取本地主题文件夹，也无法安装自定义主题。
 
 在主题列表中也可以直接选择谢尔宾斯基三角形或科赫曲线。每种背景由一个 SVG 实时绘制。对准三角形的细枝或曲线边缘滚动，放大可看见更小的重复结构，缩小可看见更大尺度的结构。平移和缩放都保持图形与脑图的相对位置，离线可用。
 
@@ -179,7 +181,7 @@ python3 index-blog.py /path/to/MyBlog/public \
 
 桌面版数据位于 `${XDG_DATA_HOME:-$HOME/.local/share}/cuba`。应用自动保存；`Ctrl+O` 可用文件管理器打开此目录。网页数据保存在当前浏览器的本地存储中。
 
-通过「脑图项目 → 导出项目备份」保存整个工作区及本地媒体，再在另一处使用「导入项目备份」。导入会添加项目。用「导出 → 可编辑脑图」保存一张 `.cuba` 文件。它记录当前脑图的节点、连线接点、位置、样式、标签、博客摘录、视角和本地附件。用「导入项目备份」打开 `.cuba` 后可继续编辑。可下载的网络媒体会打包到文件，拒绝跨来源读取的媒体仍通过原网址加载。Markdown 用于导出文字大纲。
+通过「脑图项目 → 导出项目」，或菜单里的「导出 → JSON (.json) / Cuba 项目 (.cuba)」，都会保存整个工作区和本地媒体；「导出 → Markdown (.md)」会把所有脑图合并成一份带分节的大纲。要迁移时，在另一处用「导入项目」选择导出的项目文件，导入会添加项目。`.cuba` 记录节点、连线接点、位置、样式、标签、博客摘录、视角和本地附件；`.json` 与 `.cuba` 保存同样的工作区结构，只是扩展名不同。可下载的网络媒体会打包到文件，拒绝跨来源读取的媒体仍通过原网址加载。
 
 「脑图项目」中的 **Delete this Map** 删除当前打开的脑图，点击后会要求再次确认。需要恢复时，可在当前会话内撤销。
 

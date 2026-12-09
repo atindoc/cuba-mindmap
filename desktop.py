@@ -370,7 +370,7 @@ class Cuba(Gtk.Application):
         self.search_tools.set_margin_end(12)
         self.search_tools.pack_start(self.query, True, True, 0)
         self.inherit_button = Gtk.Button()
-        ripple = Gtk.Image.new_from_file(str(ASSETS / "themes" / "ripple.svg"))
+        ripple = Gtk.Image.new_from_file(str(ASSETS / "theme" / "ripple.svg"))
         self.inherit_button.add(ripple)
         ripple.show()
         self.inherit_button.set_tooltip_text("从父节点继承博客")
@@ -460,10 +460,7 @@ class Cuba(Gtk.Application):
                 return
             external = payload.get("openExternal")
             if isinstance(external, str) and web_url(external):
-                try:
-                    Gio.AppInfo.launch_default_for_uri(external, None)
-                except (OSError, GLib.Error) as error:
-                    print(f"Could not open {external}: {error}", file=sys.stderr)
+                self.navigate(external)
                 return
             stream = payload.get("playPublisherStream")
             if isinstance(stream, str) and PUBLISHER_STREAM.fullmatch(stream):
@@ -501,6 +498,12 @@ class Cuba(Gtk.Application):
                     Gio.AppInfo.launch_default_for_uri(APP_DATA.as_uri(), None)
                 except (OSError, GLib.Error) as error:
                     print(f"Could not open {APP_DATA}: {error}", file=sys.stderr)
+                return
+            if payload.get("openThemeFolder") is True:
+                try:
+                    Gio.AppInfo.launch_default_for_uri((ASSETS / "theme").as_uri(), None)
+                except (OSError, GLib.Error) as error:
+                    print(f"Could not open {ASSETS / 'theme'}: {error}", file=sys.stderr)
                 return
             if payload.get("focusSearch") is True:
                 self.query.grab_focus()

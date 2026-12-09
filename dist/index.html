@@ -7,13 +7,14 @@
   <title>Cuba</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./themes/scenes.css">
+  <link rel="stylesheet" href="./theme/scenes.css">
   <script src="./blog-index.js" defer></script>
   <script src="./config.js" defer></script>
-  <script src="./themes/presets.js" defer></script>
-  <script src="./themes/fractals.js" defer></script>
-  <script src="./themes/cosmos.js" defer></script>
-  <script src="./themes/atlas.js" defer></script>
+  <script src="./theme/presets.js" defer></script>
+  <script src="./theme/custom.js" defer></script>
+  <script src="./theme/fractals.js" defer></script>
+  <script src="./theme/cosmos.js" defer></script>
+  <script src="./theme/atlas.js" defer></script>
   <script src="./vendor/hls.light.min.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
@@ -43,16 +44,23 @@
           <button id="focus-mode" aria-pressed="false"><span data-icon="focusView"></span>Zen mode</button>
           <button id="search-engine-menu" aria-expanded="false" aria-controls="search-engines"><span data-icon="search"></span>搜索引擎</button>
           <div id="search-engines" hidden></div>
-          <button id="theme-menu" aria-expanded="false" aria-controls="theme-options"><span data-icon="paper"></span>主题</button>
-          <div id="theme-options" hidden></div>
           <button id="export-menu" aria-expanded="false" aria-controls="export-formats"><span data-icon="download"></span>导出</button>
           <div id="export-formats" hidden>
-            <button id="export-map">可编辑脑图 (.cuba)</button>
-            <button id="export">Markdown (.md)</button>
+            <button id="export-md">Markdown (.md)</button>
+            <button id="export-json">JSON (.json)</button>
+            <button id="export-cuba">Cuba 项目 (.cuba)</button>
           </div>
-          <button id="shortcuts"><span data-icon="keyboard"></span>快捷键</button>
-          <button id="search-server"><span data-icon="search"></span>搜索服务</button>
-          <button id="online-help" hidden><span data-icon="info"></span>在线版说明</button>
+          <button id="other-menu" aria-expanded="false" aria-controls="other-options"><span data-icon="more"></span>其他</button>
+          <div id="other-options" hidden>
+            <button id="browse-mode"><span data-icon="compassArrow"></span>浏览方式</button>
+            <button id="blog-address"><span data-icon="blogRipple"></span>博客地址</button>
+            <button id="shortcuts"><span data-icon="keyboard"></span>快捷键</button>
+            <button id="theme-menu" aria-expanded="false" aria-controls="theme-options"><span data-icon="paper"></span>主题</button>
+            <div id="theme-options" hidden></div>
+            <button id="theme-folder"><span data-icon="folder"></span>打开主题文件夹</button>
+            <button id="issues"><span data-icon="info"></span>问题说明</button>
+            <button id="online-help" hidden><span data-icon="info"></span>在线版说明</button>
+          </div>
         </div>
       </details>
       <button class="icon-button" id="undo" aria-label="撤销" title="撤销" data-icon="undo"></button>
@@ -98,16 +106,52 @@
     <p id="key-status" role="status" hidden></p>
   </dialog>
 
-  <dialog id="server-dialog">
-    <form method="dialog" class="dialog-heading"><h1>搜索服务</h1><button class="icon-button" aria-label="关闭" data-icon="close"></button></form>
-    <p class="server-hint">在线版通过代理访问 Bing。默认使用内置服务地址，也可以换成你自己搭建的地址。</p>
+  <dialog id="browse-dialog">
+    <form method="dialog" class="dialog-heading"><h1>浏览方式</h1><button class="icon-button" aria-label="关闭" data-icon="close"></button></form>
+    <p class="server-hint" id="browse-mode-note"></p>
+    <p class="server-hint" id="browse-mode-detail"></p>
     <form id="server-form" class="inline-form">
-      <input id="server-input" aria-label="搜索代理地址" spellcheck="false" autocomplete="off" placeholder="https://example.com/api/search">
+      <input id="server-input" aria-label="搜索地址" spellcheck="false" autocomplete="off" placeholder="https://example.com/api/search">
       <button class="form-button" type="submit">保存</button>
     </form>
     <div class="server-actions">
       <button id="reset-server" class="form-button" type="button" hidden>恢复默认</button>
       <p id="server-status" role="status" hidden></p>
+    </div>
+    <p class="server-hint browse-footnote">地址只保存在这台设备上，桌面版会忽略它，可以随时恢复默认。</p>
+  </dialog>
+
+  <dialog id="blog-dialog">
+    <form method="dialog" class="dialog-heading"><h1>博客地址</h1><button class="icon-button" aria-label="关闭" data-icon="close"></button></form>
+    <p class="server-hint">保存你的博客首页地址，方便随时从 Cuba 打开。地址只保存在这台设备上。</p>
+    <form id="blog-form" class="inline-form">
+      <input id="blog-input" aria-label="博客地址" spellcheck="false" autocomplete="off" placeholder="https://example.com">
+      <button class="form-button" type="submit">保存</button>
+    </form>
+    <div class="server-actions">
+      <button id="blog-open" class="form-button" type="button">打开博客</button>
+      <p id="blog-status" role="status" hidden></p>
+    </div>
+  </dialog>
+
+  <dialog id="issues-dialog">
+    <form method="dialog" class="dialog-heading"><h1>问题说明</h1><button class="icon-button" aria-label="关闭" data-icon="close"></button></form>
+    <div class="issues-body">
+      <p>遇到问题或有改进建议，可以在 GitHub 上反馈。下面是一些已知限制：</p>
+      <ul>
+        <li>在线版必须经过搜索代理才能读取 Bing 结果，可能不稳定；桌面版直接在本地打开站点，更接近真实浏览器。</li>
+        <li>允许跨来源读取的图片和视频会打包进项目；拒绝读取的媒体只记录原网址，离线时可能打不开。</li>
+        <li>在线版只提供三套主题。桌面版会读取 <code>theme</code> 文件夹，可以安装或自己编写主题。</li>
+        <li>快捷键可能被浏览器、输入法或扩展占用，可以在「其他 → 快捷键」里改成别的按键。</li>
+        <li>导入项目时需要选择完整的 Cuba 项目或工作区文件，单独一篇 Markdown 不能还原节点位置与附件。</li>
+      </ul>
+      <p>
+        <a href="https://github.com/atindoc/cuba-mindmap/issues" target="_blank" rel="noreferrer">反馈问题</a>
+        ·
+        <a href="https://github.com/atindoc/cuba-mindmap" target="_blank" rel="noreferrer">GitHub 仓库</a>
+        ·
+        <a href="https://cuba.gohhip.cn/" target="_blank" rel="noreferrer">在线体验</a>
+      </p>
     </div>
   </dialog>
 </body>

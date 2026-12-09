@@ -27,7 +27,7 @@ globalThis.cubaAtlas = (() => {
       image.referrerPolicy = 'no-referrer';
       image.addEventListener('error', () => {
         const studies = theme === 'monet' ? ['lily-pond', 'evening-pond'] : ['star-hills', 'night-current'];
-        image.src = './themes/artwork/' + studies[index % studies.length] + '.svg';
+        image.src = './artwork/' + studies[index % studies.length] + '.svg';
         image.alt = '画室习作';
         const caption = document.createElement('figcaption');
         caption.textContent = '画室习作 · 原作需联网';

@@ -65,7 +65,7 @@ dialog::backdrop { background: #3e30283c; }
 .dialog-heading { margin-bottom: 10px; }
 .dialog-heading h1 { margin: 0; font-size: 17px; }
 dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(--line); background: #fbf7ee; padding: 7px 9px; border-radius: 6px; }
-.form-button { background: #efe4d6; border: 1px solid var(--line); padding: 5px 10px; border-radius: 6px; }
+.form-button { background: #efe4d6; border: 1px solid var(--line); padding: 5px 10px; border-radius: 6px; white-space: nowrap; }
 .form-button:hover { background: #e8daca; }
 #key-list { margin: 0 0 9px; }
 #key-list div { border-bottom: 1px solid var(--line); padding: 4px 0; }
@@ -89,12 +89,13 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 .toolbar .icon-button:hover, .menu summary:hover { color: #9a6143; }
 .toolbar button:disabled { opacity: .38; cursor: default; }
 .menu-items { display: grid; gap: 0; min-width: 205px; max-width: min(310px, 82vw); padding: 5px; }
-.menu-items > button, #project-list button, #selection-choices > button, #search-engines > button {
+.menu-items > button, #project-list button, #selection-choices > button, #search-engines > button, #other-options > button {
   display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 8px; border-radius: 5px; text-align: left;
 }
 .menu-items > button:hover, .menu-items > button[aria-pressed="true"], #selection-menu[aria-expanded="true"],
 #project-list button:hover, #selection-choices > button:hover, #selection-choices > button[aria-pressed="true"],
-#search-engines > button:hover, #project-list [aria-current="true"] { background: #f0e7df; }
+#search-engines > button:hover, #project-list [aria-current="true"], #other-options > button:hover,
+#other-menu[aria-expanded="true"], #theme-menu[aria-expanded="true"] { background: #f0e7df; }
 #project-list { max-height: min(45vh, 330px); overflow-y: auto; padding-left: 12px; }
 .project-row { display: flex; align-items: center; }
 #project-list .project-name { flex: 1; min-width: 0; display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -153,13 +154,14 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 #recenter { position: absolute; z-index: 5; right: 20px; bottom: 18px; background: var(--paper); color: #66574f; }
 #recenter:hover { background: #f0e7da; }
 .menu-items { overflow: visible; }
-#project-list, #selection-choices, #export-formats {
+#project-list, #selection-choices, #export-formats, #other-options {
   position: absolute; top: 40px; left: calc(100% + 6px); width: min(258px, 58vw);
   padding: 5px; background: var(--surface); border: 1px solid #ded6c8; border-radius: 8px;
   box-shadow: 2px 3px #e5ddd280;
 }
 #selection-choices { top: 76px; width: max-content; }
 #export-formats { top: auto; bottom: 35px; width: max-content; }
+#other-options { top: auto; bottom: 35px; width: max-content; }
 #export-formats button { display: block; width: 100%; text-align: left; padding: 7px 9px; border-radius: 5px; }
 #export-formats button:hover, #export-menu[aria-expanded="true"] { background: #f0e7df; }
 #map-tags { position: absolute; z-index: 5; display: flex; flex-wrap: wrap; gap: 4px; max-width: min(400px, 78vw); justify-content: center; width: max-content; transform: translateX(-50%); }
@@ -510,6 +512,10 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 .server-actions { display: flex; align-items: center; gap: 9px; }
 #server-status { margin: 0; font-size: 13px; color: #85463c; }
 .server-hint { margin: 0; font-size: 13px; color: #6f5f55; }
+#browse-mode-note { margin-bottom: 6px; }
+.browse-footnote { margin-top: 8px; font-size: 12px; color: #8a7b70; }
+.issues-body p, .issues-body li { font-size: 13px; line-height: 1.55; }
+.issues-body ul { margin: 6px 0; padding-left: 20px; }
 .online-note {
   position: fixed; z-index: 6; left: 50%; bottom: 16px; transform: translateX(-50%);
   width: min(560px, calc(100vw - 44px)); padding: 12px 15px 13px;
@@ -543,9 +549,13 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 .style-panel .paper-options { position: static; width: 100%; padding: 4px 0 0; border: 0; box-shadow: none; background: transparent; }
 .style-tabs { grid-template-columns: repeat(3, 1fr); }
 #theme-options {
-  position: absolute; left: calc(100% + 6px); top: 36px; width: min(228px, 53vw);
+  position: absolute; left: calc(100% + 6px); bottom: 0; width: min(228px, 53vw);
   max-height: min(61vh, 405px); overflow: auto; padding: 5px; border: 1px solid #ded6c8;
   border-radius: 8px; background: var(--surface); box-shadow: 2px 3px #e5ddd280;
+}
+#theme-options .theme-hint {
+  margin: 5px 4px 3px; padding-top: 6px; border-top: 1px solid var(--line);
+  font-size: 11.5px; line-height: 1.5; color: #6f5f55;
 }
 #theme-options button {
   display: flex; align-items: center; gap: 7px; width: 100%; padding: 5px 7px; border-radius: 5px;
@@ -587,7 +597,7 @@ body[data-theme]:not([data-theme="cuba"]) {
   --focus: var(--theme-accent);
   --menu-hover: color-mix(in srgb, var(--theme-ink) 12%, var(--surface));
 }
-body[data-theme]:not([data-theme="cuba"]) :is(.menu-items,#project-list,#selection-choices,#search-engines,#theme-options,#export-formats,dialog,#recenter) {
+body[data-theme]:not([data-theme="cuba"]) :is(.menu-items,#project-list,#selection-choices,#search-engines,#other-options,#theme-options,#export-formats,dialog,#recenter) {
   color: var(--ink); background: var(--surface); border-color: var(--line);
   box-shadow: 0 3px 10px #1714201a;
 }
