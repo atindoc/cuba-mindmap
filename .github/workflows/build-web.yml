@@ -1,4 +1,4 @@
-name: Build online edition
+name: Build and deploy online edition
 
 on:
   push:
@@ -12,6 +12,12 @@ on:
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -22,7 +28,15 @@ jobs:
         with:
           python-version: "3.x"
       - run: python3 build-web.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-pages-artifact@v3
         with:
-          name: cuba-web
           path: web
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
