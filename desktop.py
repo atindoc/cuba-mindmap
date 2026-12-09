@@ -458,6 +458,13 @@ class Cuba(Gtk.Application):
             if isinstance(bing, str) and bing.strip():
                 self.navigate("https://www.bing.com/search?" + urlencode({"q": bing.strip()[:2000]}), "bing")
                 return
+            external = payload.get("openExternal")
+            if isinstance(external, str) and web_url(external):
+                try:
+                    Gio.AppInfo.launch_default_for_uri(external, None)
+                except (OSError, GLib.Error) as error:
+                    print(f"Could not open {external}: {error}", file=sys.stderr)
+                return
             stream = payload.get("playPublisherStream")
             if isinstance(stream, str) and PUBLISHER_STREAM.fullmatch(stream):
                 self.show_browser()

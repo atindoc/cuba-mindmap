@@ -1333,13 +1333,14 @@ function positionNode(item, text) {
   element.style.height = item.height + 'px';
   // A captured link keeps the source's full text, which usually wraps taller
   // than the box captured at the source. Let the card size itself to the
-  // rendered content instead of clipping the text to that box. The layer is
-  // scaled by view.scale, so convert the measured pixels back to map units.
-  if (item.webContent && node.content?.web?.runs?.length) {
-    const manualHeight = Number.isFinite(node.frameSize?.height) ? item.height : 0;
+  // rendered content instead of clipping the text to that box. offsetHeight is
+  // layout pixels in map units: the layer transform only scales what is drawn,
+  // so unlike getBoundingClientRect it cannot be skewed by a stale view.scale.
+  // A user-resized card keeps the frame it was given.
+  if (item.webContent && node.content?.web?.runs?.length && !Number.isFinite(node.frameSize?.height)) {
     element.style.height = 'auto';
-    const rendered = Math.ceil(element.getBoundingClientRect().height / (view.scale || 1));
-    if (rendered > 0 && Math.abs(rendered - item.height) > 0.5) item.height = Math.max(manualHeight, rendered);
+    const rendered = element.offsetHeight;
+    if (rendered > 0 && Math.abs(rendered - item.height) > 0.5) item.height = rendered;
     element.style.height = item.height + 'px';
   }
   const { width, height } = item;
@@ -4250,6 +4251,15 @@ function openOriginal(url) {
   if (safeURL(url) && !openNativeBrowser(url)) window.open(url, '_blank', 'noopener,noreferrer');
 }
 
+// The corner link on a dropped page opens the real site in the system browser,
+// while S (actions.search) keeps the page in the built-in browser panel.
+function openExternal(url) {
+  const target = safeURL(url);
+  if (!target) return;
+  if (nativeBrowser) { nativeBrowser.postMessage(JSON.stringify({ openExternal: target })); return; }
+  window.open(target, '_blank', 'noopener,noreferrer');
+}
+
 function capturedTextStyle(element) {
   if (!element) return undefined;
   const style = getComputedStyle(element);
@@ -4298,7 +4308,7 @@ function renderWebCard(item) {
   const link = safeURL(url);
   const name = sourceTitle ?? labelOf(node);
   const signature = JSON.stringify([link, name, text, runs, site, siteStyle, excerptStyle]);
-  if (item.webKey === signature && element.firstChild === item.webContent) {
+  if (item.webKey === signature && item.webContent?.parentElement === element) {
     updateCaption(item);
     return;
   }
@@ -4306,6 +4316,11 @@ function renderWebCard(item) {
   const body = document.createElement('div');
   body.className = 'web-card-content';
   item.webContent = body;
+  const toolbar = document.createElement('div');
+  toolbar.className = 'media-tools';
+  if (link) toolbar.append(actionButton('在浏览器中打开', () => openExternal(link), 'link'));
+  toolbar.hidden = !toolbar.childElementCount;
+  item.webTools = toolbar;
   const caption = document.createElement('div');
   caption.className = 'media-caption';
   item.caption = caption;
@@ -4336,7 +4351,7 @@ function renderWebCard(item) {
     const path = link && new URL(link).pathname;
     if (text || (path && path !== '/')) addHeading(body, text || path, 'p');
   }
-  element.replaceChildren(body, caption);
+  element.replaceChildren(toolbar, body, caption);
   updateCaption(item);
 }
 
