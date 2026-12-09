@@ -256,8 +256,9 @@ function byId(id) { return map.nodes.find(node => node.id === id); }
 function edgeById(id) { return map.edges.find(edge => edge.id === id); }
 function labelOf(node) { return node.title || '未命名'; }
 // Pasted text waits on the board as an unboxed draft: the whole paste is shown
-// as plain text, but not selected. Clicking it selects a node and turns the draft into a normal node
-// (title = first line, note = full text); Backquote turns it into a code card.
+// as plain text, but not selected. Double-clicking it accepts the paste as a node
+// that still shows everything (a snippet becomes a code card, prose keeps its
+// whole text); Backquote turns a draft into a code card too.
 // The preview is capped so pasting an article cannot stretch the canvas.
 const draftLineLimit = 10, draftCharLimit = 600;
 function draftText(node) {
@@ -285,6 +286,26 @@ function looksLikeCode(text) {
 }
 function isCodeDraft(node) {
   return Boolean(node?.draft && looksLikeCode(node.content?.note ?? node.title));
+}
+// Accepting a paste must not shrink it back to its first line: a snippet
+// becomes a full code card, and prose keeps every line inside a normal node.
+function acceptDraft(node) {
+  if (!node?.draft) return false;
+  const note = String(node.content?.note ?? node.title ?? '').trim();
+  delete node.draft;
+  if (!note) return true;
+  if (looksLikeCode(note)) {
+    const content = { ...(node.content ?? {}) };
+    node.content = { ...content, code: { ...content, text: note } };
+    delete node.frameSize;
+    return true;
+  }
+  node.title = note;
+  if (node.main) map.title = note.split('\n')[0];
+  // Long prose gets a readable measure so it wraps instead of running off the
+  // board as one very wide line.
+  if (measure(node, note).width > 420) node.frameSize = { ...(node.frameSize ?? {}), width: 420 };
+  return true;
 }
 function codeText(node) {
   const code = node?.content?.code;
@@ -2300,13 +2321,8 @@ board.addEventListener('click', event => {
     finishBranchLink(id, worldPoint(event));
     return;
   }
-  // A pasted draft becomes a real node when it is clicked (that is the second
-  // step of the paste); clicking it again only selects it like any node.
-  const clicked = id && byId(id);
-  if (clicked?.draft && !event.shiftKey && !event.ctrlKey && !event.metaKey && !selectionMode) {
-    delete clicked.draft;
-    persist();
-  }
+  // A pasted draft waits unselected; double-clicking it (see below) commits
+  // the whole paste instead of starting a rename.
   shownComment = id && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey ? id : null;
   if (id) {
     const isPhoto = photoOwner(byId(id));
@@ -2362,6 +2378,14 @@ board.addEventListener('dblclick', event => {
     if (!node) return;
     if (photoOwner(node)) pulledPhoto = id;
     selectNode(id);
+    // Double-click commits a pasted draft with its whole content; a second
+    // double-click then edits it like any other node.
+    if (node.draft) {
+      acceptDraft(node);
+      persist();
+      render();
+      return;
+    }
     startTitle(node, false, true);
   }
   else if (!selectionMode) {
@@ -2933,6 +2957,7 @@ const actions = {
     if (multiple.size === 1) { selected = [...multiple][0]; clearMultiple(); }
     const node = byId(selected);
     if (activeEdge) return;
+    if (node?.draft) { acceptDraft(node); persist(); render(); }
     if (node) startTitle(node);
     else addRelative(false);
   },
