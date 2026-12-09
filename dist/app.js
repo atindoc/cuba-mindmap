@@ -251,10 +251,97 @@ function persist(record = true) {
 function byId(id) { return map.nodes.find(node => node.id === id); }
 function edgeById(id) { return map.edges.find(edge => edge.id === id); }
 function labelOf(node) { return node.title || '未命名'; }
+// Pasted text waits on the board as an unboxed draft: the whole paste is shown
+// as plain text, still selected. Clicking it turns the draft into a normal node
+// (title = first line, note = full text); Backquote turns it into a code card.
+// The preview is capped so pasting an article cannot stretch the canvas.
+const draftLineLimit = 10, draftCharLimit = 600;
+function draftText(node) {
+  const text = String(node?.content?.note ?? node?.title ?? '').trim();
+  const lines = text.split('\n');
+  if (lines.length <= draftLineLimit && text.length <= draftCharLimit) return text;
+  return lines.slice(0, draftLineLimit).join('\n').slice(0, draftCharLimit).trimEnd() + '…';
+}
 function codeText(node) {
   const code = node?.content?.code;
   if (typeof code?.text === 'string') return code.text;
   return node?.content?.note ?? node?.title ?? '';
+}
+// Code cards only step comments back to grey. This tiny scanner skips strings
+// first, so a URL or a CSS colour is never mistaken for a comment.
+function codeCommentRanges(text) {
+  const ranges = [];
+  const lineEnd = start => {
+    const end = text.indexOf('\n', start);
+    return end < 0 ? text.length : end;
+  };
+  const pushLine = start => {
+    const end = lineEnd(start);
+    ranges.push([start, end]);
+    return end;
+  };
+  let i = 0;
+  while (i < text.length) {
+    const char = text[i], next = text[i + 1];
+    if (char === '/' && next === '/') { i = pushLine(i); continue; }
+    if (char === '/' && next === '*') {
+      const close = text.indexOf('*/', i + 2);
+      const end = close < 0 ? text.length : close + 2;
+      ranges.push([i, end]);
+      i = end;
+      continue;
+    }
+    if (char === '<' && text.startsWith('<!--', i)) {
+      const close = text.indexOf('-->', i + 4);
+      const end = close < 0 ? text.length : close + 3;
+      ranges.push([i, end]);
+      i = end;
+      continue;
+    }
+    if (char === '#') {
+      const start = text.lastIndexOf('\n', i - 1) + 1;
+      const indented = /^[ \t]*$/.test(text.slice(start, i));
+      const rest = text.slice(i + 1, lineEnd(i));
+      const hexColor = /^[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?(?:[0-9a-fA-F]{2})?(?![0-9a-fA-F])/.test(rest);
+      const cssSelector = /^[A-Za-z_-][\w-]*\s*[{,]/.test(rest);
+      const directive = /^\s*(?:include|define|undef|if|ifdef|ifndef|else|elif|endif|pragma|import|error|line)\b/.test(rest);
+      if ((indented || /[ \t]/.test(text[i - 1] ?? '')) && !hexColor && !cssSelector && !directive) {
+        i = pushLine(i);
+        continue;
+      }
+    }
+    if (char === '-' && next === '-' && (i + 2 >= text.length || /\s/.test(text[i + 2]))) {
+      i = pushLine(i);
+      continue;
+    }
+    if (char === '"' || char === "'" || char === '`') {
+      const triple = text.startsWith(char.repeat(3), i);
+      const quote = triple ? char.repeat(3) : char;
+      let j = i + quote.length;
+      while (j < text.length) {
+        if (text[j] === '\\') { j += 2; continue; }
+        if (text.startsWith(quote, j)) { j += quote.length; break; }
+        if (!triple && char !== '`' && text[j] === '\n') break;
+        j++;
+      }
+      i = j;
+      continue;
+    }
+    i++;
+  }
+  return ranges;
+}
+// Code cards pick their type and padding from the theme, so measuring uses the
+// same numbers as the stylesheet and a bold blog-pop fence never clips.
+function codeCardMetrics() {
+  const id = mapAppearance().theme;
+  if (id === 'brutalist') return {
+    fontSize: '15px', fontWeight: '700', lineHeight: 25, padX: 38, padY: 70,
+  };
+  if (id === 'macintosh') return {
+    fontSize: '13px', fontWeight: '400', lineHeight: 21, padX: 30, padY: 22,
+  };
+  return { fontSize: '13px', fontWeight: '400', lineHeight: 20, padX: 30, padY: 24 };
 }
 function focusBoard() { board.focus({ preventScroll: true }); }
 function clamp(value, low, high) { return Math.max(low, Math.min(high, value)); }
@@ -289,7 +376,7 @@ function webScale(web) {
   return Number.isFinite(scale) && scale > 0 ? Math.min(scale, 1) : 1;
 }
 
-function measure(node, value = labelOf(node)) {
+function measure(node, value = node?.draft ? draftText(node) : labelOf(node)) {
   if (node.media) return {
     width: node.media.width ?? 184,
     height: (node.media.height ?? 135) + videoDetailsHeight(node.media.info),
@@ -297,12 +384,16 @@ function measure(node, value = labelOf(node)) {
   if (node.content?.code) {
     const text = codeText(node);
     const lines = text.split('\n');
+    const metrics = codeCardMetrics();
     const longest = lines.reduce((width, line) => Math.max(width,
-      measuredTextWidth(line, { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: '13px' })), 0);
+      measuredTextWidth(line, {
+        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+        fontSize: metrics.fontSize, fontWeight: metrics.fontWeight,
+      })), 0);
     const width = Number.isFinite(node.frameSize?.width) ? clamp(node.frameSize.width, 120, 2400)
-      : clamp(Math.ceil(longest) + 30, 240, 560);
+      : clamp(Math.ceil(longest) + metrics.padX, 240, 560);
     const height = Number.isFinite(node.frameSize?.height) ? clamp(node.frameSize.height, 48, 2400)
-      : clamp(lines.length * 20 + 24, 64, 480);
+      : clamp(lines.length * metrics.lineHeight + metrics.padY, 64, 480);
     return { width, height, textWidth: width - 24 };
   }
   if (node.content?.web) {
@@ -971,8 +1062,10 @@ function drawNode({ node, width, height }) {
   const branch = branchNodes.has(node.id);
   const underline = y + height * .33;
   const left = x - width * .44, right = x + width * .44;
-  const brushVisible = paint.fill === 'brush' && !usesRootStyle(node) && (paint.shape !== 'underline' || branch || node.pack || active);
-  if (!node.media && !node.content?.web && !node.content?.code) {
+  const brushVisible = paint.fill === 'brush' && !usesRootStyle(node) && !node.draft && (paint.shape !== 'underline' || branch || node.pack || active);
+  // A draft is only its text (plus the selection ring), with no brush, card or
+  // decorations: that is what makes it read as plain text until it is clicked.
+  if (!node.media && !node.content?.web && !node.content?.code && !node.draft) {
     if (theme?.glow) {
       ctx.strokeStyle = paint.color;
       ctx.globalAlpha = .14;
@@ -1064,7 +1157,18 @@ function drawNode({ node, width, height }) {
       }
     }
   }
-  if (active) {
+  if (active && node.draft) {
+    // A selected draft gets a dashed marquee, not the double ring a card gets,
+    // so it still reads as text waiting to be turned into a node.
+    ctx.save();
+    ctx.strokeStyle = theme?.selection ?? theme?.ink?.[0] ?? paint.brush;
+    ctx.globalAlpha = .5;
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([7, 5]);
+    outlineNode('round', x, y, width, height, 3);
+    ctx.stroke();
+    ctx.restore();
+  } else if (active) {
     const drift = theme?.rough === false ? 0 : roughness(node.id);
     ctx.strokeStyle = theme?.selection ?? theme?.ink[1] ?? '#e6ad2c';
     for (const distance of [3, 5]) {
@@ -1249,7 +1353,9 @@ function editFocus() {
 }
 
 function arrowOwner() {
-  return byId(branchLink?.from) ?? byId(hoveredBranchNode) ?? byId(selected);
+  const owner = byId(branchLink?.from) ?? byId(hoveredBranchNode) ?? byId(selected);
+  // Draft text has not been accepted as a node yet, so no branch buttons.
+  return owner?.draft ? null : owner;
 }
 
 function branchArrowPoint(node, side) {
@@ -1661,6 +1767,7 @@ function render() {
     element.style.cursor = '';
     item.node = node;
     element.classList.toggle('main', usesRootStyle(node));
+    element.classList.toggle('draft', Boolean(node.draft));
     element.classList.toggle('media', Boolean(node.media));
     element.classList.toggle('web-card', Boolean(node.content?.web));
     element.classList.toggle('code-card', Boolean(node.content?.code));
@@ -1674,7 +1781,7 @@ function render() {
     element.setAttribute('aria-pressed', String(node.id === selected || multiple.has(node.id)));
     element.setAttribute('aria-label', labelOf(node));
     if (edit?.id !== node.id) {
-      title.textContent = labelOf(node);
+      title.textContent = node.draft ? draftText(node) : labelOf(node);
       if (node.media) renderMedia(item);
       else if (node.content?.web) renderWebCard(item);
       else if (node.content?.code) renderCodeCard(item);
@@ -1750,6 +1857,7 @@ function codeAll(ids) {
     const text = (content.note?.trim() || node.title || '').trim();
     node.content = { ...content, code: { ...content, text } };
     delete node.frameSize;
+    delete node.draft;
   }
   persist();
   render();
@@ -2111,6 +2219,13 @@ board.addEventListener('click', event => {
   if (branchLink) {
     finishBranchLink(id, worldPoint(event));
     return;
+  }
+  // A pasted draft becomes a real node when it is clicked (that is the second
+  // step of the paste); clicking it again only selects it like any node.
+  const clicked = id && byId(id);
+  if (clicked?.draft && !event.shiftKey && !event.ctrlKey && !event.metaKey && !selectionMode) {
+    delete clicked.draft;
+    persist();
   }
   shownComment = id && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey ? id : null;
   if (id) {
@@ -3225,7 +3340,7 @@ $('projects').addEventListener('click', () => {
   $('projects').setAttribute('aria-expanded', String(!list.hidden));
   renderProjects();
 });
-const onlineThemes = ['brutalist', 'macintosh', 'bauhaus'];
+const onlineThemes = ['brutalist', 'macintosh'];
 for (const [id, theme] of Object.entries(themes)) {
   if (onlineEdition && !onlineThemes.includes(id)) continue;
   const choice = actionButton(theme.label, () => {
@@ -3238,10 +3353,6 @@ for (const [id, theme] of Object.entries(themes)) {
   $('theme-list').append(choice);
 }
 if (onlineEdition) {
-  const hint = document.createElement('p');
-  hint.className = 'theme-hint';
-  hint.textContent = '这三套主题内置在页面里，可以随时切换。';
-  $('theme-list').append(hint);
   const themeFolder = $('theme-folder');
   if (themeFolder) themeFolder.hidden = true;
 }
@@ -4641,7 +4752,25 @@ function renderCodeCard(item) {
     item.codeContent = document.createElement('div');
     item.codeContent.className = 'code-content';
   }
-  if (item.codeContent.textContent !== text) item.codeContent.textContent = text;
+  if (item.codeText !== text) {
+    item.codeText = text;
+    const ranges = codeCommentRanges(text);
+    if (!ranges.length) item.codeContent.textContent = text;
+    else {
+      const fragment = document.createDocumentFragment();
+      let at = 0;
+      for (const [start, end] of ranges) {
+        if (start > at) fragment.append(text.slice(at, start));
+        const comment = document.createElement('span');
+        comment.className = 'code-comment';
+        comment.textContent = text.slice(start, end);
+        fragment.append(comment);
+        at = end;
+      }
+      if (at < text.length) fragment.append(text.slice(at));
+      item.codeContent.replaceChildren(fragment);
+    }
+  }
   if (item.codeContent.parentElement !== item.element) item.element.replaceChildren(item.codeContent);
 }
 
@@ -4736,13 +4865,13 @@ function addWebNode(result, { x, y }) {
   focusBoard();
 }
 
-// Plain text or code dropped/pasted onto the board becomes a normal text
-// node. Backtick can then turn it into a code card in one step.
+// Plain text or code dropped/pasted onto the board waits as an unboxed draft.
+// Clicking it makes a normal text node; Backquote turns it into a code card.
 function addTextNode(text, mapId, point) {
   const destination = workspace.maps.find(item => item.id === mapId);
   text = String(text ?? '').trim();
   if (!destination || !text) return null;
-  const node = { id: uid(), ...point, title: text.split('\n')[0].slice(0, 46), color: 0,
+  const node = { id: uid(), ...point, title: text.split('\n')[0].slice(0, 46), color: 0, draft: true,
     frameSize: { ...newTextFrame }, content: { note: text } };
   destination.nodes.push(node);
   persist();
