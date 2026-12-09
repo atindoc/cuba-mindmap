@@ -677,10 +677,14 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   color: inherit; font-weight: inherit; text-decoration: none; overflow-wrap: normal;
   word-break: normal;
 }
+.styled-web-link .web-card-title { white-space: normal; }
 .styled-web-link.web-link-only .web-card-title { white-space: nowrap; }
-.styled-web-link .web-card-title { white-space: nowrap; }
-.styled-web-link .web-card-content { width: 100%; }
-.styled-web-link.web-link-only .web-card-content { max-height: none; overflow: visible; }
+/* A captured link keeps the source's full text: never clamp the excerpt or
+   hide overflow, so the card shows exactly what the drag preview showed. */
+.styled-web-link .web-card-content { width: 100%; max-height: none; overflow: visible; }
+.styled-web-link .web-card-content :is(strong, p) {
+  display: block; -webkit-line-clamp: unset; overflow: visible;
+}
 .styled-web-link .web-card-content :is(small, p) { opacity: 1; }
 .styled-web-link.web-link-only .web-card-content p { white-space: nowrap; }
 
