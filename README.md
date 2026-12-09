@@ -96,7 +96,7 @@ python3 build-web.py
 python3 -m http.server 8000 --directory web
 ```
 
-`build-web.py` 从 `dist/` 复制共享脚本、样式和主题资源，并写入 `web/`，但不会包含 `blog-index.js` 或 `config.js`。`web/index.html` 是单独维护的在线版页面，也是生成目录里唯一需要提交的文件。部署时把整个 `web/` 目录同步到服务器的静态目录即可，不需要 Node 服务或反向代理。
+在线版与本地版是两份独立源码：在线版只改 `web/`（`index.html`、`app.js`、`style.css`），本地桌面版仍是 `dist/`，在线版的修改不会影响本地版。`build-web.py` 只从 `dist/` 同步 `icon.svg`、`theme/` 和 `vendor/` 这些共享静态资源，不会覆盖 `web/app.js` 与 `web/style.css`，也不会包含 `blog-index.js` 或 `config.js`。部署时把整个 `web/` 目录同步到服务器的静态目录即可，不需要 Node 服务或反向代理。
 
 `serve.py` 仍然服务于 `dist/`，用于本地调试桌面版的网页面板；这个本地服务提供 `/api/search` 搜索代理，适合以 `file://` 打开页面时使用。
 
@@ -186,7 +186,7 @@ python3 index-blog.py /path/to/MyBlog/public \
 
 ## 实现
 
-画布由 HTML、CSS 和 Canvas 构成，网页版本无需前端构建。节点与连线使用 DOM 叠加在 Canvas 墨迹之上，因此标题可以直接编辑、图片和视频可以原生交互。桌面端使用 GTK 和独立的 WebKitGTK 网页面板，把搜索结果、博客文章和思维导图放在同一窗口；在线版由 `build-web.py` 从共享的 `dist/` 资源生成独立的 `web/` 静态目录。
+画布由 HTML、CSS 和 Canvas 构成，网页版本无需前端构建。节点与连线使用 DOM 叠加在 Canvas 墨迹之上，因此标题可以直接编辑、图片和视频可以原生交互。桌面端使用 GTK 和独立的 WebKitGTK 网页面板，把搜索结果、博客文章和思维导图放在同一窗口；在线版是 `web/` 下独立维护的静态站点，只从 `dist/` 取用主题、图标等共享资源。
 
 技术标识保持稳定：桌面入口为 `app.cuba.MindMap`，命令与应用目录为 `cuba-mindmap`，数据目录为 `cuba`。显示名称统一为 **Cuba**。
 
