@@ -73,7 +73,7 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 #key-list button { border-radius: 5px; border: 1px solid var(--line); font: 13px ui-monospace, monospace; background: #f8f2e7; padding: 4px 7px; }
 #key-list button[aria-pressed="true"] { color: var(--focus); border-color: var(--focus); }
 #key-status { margin-bottom: 0; font-size: 13px; color: #85463c; }
-.settings-dialog { width: min(560px, calc(100% - 24px)); overflow: auto; }
+.settings-dialog { width: min(560px, calc(100% - 24px)); max-height: calc(100% - 26px - 3vh); overflow: auto; translate: 0 -3vh; }
 .settings-shell { display: flex; gap: 14px; align-items: stretch; min-height: 290px; }
 .settings-nav { display: flex; flex: none; flex-direction: column; gap: 2px; width: 118px; padding-right: 10px; border-right: 1px solid var(--line); }
 .settings-nav-item {
@@ -93,6 +93,8 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 .settings-radio { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .settings-radio:hover, .settings-entry:hover, .settings-row:hover { background: #f0e7df; }
 .settings-radio[aria-checked="true"] { background: #f2e9db; }
+.settings-engine-icon { display: inline-flex; flex: none; color: #6f5f55; }
+.settings-engine-icon svg { width: 17px; height: 17px; }
 .settings-check { display: inline-flex; margin-left: auto; color: #95725c; }
 .settings-check svg { width: 15px; height: 15px; }
 .settings-row { padding: 4px 8px; }

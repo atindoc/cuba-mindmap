@@ -53,7 +53,7 @@
             <button id="export-json">JSON (.json)</button>
             <button id="export-cuba">Cuba 项目 (.cuba)</button>
           </div>
-          <button id="other-menu"><span data-icon="more"></span>配置</button>
+          <button id="other-menu"><span data-icon="gear"></span>配置</button>
         </div>
       </details>
       <button class="icon-button" id="undo" aria-label="撤销" title="撤销" data-icon="undo"></button>
@@ -83,7 +83,7 @@
       <strong>在线版说明</strong>
       <button id="online-note-close" class="icon-button" type="button" aria-label="关闭说明" title="关闭说明" data-icon="close"></button>
     </div>
-    <p>在线版是 GitHub Pages 上的静态页面，没有后端，浏览器也不允许网页直接读取 Google、Bing、DuckDuckGo 的结果页，所以在线版只用维基百科的开放接口搜索；桌面版在本地 WebKit 引擎里打开站点，可以选择 Google、Bing、DuckDuckGo 或维基百科。</p>
+    <p>在线版是静态页面，没有后端，浏览器也不允许网页直接读取 Google、Bing、DuckDuckGo 的结果页，所以在线版只用 Wikipedia 的开放接口搜索；桌面版在本地 WebKit 引擎里打开站点，可以选择 Google、Bing、DuckDuckGo 或 Wikipedia。</p>
     <p>想要完整的本地体验，请下载桌面版：</p>
     <p class="online-note-links">
       <a href="https://github.com/atindoc/cuba-mindmap/raw/main/release/cuba-mindmap-0.1.0-1-any.pkg.tar.zst" download target="_blank" rel="noreferrer">下载 Arch Linux 安装包</a>
@@ -114,7 +114,7 @@
         <section class="settings-page" id="settings-page-search" role="tabpanel" aria-labelledby="settings-tab-search" tabindex="0">
           <h2>搜索引擎</h2>
           <div id="other-engines" class="settings-list" role="radiogroup" aria-label="搜索引擎"></div>
-          <p class="server-hint" data-online-only>在线版只提供维基百科：静态页面没有后端中转，浏览器也无法直接读取 Google、Bing、DuckDuckGo 的结果页。桌面版可选这四个引擎。</p>
+          <p class="server-hint" data-online-only>在线版只提供 Wikipedia 搜索；桌面版可选 Google、Bing、DuckDuckGo 和 Wikipedia。</p>
           <details id="search-address" class="settings-more">
             <summary>搜索地址</summary>
             <p class="server-hint" id="browse-mode-note"></p>
@@ -153,7 +153,7 @@
           <div class="issues-body">
             <p>在线版提供思维导图编辑、媒体拖拽、Zen mode 和项目导出。下面是一些已知限制：</p>
             <ul class="settings-bullets">
-              <li data-online-only>在线版是 GitHub Pages 上的静态页面，只提供维基百科搜索。原因是它没有后端可以中转搜索结果，浏览器的同源策略也不允许网页直接读取 Google、Bing、DuckDuckGo 的结果页；维基百科提供公开的跨域接口，所以在线版改用它。桌面版在本地 WebKit 里打开站点，可选这四个引擎。</li>
+              <li data-online-only>在线版是静态页面，只提供 Wikipedia 搜索。原因是它没有后端可以中转搜索结果，浏览器的同源策略也不允许网页直接读取 Google、Bing、DuckDuckGo 的结果页；Wikipedia 提供公开的跨域接口，所以在线版改用它。桌面版在本地 WebKit 里打开站点，可选这四个引擎。</li>
               <li>允许跨来源读取的图片和视频会打包进项目；拒绝读取的媒体只记录原网址，离线时可能打不开。</li>
               <li data-online-only>在线版只提供三套主题。桌面版会读取 <code>theme</code> 文件夹，可以安装或自己编写主题。</li>
               <li>快捷键可能被浏览器、输入法或扩展占用，可以在「快捷键」页改成别的按键。</li>

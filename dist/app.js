@@ -30,6 +30,8 @@ const icons = {
   link: '<path d="m10 13 4-4m-5 7-2 2a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0m2-1 2-2a3.5 3.5 0 0 1 5 5l-4 4a3.5 3.5 0 0 1-5 0"/>',
   book: '<path d="M12 6c-2-2-5-2-9-1v14c4-1 7-1 9 1 2-2 5-2 9-1V5c-4-1-7-1-9 1zm0 0v14"/>',
   gear: '<path d="m10 2 4 0 .6 2.6 1.4.6 2.3-1.4 2.8 2.8-1.4 2.3.6 1.4 2.7.7v3l-2.7.7-.6 1.4 1.4 2.3-2.8 2.8-2.3-1.4-1.4.6-.6 2.6h-4l-.6-2.6-1.4-.6-2.3 1.4-2.8-2.8 1.4-2.3-.6-1.4L1 14v-3l2.7-.7.6-1.4-1.4-2.3 2.8-2.8L8 5.2l1.4-.6z"/><circle cx="12" cy="12.5" r="3.5"/>',
+  globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.4 3.8 5.3 3.8 8.5S14.5 18.1 12 20.5C9.5 18.1 8.2 15.2 8.2 12S9.5 5.9 12 3.5Z"/>',
+  compass: '<circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8z"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.8" r=".9" fill="currentColor" stroke="none"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   keyboard: '<rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M6.5 9h.1m3.5 0h.1m3.6 0h.1m3.6 0h.1M6.5 12.5h.1m3.5 0h.1m3.6 0h.1m3.6 0h.1M8 15.5h8"/>',
@@ -3005,11 +3007,12 @@ function setSelectionMode(enabled) {
   $('select-lasso').setAttribute('aria-pressed', String(enabled && selectionTool === 'lasso'));
   board.classList.toggle('selecting', enabled);
 }
-const searchEngines = { google: 'Google', bing: 'Bing', duckduckgo: 'DuckDuckGo', wikipedia: '维基百科' };
+const searchEngines = { google: 'Google', bing: 'Bing', duckduckgo: 'DuckDuckGo', wikipedia: 'Wikipedia' };
+const searchEngineIcons = { google: 'globe', bing: 'search', duckduckgo: 'compass', wikipedia: 'book' };
 function searchEngine() {
-  // GitHub Pages only serves static files, and a browser page cannot read
-  // Google/Bing/DuckDuckGo result pages directly, so the online edition
-  // searches Wikipedia's open API instead of depending on a proxy.
+  // A static page cannot read Google/Bing/DuckDuckGo result pages directly,
+  // so the online edition searches Wikipedia's open API instead of depending
+  // on a proxy.
   if (onlineEdition) return 'wikipedia';
   return Object.hasOwn(searchEngines, workspace.searchEngine) ? workspace.searchEngine : 'bing';
 }
@@ -3305,7 +3308,10 @@ function drawOtherDialog() {
     option.className = 'settings-radio';
     option.setAttribute('role', 'radio');
     option.setAttribute('aria-checked', String(searchEngine() === id));
-    option.textContent = label;
+    const symbol = document.createElement('span');
+    symbol.className = 'settings-engine-icon';
+    symbol.innerHTML = icon(searchEngineIcons[id] || 'search');
+    option.append(symbol, document.createTextNode(label));
     if (searchEngine() === id) {
       const mark = document.createElement('span');
       mark.className = 'settings-check';
@@ -4271,12 +4277,12 @@ function drawBrowseDialog() {
   $('browse-mode-note').textContent = native
     ? '桌面版：直接在本机 WebKit 引擎里打开网站，不经过任何搜索服务器。'
     : onlineEdition
-      ? '在线版：GitHub Pages 只托管静态文件，没有后端可以中转搜索结果；浏览器也不允许网页直接读取 Google、Bing、DuckDuckGo 的结果页，所以这里只使用维基百科的开放接口。'
+      ? '在线版使用 Wikipedia 的开放接口搜索，不需要搜索地址。'
       : '当前在浏览器里打开本地文件，搜索需要经过一台代理服务器。';
   $('browse-mode-detail').textContent = native
     ? '网页、博客和搜索结果都在本地打开，无需配置搜索地址。'
     : onlineEdition
-      ? '维基百科结果由 Wikipedia 直接返回，不需要搜索地址；桌面版可选 Google、Bing 和 DuckDuckGo。'
+      ? '桌面版可选 Google、Bing、DuckDuckGo 和 Wikipedia。'
       : '当前搜索地址：' + (custom || defaultSearchEndpoint());
   $('server-form').hidden = !proxy;
   $('reset-server').hidden = !proxy || !custom;
