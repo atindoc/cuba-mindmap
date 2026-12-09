@@ -1440,9 +1440,10 @@ function layoutPhotos() {
         const availableHeight = Math.max(anchor.width * 1.6, anchor.height * 1.2) * (open ? 1.15 : 1);
         const scale = code ? Math.min(1, availableWidth / photo.width) : Math.min(availableWidth / photo.width, availableHeight / photo.height);
         const width = photo.width * scale, height = photo.height * scale;
-        // A lone photo slips behind the card's top edge to read as collected;
-        // a whole row stays fully visible above the card.
-        const tuck = photos.length === 1 && !open ? Math.min(height * .28, anchor.height * .55) : 0;
+        // Every photo slips behind the card's top edge so even a wide row
+        // reads as collected into the node. Only the row touching the card is
+        // tucked; rows stacked above it keep clear of each other.
+        const tuck = !open && index === 0 ? Math.min(height * .28, anchor.height * .55) : 0;
         const caption = open ? visibleCaptionHeight(photo) * scale : 0;
         const center = columnLeft + cellWidth / 2;
         columnLeft += cellWidth + gap;
