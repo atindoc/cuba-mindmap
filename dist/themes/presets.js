@@ -7,13 +7,6 @@ globalThis.cubaThemes = {
     font: '"Noto Serif CJK SC", Georgia, serif', shape: 'round', rootShape: 'ellipse',
     pigment: 'solid', width: 1.55, fillOpacity: .57,
   },
-  botanical: {
-    label: 'Botanical · 植物学', paper: '#f6f5eb', grid: 'grain', texture: '#c4ceaf', text: '#354d3b',
-    ink: ['#354d3b', '#5d7952', '#476856', '#7a6946', '#617a49'],
-    fill: ['#d4dfc2', '#94aa80', '#b3c2a1', '#d2c7a4', '#a9bf87'],
-    font: '"Noto Serif CJK SC", "Palatino", Georgia, serif', shape: 'underline', rootShape: 'ellipse',
-    pigment: 'brush', width: 1.15, trunkWidth: 2.8,
-  },
   metro: {
     label: 'Metro · 地铁线路', paper: '#f8fafc', grid: 'blank', texture: '#dbe3ec', text: '#17283b',
     ink: ['#d24443', '#2873af', '#1d855c', '#b77e17', '#7747a7'],

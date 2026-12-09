@@ -10,8 +10,11 @@ import time
 import uuid
 import re
 import sys
+from html import escape
+from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, build_opener
 
 try:
     import gi
@@ -27,6 +30,128 @@ except (ImportError, ValueError) as error:
 ASSETS = Path(__file__).resolve().with_name("dist")
 APP_URI = (ASSETS / "index.html").as_uri()
 APP_DATA = Path(GLib.get_user_data_dir()) / "cuba"
+PUBLISHER_STREAM = re.compile(r"https://media\.bjnews\.com\.cn/video/[^\s?#]+\.(?:m3u8|mp4)(?:\?[^\s#]*)?")
+
+
+# Search engines often put the original video URL in result metadata instead
+# of the draggable thumbnail or its link to the search engine's player.
+BROWSER_DRAG = r"""
+document.addEventListener('dragstart', event => {
+  const transfer = event.dataTransfer;
+  const target = event.target;
+  if (!event.isTrusted || !(target instanceof Element) || !transfer) return;
+  const send = payload => window.webkit.messageHandlers.cubaBrowserDrag.postMessage(JSON.stringify(payload));
+  send(null);
+  const absolute = value => {
+    try {
+      const url = value && new URL(value, location.href);
+      return url && /^https?:$/.test(url.protocol) ? url.href : '';
+    } catch { return ''; }
+  };
+  const publisherURL = value => {
+    const original = absolute(value);
+    if (!original) return '';
+    const link = new URL(original);
+    if (!/(^|\.)bing\.com$/.test(link.hostname)) return original;
+    const encoded = link.searchParams.get('u');
+    if (encoded?.startsWith('a1')) {
+      try { return absolute(atob(encoded.slice(2).replace(/-/g, '+').replace(/_/g, '/'))); }
+      catch { return ''; }
+    }
+    return absolute(link.searchParams.get('rurl') || link.searchParams.get('url')) || original;
+  };
+  let image = target.closest('img') || target.querySelector('img');
+  const video = target.closest('video') || target.querySelector('video');
+  const link = target.closest('a[href]');
+  let poster = absolute(image?.currentSrc || image?.getAttribute('src') || video?.poster);
+  const direct = absolute(video?.currentSrc || video?.getAttribute('src') || video?.querySelector('source')?.src);
+  let url = direct, source = location.href, title = image?.alt || document.title, page = false, info;
+  if (/(^|\.)bing\.com$/.test(location.hostname)) {
+    const result = target.closest('[id^="mc_vtvc_video"], .mc_vtvc') || target.closest('.b_algo, .vrh');
+    const thumbnail = image || result?.querySelector('img[data-src-hq], img');
+    const videoPoster = absolute(thumbnail?.getAttribute('data-src-hq') || thumbnail?.currentSrc ||
+      thumbnail?.getAttribute('data-src') || thumbnail?.getAttribute('src')) || poster;
+    const videoData = target.closest('[vrhm]') || result?.querySelector('[vrhm]');
+    let metadata = {};
+    try { metadata = JSON.parse(videoData?.getAttribute('vrhm') || '{}') || {}; }
+    catch { /* The result heading can still provide the publisher URL. */ }
+    const heading = result?.querySelector('h2 a[href], h3 a[href]');
+    const videoTitle = result?.querySelector('.mc_vtvc_title, .mc_vtvc_t, [data-video-title]');
+    const publisher = publisherURL(metadata.murl || metadata.rurl || metadata.purl || heading?.href || link?.href);
+    const newsVideo = /^https:\/\/(?:www\.)?bjnews\.com\.cn\/detail\/\d+\.html(?:[?#]|$)/i.test(publisher)
+      && /视频/.test(heading?.textContent || image?.alt || '');
+    const videoResult = videoData || target.closest('[data-videoid], .b_video, .b_vid, .vrh, .vthumb') ||
+      /(?:[=?]|%3a)OVP[.:%]|\/videos\/(?:riverview|watch)\//i.test(videoPoster + ' ' + (link?.href || ''));
+    if (publisher && (newsVideo || videoResult)) {
+      // Bing can expose a short hover preview as a video element. Prefer the publisher.
+      url = source = publisher;
+      image = thumbnail;
+      poster = videoPoster;
+      title = metadata.vt || videoTitle?.textContent?.trim() || heading?.textContent?.trim() || title;
+      const blocks = [...(result?.querySelectorAll('.mc_vtvc_meta_block, [data-video-meta]') || [])];
+      const lines = blocks.flatMap(block => block.innerText.split(/\n+/)).map(text => text.trim()).filter(Boolean);
+      const meta = result?.querySelector('.mc_vtvc_meta, .b_caption cite');
+      if (!lines.length && meta?.innerText) lines.push(...meta.innerText.split(/\n+/));
+      const titleStyle = (videoTitle || heading) && getComputedStyle(videoTitle || heading);
+      const metaStyle = (blocks[0] || meta) && getComputedStyle(blocks[0] || meta);
+      info = { title, lines: [...new Set(lines)], duration: metadata.du || result?.querySelector('.mc_vtvc_length, .vtime')?.textContent?.trim(),
+        fontFamily: titleStyle?.fontFamily, titleSize: titleStyle?.fontSize, metaSize: metaStyle?.fontSize,
+      };
+      page = !/\.(?:mp4|m4v|webm|ogv|mov|m3u8)(?:[?#]|$)/i.test(url);
+    } else url = '';
+  }
+  let payload;
+  if (url) {
+    const bounds = (image || video)?.getBoundingClientRect();
+    payload = { kind: 'video', url, source, page, poster, title, info, width: bounds?.width, height: bounds?.height };
+  } else if (image && poster) {
+    const { width, height } = image.getBoundingClientRect();
+    payload = { kind: 'image', url: poster, source: location.href, width, height, title: image.alt };
+    if (image.naturalWidth && width > 0 && height > 0) {
+      try {
+        const preview = document.createElement('canvas');
+        const scale = Math.min(1, 380 / width, 380 / height);
+        preview.width = Math.max(1, Math.round(width * scale));
+        preview.height = Math.max(1, Math.round(height * scale));
+        preview.getContext('2d').drawImage(image, 0, 0, preview.width, preview.height);
+        payload.preview = preview.toDataURL('image/jpeg', .84);
+      } catch { /* The canvas can preload the public image if the publisher disallows pixel access. */ }
+    }
+  } else if (link && link.textContent.trim()) {
+    url = publisherURL(link.href);
+    if (!url) return;
+    const result = link.closest('.b_algo, .result, .g');
+    const site = result?.querySelector('cite');
+    const excerpt = result?.querySelector('.b_caption p, .result__snippet, .VwiC3b');
+    const rects = [site, link, excerpt].filter(Boolean).map(element => element.getBoundingClientRect());
+    const width = Math.max(...rects.map(rect => rect.right)) - Math.min(...rects.map(rect => rect.left));
+    const height = Math.max(...rects.map(rect => rect.bottom)) - Math.min(...rects.map(rect => rect.top));
+    const copyStyle = element => {
+      if (!element) return null;
+      const style = getComputedStyle(element);
+      return { color: style.color, fontFamily: style.fontFamily, fontSize: style.fontSize,
+        fontWeight: style.fontWeight, fontStyle: style.fontStyle, textDecorationLine: style.textDecorationLine };
+    };
+    const walker = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+    const runs = [];
+    for (let text = walker.nextNode(); text && runs.length < 64; text = walker.nextNode()) {
+      const style = copyStyle(text.parentElement);
+      if (style.textDecorationLine === 'none') style.textDecorationLine = getComputedStyle(link).textDecorationLine;
+      runs.push({ text: text.nodeValue, ...style });
+    }
+    payload = { kind: 'web', url, title: link.textContent.trim(), width, height, runs,
+      site: site?.textContent?.trim(), siteStyle: copyStyle(site),
+      text: excerpt?.textContent?.trim(), excerptStyle: copyStyle(excerpt),
+    };
+  }
+  if (!payload) return;
+  const type = payload.kind === 'web' ? 'application/x-cuba-web' : 'application/x-cuba-media';
+  transfer.setData(type, JSON.stringify(payload));
+  transfer.setData('text/uri-list', payload.url);
+  if (payload.kind === 'video') transfer.setData('text/plain', payload.url);
+  send(payload);
+}, true);
+"""
 
 
 def web_url(value):
@@ -85,12 +210,74 @@ def transferred_paths(mime, data):
     return paths
 
 
+class PublisherVideo(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.stream = None
+        self.in_video = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "video":
+            self.in_video = True
+        if not self.stream and (tag == "video" or tag == "source" and self.in_video):
+            src = dict(attrs).get("src", "")
+            if PUBLISHER_STREAM.fullmatch(src):
+                self.stream = src
+
+    def handle_endtag(self, tag):
+        if tag == "video":
+            self.in_video = False
+
+
+class NoVideoRedirects(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def resolve_publisher_video(value):
+    match = re.fullmatch(r"https://(?:www\.)?bjnews\.com\.cn/detail/(\d+)\.html(?:[?#][^\s]*)?", value)
+    if not match:
+        return None
+    page = "https://www.bjnews.com.cn/detail/" + match[1] + ".html"
+    opener = build_opener(NoVideoRedirects())
+    with opener.open(page, timeout=8) as response:
+        parser = PublisherVideo()
+        parser.feed(response.read(2 * 1024 * 1024).decode("utf-8", errors="replace"))
+    return parser.stream
+
+
+def publisher_player_html(stream):
+    library = (ASSETS / "vendor" / "hls.light.min.js").read_text(encoding="utf-8")
+    return f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>视频播放器</title>
+<style>
+body {{ margin: 0; display: grid; place-items: center; min-height: 100vh; background: #171717; color: #fff; }}
+video {{ width: 100%; max-height: 95vh; }}
+</style>
+<video controls autoplay playsinline data-source="{escape(stream, quote=True)}"></video>
+<p hidden id="error">视频流加载失败</p>
+<script>{library}</script>
+<script>
+const player = document.querySelector('video');
+const source = player.dataset.source;
+const report = () => {{ document.getElementById('error').hidden = false; }};
+player.addEventListener('error', report);
+if (Hls.isSupported()) {{
+  const hls = new Hls({{ enableWorker: false, preferManagedMediaSource: false }});
+  hls.on(Hls.Events.ERROR, (_event, error) => {{ if (error.fatal) report(); }});
+  hls.attachMedia(player);
+  hls.loadSource(source);
+}} else player.src = source;
+</script></html>"""
+
+
 def media_sources(paths):
     files = []
     for path in paths:
         ext = path.suffix[1:].lower()
         mime = "video/mp4" if ext in {"mp4", "m4v"} else mimetypes.guess_type(path.name)[0] or ""
-        if path.is_file() and (mime.startswith("image/") or mime == "video/mp4" or ext in RASTER_CODERS):
+        if path.is_file() and (mime.startswith("image/") or mime.startswith("video/") or ext in RASTER_CODERS):
             files.append((path.name, mime or "application/octet-stream", lambda path=path: path.open("rb")))
     return files
 
@@ -124,13 +311,27 @@ class Cuba(Gtk.Application):
         self.canvas.connect("key-press-event", self.record_paste_key)
         self.native_drops = {}
         self.canvas.connect("drag-motion", self.file_drag_motion)
+        self.canvas.connect("drag-drop", self.mark_browser_drop)
         self.canvas.connect("drag-drop", self.receive_file_drop)
         self.canvas.connect("drag-data-received", self.receive_drop_data)
         self.canvas.connect("decide-policy", self.workspace_policy)
 
         self.browser = WebKit2.WebView.new_with_context(WebKit2.WebContext.new_ephemeral())
+        self.browser_mode = None
+        self.browser_gesture_required = self.browser.get_settings().get_media_playback_requires_user_gesture()
+        browser_content = self.browser.get_user_content_manager()
+        browser_content.register_script_message_handler("cubaBrowserDrag")
+        browser_content.connect("script-message-received::cubaBrowserDrag", self.receive_browser_drag)
+        browser_content.add_script(WebKit2.UserScript.new(
+            BROWSER_DRAG, WebKit2.UserContentInjectedFrames.TOP_FRAME,
+            WebKit2.UserScriptInjectionTime.START, None, None
+        ))
         self.browser.connect("decide-policy", self.browser_policy)
         self.browser.connect("notify::uri", self.update_address)
+        self.browser.connect("drag-begin", self.begin_browser_drag)
+        self.browser.connect("drag-end", self.end_browser_drag)
+        self.browser_dragging = False
+        self.browser_drop_on_canvas = False
         self.address = Gtk.Entry(activates_default=False, hexpand=True)
         self.address.set_placeholder_text("网址")
         self.address.connect("activate", lambda entry: self.navigate(entry.get_text().strip()))
@@ -159,8 +360,11 @@ class Cuba(Gtk.Application):
         self.query.get_style_context().add_provider(self.search_style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         self.set_search_theme({})
 
-        bar = Gtk.Box(spacing=4)
+        bar = self.browser_bar = Gtk.Box(spacing=4)
         bar.set_border_width(6)
+        back_to_canvas = Gtk.Button(label="返回画布")
+        back_to_canvas.connect("clicked", lambda *_: self.close_browser())
+        bar.pack_start(back_to_canvas, False, False, 0)
         for icon, name, action in (
             ("go-previous-symbolic", "后退", self.browser.go_back),
             ("go-next-symbolic", "前进", self.browser.go_forward),
@@ -169,22 +373,20 @@ class Cuba(Gtk.Application):
             bar.pack_start(self.button(icon, name, action), False, False, 0)
         bar.pack_start(self.address, True, True, 0)
         self.panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.panel.set_margin_top(53)
+        self.panel.set_halign(Gtk.Align.FILL)
+        self.panel.set_valign(Gtk.Align.FILL)
         self.panel.pack_start(bar, False, False, 0)
         self.panel.pack_start(self.browser, True, True, 0)
 
-        self.split = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL, wide_handle=True)
-        self.split.pack1(self.canvas, True, False)
-        self.split.pack2(self.panel, False, True)
-        self.panel.connect("size-allocate", self.size_search_to_panel)
-        overlay = Gtk.Overlay()
-        overlay.add(self.split)
-        overlay.add_overlay(self.search_tools)
-        overlay.connect("size-allocate", self.size_search_when_closed)
+        self.workspace_view = Gtk.Overlay()
+        self.workspace_view.add(self.canvas)
+        self.workspace_view.add_overlay(self.panel)
+        self.workspace_view.add_overlay(self.search_tools)
+        self.workspace_view.connect("size-allocate", self.size_search_tools)
         window = Gtk.ApplicationWindow(application=self, title="Cuba")
         window.set_icon_from_file(str(ASSETS / "icon.svg"))
         window.set_default_size(1280, 820)
-        window.add(overlay)
+        window.add(self.workspace_view)
         window.show_all()
         self.panel.hide()
         self.canvas.load_uri(APP_URI)
@@ -229,6 +431,20 @@ class Cuba(Gtk.Application):
                 else:
                     self.canvas.execute_editing_command("Paste")
                 return
+            bing = payload.get("bingSearch")
+            if isinstance(bing, str) and bing.strip():
+                self.navigate("https://www.bing.com/search?" + urlencode({"q": bing.strip()[:2000]}), "bing")
+                return
+            stream = payload.get("playPublisherStream")
+            if isinstance(stream, str) and PUBLISHER_STREAM.fullmatch(stream):
+                self.show_browser()
+                self.browser.get_settings().set_media_playback_requires_user_gesture(False)
+                self.browser.load_html(publisher_player_html(stream), stream)
+                return
+            video = payload.get("publisherVideo")
+            if isinstance(video, dict):
+                self.resolve_video(video)
+                return
             preview = payload.get("imagePreview")
             if isinstance(preview, dict):
                 self.convert_preview(preview)
@@ -242,7 +458,7 @@ class Cuba(Gtk.Application):
                 if isinstance(controls.get("term"), str) and self.query.get_text() != controls["term"]:
                     self.query.set_text(controls["term"])
                 self.inherit_button.set_visible(controls.get("inherit") is True)
-                self.close_button.set_visible(bool(self.search_mode) or self.panel.get_visible())
+                self.close_button.set_visible(bool(self.search_mode))
                 if controls.get("focus") is True:
                     self.query.grab_focus()
                 return
@@ -262,6 +478,30 @@ class Cuba(Gtk.Application):
             if isinstance(payload.get("term"), str):
                 self.query.set_text(payload["term"])
             self.navigate(payload.get("url"))
+
+    def receive_browser_drag(self, _manager, message):
+        try:
+            payload = json.loads(message.get_js_value().to_string())
+        except (ValueError, TypeError):
+            return
+        if payload is None:
+            self.call_canvas("cubaRememberBrowserDrag", [None])
+        elif isinstance(payload, dict) and web_url(payload.get("url")):
+            self.call_canvas("cubaRememberBrowserDrag", [payload])
+
+    def resolve_video(self, video):
+        token, url = video.get("token"), video.get("url")
+        if not isinstance(token, str) or not isinstance(url, str):
+            return
+
+        def worker():
+            try:
+                stream = resolve_publisher_video(url)
+            except (OSError, ValueError):
+                stream = None
+            GLib.idle_add(self.call_canvas, "cubaPublisherVideoReady", [token, stream])
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def record_paste_key(self, _widget, event):
         if event.state & Gdk.ModifierType.CONTROL_MASK and Gdk.keyval_to_lower(event.keyval) == Gdk.KEY_v:
@@ -431,30 +671,65 @@ class Cuba(Gtk.Application):
             f"entry {{ {decoration} box-shadow: none; min-height: 34px; color: {ink}; }}".encode()
         )
 
-    def size_search_to_panel(self, panel, allocation):
-        if panel.get_visible() and allocation.width > 100:
-            self.search_tools.set_size_request(allocation.width - 24, -1)
+    def size_search_tools(self, _overlay, allocation):
+        if self.browser_mode == "bing":
+            width = min(1020, max(1, allocation.width - 24), max(620, round(allocation.width * .72)))
+            self.panel.set_size_request(width, -1)
+            self.search_tools.set_size_request(width, -1)
+        else:
+            self.panel.set_size_request(-1, -1)
+            self.search_tools.set_size_request(max(80, min(556, allocation.width // 2 - 24)), -1)
 
-    def size_search_when_closed(self, _overlay, allocation):
+    def show_browser(self, mode="page"):
+        self.browser_mode = mode
+        search_panel = mode == "bing"
+        self.panel.set_halign(Gtk.Align.END if search_panel else Gtk.Align.FILL)
+        self.panel.set_margin_top(53 if search_panel else 0)
+        self.panel.set_margin_end(12 if search_panel else 0)
+        self.panel.set_opacity(1)
+        self.workspace_view.set_overlay_pass_through(self.panel, False)
+        self.browser_bar.set_visible(not search_panel)
+        self.search_tools.set_visible(search_panel)
+        self.size_search_tools(self.workspace_view, self.workspace_view.get_allocation())
+        self.panel.show()
+        self.browser.grab_focus()
+
+    def begin_browser_drag(self, _browser, _context):
         if not self.panel.get_visible():
-            self.search_tools.set_size_request(self.default_panel_width(allocation.width) - 24, -1)
+            return
+        self.browser_dragging = True
+        self.browser_drop_on_canvas = False
+        # Keep the source WebView mapped until the GTK drag ends.
+        self.search_tools.hide()
+        self.workspace_view.set_overlay_pass_through(self.panel, True)
+        self.panel.set_opacity(0)
 
-    @staticmethod
-    def default_panel_width(width):
-        return max(80, min(580, width // 2))
+    def mark_browser_drop(self, _canvas, _context, _x, _y, _timestamp):
+        if self.browser_dragging:
+            self.browser_drop_on_canvas = True
+        return False
 
-    def navigate(self, url):
+    def end_browser_drag(self, _browser, _context):
+        if not self.browser_dragging:
+            return
+        self.browser_dragging = False
+        if self.browser_drop_on_canvas:
+            self.dismiss_search()
+        elif self.browser_mode:
+            self.show_browser(self.browser_mode)
+
+    def navigate(self, url, mode="page"):
         if not web_url(url):
             return
-        if not self.panel.get_visible():
-            self.panel.show()
-            width = self.split.get_allocated_width()
-            self.split.set_position(width - self.default_panel_width(width))
+        self.show_browser(mode)
+        self.browser.get_settings().set_media_playback_requires_user_gesture(self.browser_gesture_required)
         self.browser.load_uri(url)
-        self.close_button.show()
 
     def close_browser(self):
+        self.browser_mode = None
         self.panel.hide()
+        self.search_tools.show()
+        self.size_search_tools(self.workspace_view, self.workspace_view.get_allocation())
         self.close_button.set_visible(bool(self.search_mode))
         self.set_drag_source(None)
         self.canvas.grab_focus()
@@ -467,6 +742,12 @@ class Cuba(Gtk.Application):
         url = browser.get_uri()
         if web_url(url):
             self.address.set_text(url)
+            parts = urlsplit(url)
+            host = parts.hostname or ""
+            if self.browser_mode == "bing" and (host == "bing.com" or host.endswith(".bing.com")):
+                query = parse_qs(parts.query).get("q", [""])[0]
+                if query and self.query.get_text() != query:
+                    self.query.set_text(query)
             if self.panel.get_visible():
                 self.set_drag_source(url)
 

@@ -47,11 +47,14 @@ document.querySelectorAll('[data-icon]').forEach(element => {
 const $ = id => document.getElementById(id);
 const board = $('board');
 const layer = $('node-layer');
+const photoLayer = $('collected-photo-layer');
 const ink = $('ink');
 const ctx = ink.getContext('2d');
 const menu = $('menu');
 const catalog = globalThis.cubaBlogIndex ?? [];
 const themes = globalThis.cubaThemes ?? {};
+const defaultTheme = 'brutalist';
+const newTextFrame = { minWidth: 154, minHeight: 66, scale: 1.45 };
 const STORAGE = 'cuba.workspace.v2';
 const LEGACY = 'cuba.map.v1';
 const colors = ['#a36937', '#547e72', '#845c91', '#ae6658', '#57758f'];
@@ -66,15 +69,16 @@ const keys = {
   parent: { label: '选中父节点', bind: 'Shift+Tab' },
   source: { label: '打开／关闭博客', bind: 'B' },
   comment: { label: '编辑节点评论', bind: 'O' },
-  center: { label: '设为编辑中心', bind: 'D' },
+  center: { label: '设为编辑中心', bind: 'Shift+D' },
   search: { label: '用搜索引擎搜索选中节点', bind: 'S' },
   findNode: { label: '在脑图中查找节点', bind: 'F' },
   branchLeft: { label: '分支向左', bind: 'ArrowLeft' },
   branchRight: { label: '分支向右', bind: 'ArrowRight' },
   lasso: { label: '套索', bind: 'L' },
+  copy: { label: '复制节点', bind: 'Ctrl+C' },
   cut: { label: '剪切知识点', bind: 'Ctrl+X' },
   paste: { label: '粘贴知识点', bind: 'Ctrl+V' },
-  remove: { label: '删除选中项', bind: 'Delete' },
+  remove: { label: '删除选中项', bind: 'D' },
 };
 const uid = () => crypto.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 
@@ -124,7 +128,10 @@ function load() {
   let legacy;
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE));
-    if (saved?.maps?.length) return saved;
+    if (saved?.maps?.length) {
+      for (const project of saved.maps) for (const node of project.nodes ?? []) normalizeVideoNode(node);
+      return saved;
+    }
   } catch {
     // Fall back to the legacy map if the workspace cannot be read.
   }
@@ -149,7 +156,12 @@ let branchLink = null;
 let returningBranch = null;
 let pulledPhoto = null;
 let activeTag = null;
+let selectionTarget = null;
 const multiple = new Set();
+function clearMultiple() {
+  multiple.clear();
+  selectionTarget = null;
+}
 let selectionMode = false;
 let menuSelection = false;
 let focusMode = false;
@@ -200,7 +212,7 @@ function replay(redo = false) {
   workspace.current = previous.current;
   map = workspace.maps.find(item => item.id === previous.current) ?? workspace.maps[0];
   selected = activeEdge = clickAnchor = null;
-  multiple.clear();
+  clearMultiple();
   setSelectionMode(false);
   pendingDelete = null;
   hideSidebar();
@@ -241,24 +253,47 @@ labelProbe.setAttribute('aria-hidden', 'true');
 board.append(labelProbe);
 let labelSizes = new WeakMap();
 
+function usesRootStyle(node) { return Boolean(node?.main || node?.rootStyle); }
+
+function nodeScale(node) {
+  return node.media ? clamp((node.media.width ?? 184) / (node.media.captionWidth ?? node.media.width ?? 184), .4, 8)
+    : node.frameSize?.scale ?? 1;
+}
+
 function measure(node, value = labelOf(node)) {
-  if (node.media) return { width: node.media.width ?? 184, height: node.media.height ?? 135 };
+  if (node.media) return {
+    width: node.media.width ?? 184,
+    height: (node.media.height ?? 135) + videoDetailsHeight(node.media.info),
+  };
+  if (node.content?.web) {
+    const { runs, text, site, width: sourceWidth, height: sourceHeight, dragScale = 1 } = node.content.web;
+    const linkOnly = runs?.length && !text && !site;
+    const titleLength = (node.content.web.sourceTitle ?? labelOf(node)).length;
+    const largestFont = linkOnly ? Math.max(16, ...runs.map(run => parseFloat(run.fontSize) || 16)) : 16;
+    const width = (sourceWidth ?? (linkOnly ? clamp(titleLength * largestFont * .9 + 20, 100, 500) : 310)) * dragScale;
+    const height = (sourceHeight ?? (linkOnly ? Math.ceil(largestFont * (titleLength * largestFont > 500 ? 2.8 : 1.5)) + 12 : 126)) * dragScale;
+    return { width: node.frameSize?.width ?? width, height: node.frameSize?.height ?? height, textWidth: width - 20 };
+  }
+  const scale = nodeScale(node);
   const shape = nodePaint(node).shape;
   const manualWidth = Number.isFinite(node.frameSize?.width) ? clamp(node.frameSize.width, 80, 2400) : 0;
   const manualHeight = Number.isFinite(node.frameSize?.height) ? clamp(node.frameSize.height, 36, 2400) : 0;
+  const minWidth = node.frameSize?.minWidth ?? (usesRootStyle(node) ? 184 : 84);
+  const minHeight = node.frameSize?.minHeight ?? (usesRootStyle(node) ? 104 : 45);
   const factor = shape === 'ellipse' ? 1.48 : shape === 'diamond' ? 2 : 1;
-  const key = [mapAppearance().theme, node.main, shape, manualWidth, manualHeight, value].join('\0');
+  const key = [mapAppearance().theme, usesRootStyle(node), shape, manualWidth, manualHeight, minWidth, minHeight, scale, value].join('\0');
   const saved = labelSizes.get(node);
   if (saved?.key === key) return saved.size;
-  labelProbe.classList.toggle('main', Boolean(node.main));
+  labelProbe.classList.toggle('main', usesRootStyle(node));
   // A zero-width space also measures the empty final line while typing.
+  labelProbe.style.setProperty('--content-scale', scale);
   labelProbe.style.maxWidth = manualWidth ? Math.floor((manualWidth - 26) / factor) + 'px' : '';
   labelProbe.textContent = value + '\u200b';
   const textWidth = Math.max(1, Math.ceil(labelProbe.getBoundingClientRect().width));
   const textHeight = labelProbe.offsetHeight;
   const size = {
-    width: manualWidth || Math.max(node.main ? 184 : 84, Math.ceil(textWidth * factor + 26)),
-    height: Math.max(manualHeight || (node.main ? 104 : 45), Math.ceil(textHeight * factor + 18 +
+    width: manualWidth || Math.max(minWidth, Math.ceil(textWidth * factor + 26)),
+    height: Math.max(manualHeight || minHeight, Math.ceil(textHeight * factor + 18 +
       (shape === 'ellipse' ? textWidth * .05 : 0))),
     textWidth,
   };
@@ -273,25 +308,6 @@ function roughness(id) {
 }
 
 const routeCache = new Map();
-let routeRevision = 0;
-let boxesRevision = -1;
-let routeBoxes = [];
-
-function routingBoxes() {
-  if (boxesRevision === routeRevision) return routeBoxes;
-  boxesRevision = routeRevision;
-  routeBoxes = [...nodes.values()].filter(({ node }) => isVisible(node.id) && !photoOwner(node)).map(({ node, width, height }) => ({
-    id: node.id,
-    left: node.x - width / 2 - 7, right: node.x + width / 2 + 7,
-    top: node.y - height / 2 - 7, bottom: node.y + height / 2 + captionSpace(node) + 7,
-  }));
-  return routeBoxes;
-}
-
-function insideBox(point, box) {
-  return point.x > box.left && point.x < box.right && point.y > box.top && point.y < box.bottom;
-}
-
 function lineBlocked(a, b, boxes) {
   for (const box of boxes) {
     if (Math.max(a.x, b.x) <= box.left || Math.min(a.x, b.x) >= box.right ||
@@ -320,7 +336,7 @@ function port(item, nx, ny, toward, arrow = false, offset) {
   const clearance = arrow ? 4 : 1;
   let x, y;
   const shape = nodePaint(node).shape;
-  if (!node.media && shape === 'ellipse') {
+  if (!node.media && !node.content?.web && shape === 'ellipse') {
     const rx = width / 2 - 2, ry = height / 2 - 3;
     const aimX = toward.x - node.x, aimY = toward.y - node.y;
     const angle = Number.isFinite(offset) ? Math.asin(offset) : nx
@@ -332,7 +348,7 @@ function port(item, nx, ny, toward, arrow = false, offset) {
     x = node.x + localX * Math.cos(lean) - localY * Math.sin(lean);
     y = node.y + localX * Math.sin(lean) + localY * Math.cos(lean);
   } else {
-    const inset = node.media ? 0 : shape === 'underline' ? 6 : 2;
+    const inset = node.media || node.content?.web ? 0 : shape === 'underline' ? 6 : 2;
     x = node.x + nx * (width / 2 - inset + clearance) + (ny ? (offset ?? 0) * (width / 2 - 4) : 0);
     y = node.y + ny * (height / 2 + clearance) + (nx ? (offset ?? 0) * (height / 2 - 4) : 0);
   }
@@ -342,13 +358,17 @@ function port(item, nx, ny, toward, arrow = false, offset) {
   } };
 }
 
+function cubicPoint(a, c1, c2, b, t) {
+  const u = 1 - t;
+  return {
+    x: u ** 3 * a.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t ** 3 * b.x,
+    y: u ** 3 * a.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t ** 3 * b.y,
+  };
+}
+
 function cubicSamples(a, c1, c2, b) {
   const count = clamp(Math.ceil((pointDistance(a, c1) + pointDistance(c1, c2) + pointDistance(c2, b)) / 11), 14, 160);
-  return Array.from({ length: count + 1 }, (_, i) => {
-    const t = i / count, u = 1 - t;
-    return { x: u ** 3 * a.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t ** 3 * b.x,
-      y: u ** 3 * a.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t ** 3 * b.y };
-  });
+  return Array.from({ length: count + 1 }, (_, i) => cubicPoint(a, c1, c2, b, i / count));
 }
 
 function roundedRoute(path) {
@@ -429,110 +449,58 @@ function chooseRoute(edge, from, to) {
   const sx = Math.sign(dx) || 1, sy = Math.sign(dy) || 1;
   const xRoom = Math.abs(dx) - (from.width + to.width) / 2;
   const yRoom = Math.abs(dy) - (from.height + to.height) / 2;
-  const horiz = xRoom >= 12 && (edge.branch || Math.abs(dx) >= Math.abs(dy) * .77 || yRoom < 14);
-  const automaticPorts = horiz ? [[sx, 0], [0, sy], [0, -sy], [-sx, 0]] : [[0, sy], [sx, 0], [-sx, 0], [0, -sy]];
-  const preferred = edge.startSide;
-  const aPorts = edge.startPort ? [edge.startPort] : preferred === -1 || preferred === 1
-    ? edge.fixedStart ? [[preferred, 0]] : [[preferred, 0], ...automaticPorts.filter(([x]) => x !== preferred)] : automaticPorts;
-  const bPorts = horiz ? [[-sx, 0], [0, -sy], [0, sy], [sx, 0]] : [[0, -sy], [-sx, 0], [sx, 0], [0, sy]];
-  const all = routingBoxes();
-  const obstacles = all.filter(box => box.id !== edge.from && box.id !== edge.to);
-  const endpoints = all.filter(box => box.id === edge.from || box.id === edge.to);
-  const routedBoxes = [...obstacles, ...endpoints];
-  const displayBoxes = obstacles.map(box => ({ left: box.left + 7, right: box.right - 7, top: box.top + 7, bottom: box.bottom - 7 }));
-  let best = null, fallback = null;
-  const clear = (samples, boxes) => samples.every((point, i) => !i || !lineBlocked(samples[i - 1], point, boxes));
-  const evaluate = (route, a, b, score) => {
-    if (best && best.score <= score) return;
-    if (!clear(route.samples, displayBoxes)) return;
-    best = { ...route, a, b, score };
-  };
-  // Give siblings on the same side ordered, independent ports. A manually
-  // positioned port keeps its own offset.
-  const side = aPorts[0][0];
-  let startOffset = edge.startOffset;
-  let laneMin = -.9, laneMax = .9;
-  if (side && startOffset == null && !edge.startPort) {
-    const siblings = map.edges.filter(other => {
-      const target = byId(other.to);
-      return other.from === edge.from && target &&
-        (other.startPort?.[0] ?? other.startSide ?? Math.sign(target.x - from.node.x)) === side;
-    }).sort((one, two) => byId(one.to).y - byId(two.to).y || one.id.localeCompare(two.id));
-    const rank = siblings.indexOf(edge);
-    if (rank >= 0 && siblings.length > 1) {
-      startOffset = (rank / (siblings.length - 1) - .5) * 1.52;
-      const halfLane = .72 / (siblings.length - 1);
-      laneMin = Math.max(laneMin, startOffset - halfLane);
-      laneMax = Math.min(laneMax, startOffset + halfLane);
-    }
-  }
-  const pairs = [];
-  for (const [ia, ap] of aPorts.entries()) for (const [ib, bp] of bPorts.entries()) {
-    let offset = ap[0] === side ? startOffset : edge.startOffset;
-    const across = ap[0] === sx && bp[0] === -sx && xRoom >= 12;
-    const flatSide = item => item.node.media || ['rect','round'].includes(nodePaint(item.node).shape);
-    if (across && flatSide(from) && !edge.startPort && edge.startOffset == null) {
-      offset = clamp(dy / Math.max(1, from.height / 2 - 4), laneMin, laneMax);
-    }
-    const a = port(from, ap[0], ap[1], to.node, false, offset);
-    const endOffset = across && flatSide(to)
-      ? clamp((a.y - to.node.y) / Math.max(1, to.height / 2 - 4), -.9, .9) : undefined;
-    const b = port(to, bp[0], bp[1], from.node, true, endOffset);
-    if (!ia && !ib && across && Math.abs(a.y - b.y) < .001 && !lineBlocked(a, b, obstacles)) {
-      return { a, b, samples: [a, { x: (a.x + b.x) / 2, y: a.y }, b], commands: [['lineTo', b.x, b.y]] };
-    }
-    const facing = (b.x - a.x) * a.nx + (b.y - a.y) * a.ny;
-    const approaching = (a.x - b.x) * b.nx + (a.y - b.y) * b.ny;
-    const handle = clamp(Math.max(facing, approaching) * .53, 17, 175);
-    const c1 = { x: a.x + a.nx * handle, y: a.y + a.ny * handle };
-    const c2 = { x: b.x + b.nx * handle, y: b.y + b.ny * handle };
-    const samples = cubicSamples(a, c1, c2, b);
-    const direct = { samples, commands: [['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, b.x, b.y]] };
-    const bias = (ia + ib) * (edge.branch ? 52 : 27);
-    if (!fallback) fallback = { ...direct, a, b };
-    if (facing > 7 && approaching > 7 && (!selectedTheme()?.angular || Math.abs(a.x - b.x) < 3 || Math.abs(a.y - b.y) < 3)) {
-      evaluate(direct, a, b, pointDistance(a, b) + bias);
-      if (best && !ia && !ib) return best;
-    }
-    if (insideBox(a.escape, endpoints.find(box => box.id === edge.to)) ||
-      insideBox(b.escape, endpoints.find(box => box.id === edge.from)) ||
-      lineBlocked(a, a.escape, obstacles) || lineBlocked(b, b.escape, obstacles)) continue;
-    pairs.push({ a, b, bias });
-  }
-  for (const { a, b, bias } of pairs) {
-    const u = a.escape, v = b.escape;
-    if (best && pointDistance(a, b) + bias + 18 >= best.score) continue;
-    const midX = (u.x + v.x) / 2, midY = (u.y + v.y) / 2;
-    const lanesX = [midX, ...obstacles.flatMap(box => [box.left - 13, box.right + 13])];
-    const lanesY = [midY, ...obstacles.flatMap(box => [box.top - 13, box.bottom + 13])];
-    const options = [
-      [{ x: v.x, y: u.y }], [{ x: u.x, y: v.y }],
-      ...lanesX.sort((a, b) => Math.abs(a - midX) - Math.abs(b - midX)).slice(0, 18)
-        .map(x => [{ x, y: u.y }, { x, y: v.y }]),
-      ...lanesY.sort((a, b) => Math.abs(a - midY) - Math.abs(b - midY)).slice(0, 18)
-        .map(y => [{ x: u.x, y }, { x: v.x, y }]),
-    ];
-    for (const middle of options) {
-      if (!clear([u, ...middle, v], routedBoxes)) continue;
-      const path = [a, ...simplifyRoute([u, ...middle, v]), b];
-      const score = path.reduce((sum, point, i) => sum + (i ? pointDistance(point, path[i - 1]) : 0), bias + path.length * 9);
-      if (!best || score < best.score) evaluate(roundedRoute(path), a, b, score);
-    }
-  }
-  if (!best) for (const { a, b, bias } of pairs.slice(0, 5)) {
-    const path = gridRoute(a.escape, b.escape, routedBoxes);
-    if (path) evaluate(roundedRoute([a, ...path, b]), a, b, bias + path.length * 18 + pointDistance(a, b));
-  }
-  return best ?? fallback;
+  const horizontalRoom = xRoom >= 12, verticalRoom = yRoom >= 14;
+  const horiz = horizontalRoom !== verticalRoom ? horizontalRoom : Math.abs(dx) >= Math.abs(dy) * .85;
+  const manual = edge.startPort;
+  const useManual = manual && (edge.startPortPinned || dx * manual[0] + dy * manual[1] > 0);
+  const ap = useManual ? manual : horiz ? [sx, 0] : [0, sy];
+  const draggedEnd = drag?.endPorts?.get(edge.id);
+  const bp = edge.endPort ?? (draggedEnd === null ? null : draggedEnd ?? edge.autoEndPort) ??
+    (horiz ? [-sx, 0] : [0, -sy]);
+  const endpoints = [from, to].map(({ node, width, height }) => ({
+    left: node.x - width / 2 + 2, right: node.x + width / 2 - 2,
+    top: node.y - height / 2 + 2, bottom: node.y + height / 2 - 2,
+  }));
+  const corner = edgeDrag?.edge === edge ? edgeDrag.corner : null;
+  const a = corner && edgeDrag.portKey === 'startPort' ? corner :
+    port(from, ap[0], ap[1], to.node, false, useManual ? edge.startOffset ?? 0 : 0);
+  const b = corner && edgeDrag.portKey === 'endPort' ? corner :
+    port(to, bp[0], bp[1], from.node, true, edge.endOffset ?? 0);
+  const clear = path => path.every((point, i) => !i || !lineBlocked(path[i - 1], point, endpoints));
+  const facing = (b.x - a.x) * a.nx + (b.y - a.y) * a.ny;
+  const approaching = (a.x - b.x) * b.nx + (a.y - b.y) * b.ny;
+  const tail = clamp(facing * .18, 0, 4);
+  const head = clamp(approaching * .28, 0, 14);
+  const start = { x: a.x + a.nx * tail, y: a.y + a.ny * tail };
+  const end = { x: b.x + b.nx * head, y: b.y + b.ny * head };
+  const span = pointDistance(start, end);
+  const startHandle = clamp(Math.min(span * .48, (facing - tail) * .48 + span * .12), 8, 175);
+  const endHandle = clamp(Math.min(span * .48, (approaching - head) * .48 + span * .12), 8, 175);
+  const c1 = { x: start.x + a.nx * startHandle, y: start.y + a.ny * startHandle };
+  const c2 = { x: end.x + b.nx * endHandle, y: end.y + b.ny * endHandle };
+  const samples = [a, ...cubicSamples(start, c1, c2, end), b];
+  const direct = { a, b, samples, commands: [
+    ['lineTo', start.x, start.y],
+    ['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, end.x, end.y],
+    ['lineTo', b.x, b.y],
+  ] };
+  if (facing > 7 && approaching > 7 && clear(samples) &&
+      (!selectedTheme()?.angular || Math.abs(a.x - b.x) < 3 || Math.abs(a.y - b.y) < 3)) return direct;
+
+  const path = gridRoute(a.escape, b.escape, endpoints);
+  return path ? { a, b, ...roundedRoute([a, ...path, b]) } : direct;
 }
 
 function edgeGeometry(edge) {
   if (!isVisible(edge.from) || !isVisible(edge.to) || (focusMode && edge.to === focusModeNode)) return null;
   if (photoOwner(byId(edge.from)) || photoOwner(byId(edge.to))) return null;
-  const key = [edge.from, edge.to, Boolean(edge.branch), edge.startSide ?? 'auto', Boolean(edge.fixedStart), edge.startPort, edge.startOffset, mapAppearance().theme].join('/');
-  const cached = routeCache.get(edge.id);
-  if (cached?.revision === routeRevision && cached.key === key) return cached.geometry;
   const from = nodes.get(edge.from), to = nodes.get(edge.to);
+  const corner = edgeDrag?.edge === edge ? edgeDrag.corner : null;
+  const key = [edge.from, edge.to, from?.routeKey, to?.routeKey, edge.startPort, edge.startOffset, edge.startPortPinned,
+    edge.endPort, edge.endOffset, edge.autoEndPort, Boolean(drag?.endPorts?.has(edge.id)), mapAppearance().theme,
+    corner?.x, corner?.y, corner?.nx, corner?.ny].join('/');
+  const cached = routeCache.get(edge.id);
+  if (cached?.key === key) return cached.geometry;
   const route = from && to ? chooseRoute(edge, from, to) : null;
   let geometry = null;
   if (route) {
@@ -540,7 +508,7 @@ function edgeGeometry(edge) {
     const middle = samples[Math.floor(samples.length / 2)];
     geometry = { x: a.x, y: a.y, nx: a.nx, ny: a.ny, endX: b.x, endY: b.y, tx: -b.nx, ty: -b.ny, midX: middle.x, midY: middle.y, commands, samples };
   }
-  routeCache.set(edge.id, { revision: routeRevision, key, geometry });
+  routeCache.set(edge.id, { key, geometry });
   return geometry;
 }
 
@@ -555,7 +523,10 @@ const paperKinds = new Set(['cream', 'white', 'blue', 'mint', 'dark']);
 const gridKinds = new Set(['dots', 'lines', 'blank', 'grain']);
 const shapeKinds = new Set(['underline', 'rect', 'round', 'diamond', 'ellipse', 'plain']);
 
-function mapAppearance() { return map.appearance ?? {}; }
+function mapAppearance() {
+  const appearance = map.appearance ?? {};
+  return Object.hasOwn(themes, appearance.theme) ? appearance : { ...appearance, theme: defaultTheme };
+}
 function selectedTheme() { return themes[mapAppearance().theme] ?? null; }
 
 function zoomScale(value) {
@@ -581,7 +552,7 @@ function nodePaint(node, includeLocalColor = true) {
     color: custom || (dark ? scheme.brush[index] : scheme.ink[index]),
     brush: custom || scheme.brush[index],
     custom: Boolean(custom),
-    shape: node?.main ? theme?.rootShape ?? 'ellipse' : shapeKinds.has(shape) ? shape : 'underline',
+    shape: usesRootStyle(node) ? theme?.rootShape ?? 'ellipse' : shapeKinds.has(shape) ? shape : 'underline',
     fill: theme?.pigment ?? local.fill ?? global.fill ?? 'brush',
   };
 }
@@ -712,8 +683,7 @@ function drawEdge(edge, g) {
   ctx.globalAlpha = 1;
 }
 
-function drawArrow(edge, g) {
-  const { endX, endY, tx, ty } = g;
+function drawArrow(edge, endX, endY, tx, ty) {
   const paint = linePaint(edge);
   ctx.strokeStyle = paint.color;
   const theme = selectedTheme();
@@ -831,8 +801,8 @@ function drawNode({ node, width, height }) {
   const branch = branchNodes.has(node.id);
   const underline = y + height * .33;
   const left = x - width * .44, right = x + width * .44;
-  const brushVisible = paint.fill === 'brush' && !node.main && (paint.shape !== 'underline' || branch || node.pack || active);
-  if (!node.media) {
+  const brushVisible = paint.fill === 'brush' && !usesRootStyle(node) && (paint.shape !== 'underline' || branch || node.pack || active);
+  if (!node.media && !node.content?.web) {
     if (theme?.glow) {
       ctx.strokeStyle = paint.color;
       ctx.globalAlpha = .14;
@@ -864,10 +834,10 @@ function drawNode({ node, width, height }) {
       ctx.globalAlpha = 1;
     }
     drawThemeMarks(theme?.finish, node, paint, width, height);
-    ctx.strokeStyle = node.main && !theme && !paint.custom && (mapAppearance().palette ?? 'original') === 'original'
+    ctx.strokeStyle = usesRootStyle(node) && !theme && !paint.custom && (mapAppearance().palette ?? 'original') === 'original'
       ? canvasPaper() === 'dark' ? '#e1ab81' : '#976440' : paint.color;
     if (paint.shape !== 'underline' && paint.shape !== 'plain') {
-      ctx.lineWidth = theme?.outline ?? (node.main ? active ? 2 : 1.6 : 1.25);
+      ctx.lineWidth = theme?.outline ?? (usesRootStyle(node) ? active ? 2 : 1.6 : 1.25);
       outlineNode(paint.shape, x, y, width, height);
       ctx.stroke();
       if (theme?.trim === 'rivets') {
@@ -899,7 +869,7 @@ function drawNode({ node, width, height }) {
           ctx.lineTo(px + 1.4, py - 1.2);
           ctx.stroke();
         }
-      } else if (theme?.glow && node.main) {
+      } else if (theme?.glow && usesRootStyle(node)) {
         ctx.save();
         ctx.strokeStyle = '#9eeeff';
         ctx.setLineDash([width * .18, 6, 2, 5]);
@@ -933,7 +903,7 @@ function drawNode({ node, width, height }) {
       ctx.shadowColor = distance === 3 ? theme?.selection ?? '#ab761d42' : 'transparent';
       ctx.shadowBlur = distance === 3 ? theme?.glow ? 12 : 4 : 0;
       ctx.shadowOffsetY = distance === 3 ? 2 : 0;
-      outlineNode(node.media ? 'round' : paint.shape, x + drift, y, width, height, distance);
+      outlineNode(node.media || node.content?.web ? 'round' : paint.shape, x + drift, y, width, height, distance);
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
@@ -997,7 +967,7 @@ function draw() {
     if (geometry) drawEdge(edge, geometry);
   }
   for (const item of nodes.values()) {
-    if (!isVisible(item.node.id) || photoOwner(item.node)) continue;
+    if (!isVisible(item.node.id) || photoOwner(item.node) || item.element.dataset.imagePending) continue;
     const scale = photoTargetScale(item);
     item.element.style.scale = scale === 1 ? '' : String(scale);
     ctx.save();
@@ -1011,7 +981,8 @@ function draw() {
   }
   for (const edge of map.edges) {
     const route = edgeGeometry(edge);
-    if (route) drawArrow(edge, route);
+    if (!route) continue;
+    drawArrow(edge, route.endX, route.endY, route.tx, route.ty);
   }
   if (branchLink || returningBranch) drawBranchGuide(branchLink ?? returningBranch);
   if (drag?.points?.length > 1) {
@@ -1026,7 +997,8 @@ function draw() {
     ctx.stroke();
     ctx.setLineDash([]);
   }
-  layer.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')';
+  const transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')';
+  layer.style.transform = photoLayer.style.transform = transform;
   layoutPhotos();
   const item = nodes.get(selected);
   drawResizeFrame(item);
@@ -1040,7 +1012,7 @@ function draw() {
   if (item && (!tags.hidden || !preview.hidden || commentDraft)) {
     const caption = item.caption;
     const anchor = caption?.isConnected && !caption.hidden && getComputedStyle(caption).visibility !== 'hidden'
-      ? caption : item.element;
+      ? caption : item.videoDetails ?? item.element;
     const rect = anchor.getBoundingClientRect();
     const origin = layer.getBoundingClientRect();
     const footer = $('node-footer');
@@ -1165,11 +1137,11 @@ function branchTarget(point) {
   let target = null;
   let nearest = 24 / view.scale;
   for (const item of nodes.values()) {
-    if (item.element.hidden || item.node.id === source || photoOwner(item.node)) continue;
+    if (item.element.hidden || item.element.dataset.imagePending || item.node.id === source || photoOwner(item.node)) continue;
     const dx = Math.max(0, Math.abs(point.x - item.node.x) - item.width / 2);
     const dy = Math.max(0, Math.abs(point.y - item.node.y) - item.height / 2);
     const distance = Math.hypot(dx, dy);
-    if (distance <= nearest && !hasEdge(source, item.node.id)) {
+    if (distance <= nearest && !edgeBetween(source, item.node.id)) {
       nearest = distance;
       target = item;
     }
@@ -1188,7 +1160,7 @@ function aimBranch(point) {
   const horizontal = Math.abs(dx) >= Math.abs(dy);
   const nx = horizontal ? Math.sign(dx || origin.x - item.node.x) || 1 : 0;
   const ny = horizontal ? 0 : Math.sign(dy) || 1;
-  branchLink.point = port(item, nx, ny, point, true);
+  branchLink.point = port(item, nx, ny, point, true, 0);
 }
 
 function finishBranchLink(id, point) {
@@ -1201,7 +1173,7 @@ function finishBranchLink(id, point) {
     createNode(point.x, point.y, parent, parent.id, link.side);
     return;
   }
-  if (id === link.from || hasEdge(link.from, id)) {
+  if (id === link.from || edgeBetween(link.from, id)) {
     cancelBranchLink();
     draw();
     return;
@@ -1210,7 +1182,6 @@ function finishBranchLink(id, point) {
   const added = connect(link.from, id);
   if (added) {
     added.startSide = link.side;
-    added.fixedStart = true;
     persist();
   }
   selectNode(id);
@@ -1250,7 +1221,7 @@ function drawBranchGuide(link) {
   const start = nodes.get(link.from);
   if (!start) return;
   const { side, point } = link;
-  const anchor = port(start, side, 0, point);
+  const anchor = port(start, side, 0, point, false, 0);
   const reach = Math.min(175, pointDistance(anchor, point) * .46);
   const tip = 7 / view.scale, wing = 4.5 / view.scale;
   const theme = selectedTheme();
@@ -1259,20 +1230,15 @@ function drawBranchGuide(link) {
   ctx.lineWidth = 1.9 / view.scale;
   ctx.beginPath();
   ctx.moveTo(anchor.x, anchor.y);
-  ctx.bezierCurveTo(anchor.x + reach * side, anchor.y, point.x - reach * side, point.y, point.x, point.y);
-  const tipSide = Math.sign(point.x - anchor.x) || side;
-  if (link.target) {
-    ctx.fillStyle = ctx.strokeStyle;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(point.x, point.y, 4 / view.scale, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    return;
-  }
-  ctx.moveTo(point.x - tipSide * tip, point.y - wing);
-  ctx.quadraticCurveTo(point.x - side * tip * .55, point.y - wing * .55, point.x, point.y);
-  ctx.quadraticCurveTo(point.x - side * tip * .55, point.y + wing * .55, point.x - side * tip, point.y + wing);
+  const tx = link.target ? -point.nx : Math.sign(point.x - anchor.x) || side;
+  const ty = link.target ? -point.ny : 0;
+  const lead = Math.min(reach * .4, tip + 3 / view.scale);
+  const end = { x: point.x - tx * lead, y: point.y - ty * lead };
+  ctx.bezierCurveTo(anchor.x + reach * side, anchor.y, end.x - tx * reach, end.y - ty * reach, end.x, end.y);
+  ctx.lineTo(point.x, point.y);
+  ctx.moveTo(point.x - tx * tip - ty * wing, point.y - ty * tip + tx * wing);
+  ctx.lineTo(point.x, point.y);
+  ctx.lineTo(point.x - tx * tip + ty * wing, point.y - ty * tip - tx * wing);
   ctx.stroke();
   ctx.globalAlpha = 1;
 }
@@ -1308,7 +1274,7 @@ function drawBranchDirection() {
   const root = arrowOwner();
   const item = root && nodes.get(root.id);
   choices.hidden = !item || !isVisible(root.id) || Boolean(edit || selectionMode || cropEdit ||
-    photoOwner(root) || drag?.moved || multiple.size);
+    photoOwner(root) || item.element.dataset.imagePending || drag?.moved || multiple.size);
   if (choices.hidden) return;
   for (const [id, side, action] of [['branch-left', -1, 'branchLeft'], ['branch-right', 1, 'branchRight']]) {
     const button = $(id);
@@ -1336,15 +1302,13 @@ function positionNode(item, text) {
   Object.assign(item, measure(item.node, text));
   const { element, node, width, height } = item;
   if (cropEdit?.item === item) updateCropArea();
-  const routeKey = [node.x, node.y, width, height, captionSpace(node)].join('/');
-  if (item.routeKey !== routeKey) {
-    item.routeKey = routeKey;
-    routeRevision++;
-  }
+  item.routeKey = [node.x, node.y, width, height, nodePaint(node).shape, Boolean(node.media)].join('/');
   if (!photoOwner(node) || (drag?.moved && drag.node === node && !drag.groupMove)) {
     element.style.left = node.x - width / 2 + 'px';
     element.style.top = node.y - height / 2 + 'px';
   }
+  element.style.setProperty('--content-scale', nodeScale(node));
+  if (item.webContent) item.webContent.style.zoom = Math.min(1, node.content?.web?.dragScale ?? 1) * nodeScale(node);
   if (!node.media) element.style.setProperty('--label-width', item.textWidth + 'px');
   element.style.width = width + 'px';
   element.style.height = height + 'px';
@@ -1352,19 +1316,25 @@ function positionNode(item, text) {
 
 function photoOwner(node) {
   const owner = node?.media?.kind === 'image' && byId(node.media.ownerId);
-  return owner && !owner.media ? owner : null;
+  return owner && !owner.media && !owner.content?.web ? owner : null;
 }
 
 function layoutPhotos() {
   const rows = new Map();
   for (const item of nodes.values()) {
+    item.photoBounds = null;
     if (!isVisible(item.node.id)) continue;
     const owner = photoOwner(item.node);
     const detaching = drag?.moved && drag.node === item.node && !drag.groupMove;
-    item.element.classList.toggle('collected-photo', Boolean(owner && !detaching));
-    item.element.classList.toggle('pulled-photo', Boolean(owner && !detaching && pulledPhoto === item.node.id));
-    if (!owner || detaching) {
+    const collected = Boolean(owner && !detaching);
+    const open = collected && pulledPhoto === item.node.id;
+    const destination = collected && !open ? photoLayer : layer;
+    if (item.element.parentNode !== destination) destination.append(item.element);
+    item.element.classList.toggle('collected-photo', collected);
+    item.element.classList.toggle('pulled-photo', open);
+    if (!collected) {
       item.element.style.transform = '';
+      item.element.style.zIndex = item.node.id === selected ? '4' : '3';
       continue;
     }
     if (!rows.has(owner.id)) rows.set(owner.id, []);
@@ -1375,25 +1345,36 @@ function layoutPhotos() {
     if (!anchor) continue;
     const { x, y } = anchor.node;
     const columns = Math.min(4, photos.length);
-    let bottom = y - anchor.height / 2 + Math.min(2, 2 / view.scale);
+    const gap = clamp(anchor.width * .035, 4, 14);
+    let bottom = y - anchor.height / 2 - 1;
     for (let index = 0; index < photos.length; index += columns) {
-      const row = photos.slice(index, index + columns).map(photo => {
+      const batch = photos.slice(index, index + columns);
+      const cellWidth = (anchor.width * .84 - (batch.length - 1) * gap) / batch.length;
+      const row = batch.map(photo => {
         const open = pulledPhoto === photo.node.id;
-        const scale = Math.min((open ? 255 : 112) / photo.width, (open ? 300 : 106) / photo.height);
-        return { photo, scale, width: photo.width * scale, height: (photo.height + (open ? visibleCaptionHeight(photo) : 0)) * scale };
+        const availableWidth = open ? Math.max(cellWidth * 1.32, Math.min(220, anchor.width * 1.7)) : cellWidth;
+        const availableHeight = Math.max(anchor.width * .62, anchor.height * .9) * (open ? 1.32 : 1);
+        const scale = Math.min(availableWidth / photo.width, availableHeight / photo.height);
+        const width = photo.width * scale, height = photo.height * scale;
+        const tuck = index === 0 && !open ? Math.min(height * .13, anchor.height * .28) : 0;
+        const caption = open ? visibleCaptionHeight(photo) * scale : 0;
+        return { photo, open, scale, width, height, tuck, caption };
       });
-      const rowWidth = row.reduce((sum, cell) => sum + cell.width, 0) + (row.length - 1) * 8;
+      const rowWidth = row.reduce((sum, cell) => sum + cell.width, 0) + (row.length - 1) * gap;
       let left = x - rowWidth / 2;
-      for (const { photo, scale, width, height } of row) {
-        const centerX = left + width / 2;
-        photo.element.style.left = centerX - photo.width / 2 + 'px';
-        const top = bottom - height;
-        photo.element.style.top = top + 'px';
+      let top = bottom;
+      for (const { photo, open, scale, width, height, tuck, caption } of row) {
+        const imageBottom = bottom - (open && index === 0 ? gap : 0) + tuck;
+        const imageTop = imageBottom - height - caption;
+        photo.element.style.left = left + (width - photo.width) / 2 + 'px';
+        photo.element.style.top = imageTop + 'px';
         photo.element.style.transform = 'scale(' + scale + ')';
-        photo.element.style.zIndex = pulledPhoto === photo.node.id ? '30' : '2';
-        left += width + 8;
+        photo.element.style.zIndex = open ? '30' : '2';
+        photo.photoBounds = { left, right: left + width, top: imageTop, bottom: imageBottom - tuck };
+        top = Math.min(top, imageTop);
+        left += width + gap;
       }
-      bottom -= Math.max(...row.map(cell => cell.height)) + 8;
+      bottom = top - gap;
     }
   }
 }
@@ -1418,19 +1399,22 @@ function updateFocusView() {
     }
     for (const node of map.nodes) if (next.has(photoOwner(node)?.id)) next.add(node.id);
   }
-  if (next?.size !== visibleNodes?.size || [...(next ?? [])].some(id => !visibleNodes?.has(id))) routeRevision++;
   visibleNodes = next;
 }
 
 function render() {
   applyTheme();
   updateFocusView();
+  for (const ghost of layer.querySelectorAll('.pending-image-drop')) {
+    if (ghost.dataset.map !== map.id) ghost.remove();
+  }
   const nodeIds = new Set(map.nodes.map(node => node.id));
   for (const [id, item] of nodes) {
     if (nodeIds.has(id)) continue;
+    imageDropPreviews.delete(id);
+    item.hls?.destroy();
     item.element.remove();
     nodes.delete(id);
-    routeRevision++;
   }
   const edgeIds = new Set(map.edges.map(edge => edge.id));
   branchNodes.clear();
@@ -1456,8 +1440,10 @@ function render() {
     element.hidden = !isVisible(node.id);
     element.style.cursor = '';
     item.node = node;
-    element.classList.toggle('main', Boolean(node.main));
+    element.classList.toggle('main', usesRootStyle(node));
     element.classList.toggle('media', Boolean(node.media));
+    element.classList.toggle('web-card', Boolean(node.content?.web));
+    element.classList.toggle('styled-web-link', Boolean(node.content?.web?.runs?.length));
     element.style.setProperty('--lean', roughness(node.id) * .9 + 'deg');
     element.style.zIndex = node.id === selected ? '4' : '3';
     element.setAttribute('aria-pressed', String(node.id === selected || multiple.has(node.id)));
@@ -1465,16 +1451,9 @@ function render() {
     if (edit?.id !== node.id) {
       title.textContent = labelOf(node);
       if (node.media) renderMedia(item);
+      else if (node.content?.web) renderWebCard(item);
       else if (title.parentNode !== element) element.replaceChildren(title);
     }
-    const webURL = safeURL(node.content?.web?.url);
-    if (webURL && !edit && !node.media && node.id === selected) {
-      if (!item.webLink || !element.contains(item.webLink)) {
-        item.webLink = actionButton('打开网页', () => openWebPreview(safeURL(item.node.content?.web?.url)), 'link');
-        item.webLink.classList.add('node-web-link');
-        element.append(item.webLink);
-      }
-    } else item.webLink?.remove();
     positionNode(item, edit?.id === node.id ? edit.input.value : undefined);
   }
   document.title = map.title + ' · ' + (onlineEdition ? 'Cuba 在线版' : 'Cuba');
@@ -1489,11 +1468,14 @@ function fit() {
   if (!nodes.size) {
     view = { x: width / 2, y: height / 2, scale: 1 };
   } else {
-    const all = [...nodes.values()].filter(item => isVisible(item.node.id) && (!photoOwner(item.node) || item.node.id === focusModeNode));
-    const left = Math.min(...all.map(item => item.node.x - item.width / 2));
-    const right = Math.max(...all.map(item => item.node.x + item.width / 2));
-    const top = Math.min(...all.map(item => item.node.y - item.height / 2));
-    const bottom = Math.max(...all.map(item => item.node.y + item.height / 2 + captionSpace(item.node)));
+    const all = [...nodes.values()].filter(item => isVisible(item.node.id)).map(item => item.photoBounds ?? {
+      left: item.node.x - item.width / 2, right: item.node.x + item.width / 2,
+      top: item.node.y - item.height / 2, bottom: item.node.y + item.height / 2 + captionSpace(item.node),
+    });
+    const left = Math.min(...all.map(item => item.left));
+    const right = Math.max(...all.map(item => item.right));
+    const top = Math.min(...all.map(item => item.top));
+    const bottom = Math.max(...all.map(item => item.bottom));
     const scale = clamp(Math.min((width - 54) / (right - left), (height - 68) / (bottom - top)), .08, 1.28);
     view = { x: width / 2 - (left + right) / 2 * scale, y: height / 2 - (top + bottom) / 2 * scale, scale };
   }
@@ -1531,16 +1513,15 @@ function selectNode(id) {
   render();
 }
 
-function hasEdge(a, b) {
-  return map.edges.some(edge => (edge.from === a && edge.to === b) || (edge.to === a && edge.from === b));
+function edgeBetween(a, b) {
+  return map.edges.find(edge => (edge.from === a && edge.to === b) || (edge.to === a && edge.from === b));
 }
 function connect(a, b, branch = false) {
-  if (!a || !b || a === b || hasEdge(a, b) || !byId(a) || !byId(b)) return null;
+  if (!a || !b || a === b || edgeBetween(a, b) || !byId(a) || !byId(b)) return null;
   const source = byId(a);
   const edge = { id: uid(), from: a, to: b, label: '', ...(branch && { branch }),
     ...(source.branchSide && { startSide: source.branchSide }) };
   map.edges.push(edge);
-  routeRevision++;
   return edge;
 }
 function safeURL(value) {
@@ -1550,11 +1531,12 @@ function safeURL(value) {
   } catch { return ''; }
 }
 function createNode(x, y, parent = null, returnId = parent?.id, placedSide = null) {
-  const node = { id: uid(), x, y, title: '', color: parent?.color ?? (map.nodes.length % colors.length) };
+  const node = { id: uid(), x, y, title: '', color: parent?.color ?? (map.nodes.length % colors.length),
+    frameSize: { ...newTextFrame } };
   map.nodes.push(node);
   if (parent) {
     const edge = connect(parent.id, node.id, true);
-    if (placedSide) Object.assign(edge, { startSide: placedSide, fixedStart: true });
+    if (placedSide) edge.startSide = placedSide;
   }
   selectNode(node.id);
   startTitle(node, true, Boolean(placedSide), returnId);
@@ -1664,18 +1646,19 @@ function addRelative(child) {
 }
 
 function captionSpace(node) {
-  return node.media?.hasCaption ? 42 : 0;
+  const caption = (node.media ?? node.content?.web)?.hasCaption ? 42 * nodeScale(node) : 0;
+  return caption;
 }
 
-function startMediaTitle(item) {
+function startAttachmentTitle(item) {
   if (cropEdit?.item === item) finishCrop(false, false);
   const { node, caption } = item;
   if (!caption) return;
   const input = document.createElement('input');
   input.className = 'caption-input';
-  input.setAttribute('aria-label', '图片节点名称');
+  input.setAttribute('aria-label', '节点名称');
   input.maxLength = 140;
-  input.value = node.media.hasCaption ? node.title : '';
+  input.value = (node.media ?? node.content?.web)?.hasCaption ? node.title : '';
   input.spellcheck = false;
   edit = { id: node.id, type: 'caption', input, renameOnly: true };
   if (photoOwner(node)) pulledPhoto = node.id;
@@ -1690,7 +1673,7 @@ function startMediaTitle(item) {
 function startTitle(node, draft = false, renameOnly = false, returnId) {
   const item = nodes.get(node.id);
   if (!item || edit) return;
-  if (node.media) { startMediaTitle(item); return; }
+  if (node.media || node.content?.web) { startAttachmentTitle(item); return; }
   const input = document.createElement('textarea');
   input.className = 'node-input';
   input.setAttribute('aria-label', '知识点标题');
@@ -1740,6 +1723,13 @@ function removeNode(id) {
   multiple.delete(id);
 }
 
+function removeEdge(id) {
+  map.edges = map.edges.filter(edge => edge.id !== id);
+  if (activeEdge === id) activeEdge = null;
+  persist();
+  render();
+}
+
 function finishEdit(cancel = false, removeEmpty = false) {
   if (!edit) return false;
   const { id, input, draft, type, returnId, manuallyPlaced } = edit;
@@ -1749,14 +1739,16 @@ function finishEdit(cancel = false, removeEmpty = false) {
   if (!item) return false;
   nodes.get(id)?.element.classList.remove('editing');
   if (type === 'caption') {
+    const attachment = item.media ?? item.content?.web;
+    if (!attachment) return false;
     if (!cancel) {
       if (value) {
-        item.media.sourceTitle ??= item.title;
-        item.media.hasCaption = true;
+        attachment.sourceTitle ??= item.title;
+        attachment.hasCaption = true;
         item.title = value;
-      } else if (item.media.hasCaption) {
-        delete item.media.hasCaption;
-        item.title = item.media.sourceTitle || '图片';
+      } else if (attachment.hasCaption) {
+        delete attachment.hasCaption;
+        item.title = attachment.sourceTitle || (item.media ? '图片' : '网页');
       }
       persist();
     }
@@ -1782,7 +1774,7 @@ function finishEdit(cancel = false, removeEmpty = false) {
     const changed = item.title !== value;
     item.title = value;
     if (item.main) map.title = value.split('\n')[0];
-    else if (changed && !manuallyPlaced) arrangeSiblingLane(item);
+    else if (changed && !manuallyPlaced && !item.pack && !item.content?.web) arrangeSiblingLane(item);
   }
   if (!cancel) persist();
   render();
@@ -1796,9 +1788,10 @@ function openDialog(id) {
   $(id).showModal();
 }
 
-const controls = '#node-resize-frame, .toolbar, #map-tags, .comment-card, .crop-inline-stage, textarea, input, video, button';
+const controls = '#node-resize-frame, .toolbar, #map-tags, .comment-card, .crop-inline-stage, textarea, input, video, iframe, button';
 
 function toggleSelection(id) {
+  selectionTarget = null;
   if (!multiple.size && selected && selected !== id) multiple.add(selected);
   if (multiple.has(id)) multiple.delete(id);
   else multiple.add(id);
@@ -1822,9 +1815,17 @@ board.addEventListener('click', event => {
     if (isPhoto && !event.shiftKey && !event.ctrlKey && !event.metaKey && !selectionMode && event.detail < 2) {
       pulledPhoto = pulledPhoto === id ? null : id;
     } else if (!isPhoto) pulledPhoto = null;
-    if ((selectionMode && !event.shiftKey) || event.ctrlKey || event.metaKey) toggleSelection(id);
+    if (multiple.size > 1 && !multiple.has(id) && !event.shiftKey && !event.ctrlKey && !event.metaKey && event.detail < 2) {
+      selectionTarget = id;
+      setSelectionMode(false);
+      selected = id;
+      activeEdge = clickAnchor = null;
+      for (const member of multiple) connect(member, id);
+      persist();
+      render();
+    } else if ((selectionMode && !event.shiftKey) || event.ctrlKey || event.metaKey) toggleSelection(id);
     else {
-      multiple.clear();
+      clearMultiple();
       if (event.shiftKey && event.detail < 2) {
         if (selectionMode) setSelectionMode(false);
         const origin = clickAnchor ?? selected;
@@ -1836,7 +1837,7 @@ board.addEventListener('click', event => {
       render();
     }
   } else if (edge) {
-    multiple.clear();
+    clearMultiple();
     clickAnchor = null;
     finishEdit();
     selected = null;
@@ -1846,7 +1847,7 @@ board.addEventListener('click', event => {
     return;
   } else {
     pulledPhoto = null;
-    multiple.clear();
+    clearMultiple();
     clickAnchor = null;
     selectNode(null);
     render();
@@ -1855,7 +1856,7 @@ board.addEventListener('click', event => {
 });
 
 board.addEventListener('dblclick', event => {
-  if (event.target.closest(controls)) return;
+  if (preventClick || branchLink || event.target.closest(controls)) return;
   const id = event.target.closest('[data-node]')?.dataset.node;
   if (id) {
     finishEdit();
@@ -1865,7 +1866,13 @@ board.addEventListener('dblclick', event => {
     selectNode(id);
     startTitle(node, false, true);
   }
-  else if (!selectionMode && !event.target.closest('[data-edge]') && !edgeAt(event)) {
+  else if (!selectionMode) {
+    const edge = event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event);
+    if (edge) {
+      removeEdge(edge);
+      focusBoard();
+      return;
+    }
     const { x, y } = worldPoint(event);
     createNode(x, y);
   }
@@ -1877,25 +1884,11 @@ board.addEventListener('contextmenu', event => {
   }
 });
 
-function packedPositions(root) {
-  const positions = new Map();
-  const stack = [root.id];
-  while (stack.length) {
-    const id = stack.pop();
-    if (positions.has(id)) continue;
-    const node = byId(id);
-    if (!node) continue;
-    positions.set(id, { node, x: node.x, y: node.y });
-    for (const edge of map.edges) if (edge.pack && edge.from === id) stack.push(edge.to);
-  }
-  return positions;
-}
-
 function photoDropOwner(point, ignored = new Set(), image) {
   let target = null, best = Infinity;
   const margin = 26 / view.scale;
   for (const item of nodes.values()) {
-    if (item.node.media || item.element.hidden || ignored.has(item.node.id)) continue;
+    if (item.node.media || item.node.content?.web || item.element.hidden || ignored.has(item.node.id)) continue;
     const dx = Math.max(0, Math.abs(point.x - item.node.x) - item.width / 2);
     const dy = Math.max(0, Math.abs(point.y - item.node.y) - item.height / 2);
     if (dx > margin + (image?.width ?? 0) * .35 || dy > margin + (image?.height ?? 0) * .35) continue;
@@ -1919,7 +1912,7 @@ for (const side of ['n', 's', 'w', 'e', 'nw', 'ne', 'sw', 'se']) {
 }
 
 function drawResizeFrame(item) {
-  resizeFrame.hidden = !item || item.element.hidden || Boolean(edit || multiple.size || selectionMode ||
+  resizeFrame.hidden = !item || item.element.hidden || Boolean(item.element.dataset.imagePending) || Boolean(edit || multiple.size || selectionMode ||
     branchLink || cropEdit || photoOwner(item.node) || (drag?.moved && !drag.resize));
   if (resizeFrame.hidden) return;
   Object.assign(resizeFrame.style, {
@@ -1962,15 +1955,20 @@ function resizeFromBorder(state, dx, dy) {
   const vertical = side.includes('n') ? -1 : Number(side.includes('s'));
   const node = item.node;
   if (node.media) {
-    const ratio = height / width;
+    const ratio = (height - videoDetailsHeight(node.media.info)) / width;
     const change = horizontal && vertical ? (horizontal * dx + vertical * dy * ratio) / (1 + ratio * ratio)
       : horizontal ? horizontal * dx : vertical * dy / ratio;
+    node.media.captionWidth = state.previous.captionWidth ?? width;
     node.media.width = clamp(width + change, 80, 1300);
     node.media.height = node.media.width * ratio;
   } else {
     node.frameSize = { ...state.previous };
     if (horizontal) node.frameSize.width = clamp(width + horizontal * dx, 80, 2400);
     if (vertical) node.frameSize.height = clamp(height + vertical * dy, 36, 2400);
+    const xScale = horizontal ? node.frameSize.width / width : 1;
+    const yScale = vertical ? node.frameSize.height / height : 1;
+    node.frameSize.scale = clamp((state.previous?.scale ?? 1) * (horizontal && vertical
+      ? Math.sqrt(xScale * yScale) : xScale * yScale), .4, 8);
   }
   const size = measure(node);
   node.x = x + horizontal * (size.width - width) / 2;
@@ -1992,7 +1990,7 @@ board.addEventListener('pointerdown', event => {
     const { node, width, height } = item;
     drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY, scale: view.scale,
       resize: { item, side, width, height, x: node.x, y: node.y,
-        previous: node.media ? { width: node.media.width, height: node.media.height } : node.frameSize } };
+        previous: node.media ? { width: node.media.width, height: node.media.height, captionWidth: node.media.captionWidth } : node.frameSize } };
     board.setPointerCapture(event.pointerId);
     focusBoard();
     return;
@@ -2000,17 +1998,29 @@ board.addEventListener('pointerdown', event => {
   const id = event.target.closest('[data-node]')?.dataset.node;
   const draftTitle = id && edit?.id === id && edit.draft && !edit.input.value.trim();
   if (event.target.closest(controls) && !(draftTitle && event.target === edit.input)) return;
-  if (!id && event.button === 0 && !selectionMode && !event.ctrlKey && !event.metaKey) {
+  if (event.button === 0 && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
     const edge = edgeById(event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event));
-    if (edge) {
-      const geometry = edgeGeometry(edge), origin = nodes.get(edge.from);
-      const horizontal = Boolean(geometry.nx);
-      const radius = (horizontal ? origin.height : origin.width) / 2 - 4;
-      const offset = edge.startOffset ?? (horizontal ? geometry.y - origin.node.y : geometry.x - origin.node.x) / radius;
-      cameraMotion = null;
-      edgeDrag = { edge, pointer: event.pointerId, point: worldPoint(event), horizontal, radius, offset,
-        port: [geometry.nx, geometry.ny], previous: [edge.startPort, edge.startOffset], moved: false };
-      return;
+    const geometry = edge && edgeGeometry(edge);
+    if (geometry) {
+      const point = worldPoint(event);
+      const startDistance = pointDistance(point, geometry);
+      const endPoint = { x: geometry.endX, y: geometry.endY };
+      const endDistance = pointDistance(point, endPoint);
+      const atTarget = id ? id === edge.to : endDistance < startDistance;
+      const endpoint = atTarget ? endPoint : geometry;
+      const item = nodes.get(atTarget ? edge.to : edge.from);
+      const endpointHitRadius = Math.min(8 / view.scale, Math.min(item.width, item.height) * .22);
+      if (!id || (id === item.node.id && pointDistance(point, endpoint) <= endpointHitRadius)) {
+        const port = atTarget ? [-geometry.tx, -geometry.ty] : [geometry.nx, geometry.ny];
+        const portKey = atTarget ? 'endPort' : 'startPort';
+        const offsetKey = atTarget ? 'endOffset' : 'startOffset';
+        const previous = { [portKey]: edge[portKey], [offsetKey]: edge[offsetKey] };
+        if (!atTarget) previous.startPortPinned = edge.startPortPinned;
+        cameraMotion = null;
+        edgeDrag = { edge, pointer: event.pointerId, point, endpoint, item, port,
+          portKey, offsetKey, previous, moved: false };
+        return;
+      }
     }
   }
   cameraMotion = null;
@@ -2036,6 +2046,52 @@ function insidePolygon(point, polygon) {
   return contained;
 }
 
+function previewCornerPort(item, x, y, arrow) {
+  const { node, width, height } = item;
+  if (node.media || node.content?.web || nodePaint(node).shape !== 'rect') return null;
+  const beyondX = Math.abs(x) - Math.max(1, width / 2 - 4) * .9;
+  const beyondY = Math.abs(y) - Math.max(1, height / 2 - 4) * .9;
+  if (beyondX < 0 || beyondY < 0) return null;
+  const band = Math.min(12, Math.min(width, height) * .2);
+  const t = .5 + (beyondY - beyondX) / (band * 2);
+  if (t <= 0 || t >= 1) return null;
+  const sx = Math.sign(x), sy = Math.sign(y);
+  const a = port(item, sx, 0, node, arrow, sy * .9);
+  const b = port(item, 0, sy, node, arrow, sx * .9);
+  const clearance = Math.min(8, Math.min(width, height) * .18);
+  const anchor = cubicPoint(a, { x: a.x, y: b.y + sy * clearance },
+    { x: a.x + sx * clearance, y: b.y }, b, t);
+  const angle = Math.PI / 2 * t * t * (3 - 2 * t);
+  const nx = sx * Math.cos(angle), ny = sy * Math.sin(angle);
+  return { ...anchor, nx, ny, escape: { x: anchor.x + nx * 20, y: anchor.y + ny * 20 } };
+}
+
+function moveEdgePort(state, point) {
+  const { node, width, height } = state.item;
+  const x = state.endpoint.x + point.x - state.point.x - node.x;
+  const y = state.endpoint.y + point.y - state.point.y - node.y;
+  const halfWidth = width / 2, halfHeight = height / 2;
+  const distanceToSide = ([nx, ny]) => pointDistance({ x, y }, {
+    x: nx ? nx * halfWidth : clamp(x, -halfWidth, halfWidth),
+    y: ny ? ny * halfHeight : clamp(y, -halfHeight, halfHeight),
+  });
+  const hysteresis = Math.min(5 / view.scale, Math.min(width, height) * .14);
+  let nearest = state.port, distance = distanceToSide(nearest) - hysteresis;
+  for (const side of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+    const candidate = distanceToSide(side);
+    if (candidate >= distance) continue;
+    nearest = side;
+    distance = candidate;
+  }
+  state.port = nearest;
+  const horizontal = Boolean(nearest[0]);
+  const radius = Math.max(1, (horizontal ? halfHeight : halfWidth) - 4);
+  state.edge[state.portKey] = nearest;
+  state.edge[state.offsetKey] = clamp((horizontal ? y : x) / radius, -.9, .9);
+  state.corner = previewCornerPort(state.item, x, y, state.portKey === 'endPort');
+  if (state.portKey === 'startPort') state.edge.startPortPinned = true;
+}
+
 function moveDrag(event) {
   if (edgeDrag?.pointer === event.pointerId) {
     const state = edgeDrag;
@@ -2046,14 +2102,12 @@ function moveDrag(event) {
       state.moved = true;
       board.setPointerCapture(event.pointerId);
       board.classList.add('grabbing');
-      multiple.clear();
+      clearMultiple();
       selected = null;
       activeEdge = state.edge.id;
       focusBoard();
     }
-    const delta = state.horizontal ? point.y - state.point.y : point.x - state.point.x;
-    state.edge.startPort = state.port;
-    state.edge.startOffset = clamp(state.offset + delta / state.radius, -.9, .9);
+    moveEdgePort(state, point);
     draw();
     return;
   }
@@ -2073,14 +2127,18 @@ function moveDrag(event) {
     board.classList.add('grabbing');
     clickAnchor = null;
     if (drag.node) {
-      drag.positions = packedPositions(drag.node);
-      if (drag.groupMove) {
-        for (const id of multiple) {
-          const member = byId(id);
-          if (member) for (const [key, position] of packedPositions(member)) drag.positions.set(key, position);
-        }
-      } else {
-        multiple.clear();
+      const members = drag.groupMove ? [...multiple].map(byId).filter(Boolean) : [drag.node];
+      drag.positions = new Map(members.map(node => [node.id, { node, x: node.x, y: node.y }]));
+      drag.endPorts = new Map();
+      for (const edge of map.edges) {
+        const movingStart = drag.positions.has(edge.from), movingEnd = drag.positions.has(edge.to);
+        if (!movingStart && !movingEnd) continue;
+        const geometry = edgeGeometry(edge);
+        if (geometry) drag.endPorts.set(edge.id,
+          movingEnd && !movingStart ? null : [-geometry.tx, -geometry.ty]);
+      }
+      if (!drag.groupMove) {
+        clearMultiple();
         selectNode(drag.node.id);
       }
     }
@@ -2089,7 +2147,7 @@ function moveDrag(event) {
     const point = worldPoint(event);
     const tail = drag.points.at(-1);
     if (Math.hypot(point.x - tail.x, point.y - tail.y) > 2 / view.scale) drag.points.push(point);
-    multiple.clear();
+    clearMultiple();
     for (const id of drag.base) multiple.add(id);
     if (drag.points.length > 2) for (const [id, item] of nodes) {
       if (!item.element.hidden && !photoOwner(item.node) && insidePolygon(item.node, drag.points)) multiple.add(id);
@@ -2106,7 +2164,7 @@ function moveDrag(event) {
     const outline = $('lasso');
     outline.hidden = false;
     Object.assign(outline.style, { left: x + 'px', top: y + 'px', width: width + 'px', height: height + 'px' });
-    multiple.clear();
+    clearMultiple();
     for (const id of drag.base) multiple.add(id);
     for (const item of nodes.values()) {
       if (item.element.hidden || photoOwner(item.node)) continue;
@@ -2130,9 +2188,11 @@ function moveDrag(event) {
       positionNode(nodes.get(position.node.id), edit?.id === position.node.id ? edit.input.value : undefined);
     }
     const image = node.media?.kind === 'image';
-    drag.target = drag.groupMove || drag.draftTitle ? null : image
+    const packed = !image && map.edges.some(edge => edge.pack && (edge.to === node.id || edge.from === node.id));
+    const target = drag.groupMove || drag.draftTitle || packed ? null : image
       ? photoDropOwner(cursor, drag.positions) ?? photoDropOwner(node, drag.positions, nodes.get(node.id))
-      : hitNode(cursor.x, cursor.y, drag.positions) ?? hitNode(node.x, node.y, drag.positions);
+      : hitNode(cursor.x, cursor.y, drag.positions);
+    drag.target = !image && edgeBetween(node.id, target) ? null : target;
   } else {
     const time = performance.now();
     const last = drag.pan;
@@ -2152,7 +2212,7 @@ function endDrag(event, cancel = false) {
     edgeDrag = null;
     if (!moved) return;
     board.classList.remove('grabbing');
-    if (cancel) [edge.startPort, edge.startOffset] = previous;
+    if (cancel) Object.assign(edge, previous);
     else persist();
     preventClick = true;
     setTimeout(() => { preventClick = false; }, 0);
@@ -2178,12 +2238,19 @@ function endDrag(event, cancel = false) {
     return;
   }
   const { node, target, moved, lasso, base, positions, groupMove, pan, draftTitle } = drag;
+  if (node && moved && !cancel && !target) {
+    for (const id of drag.endPorts.keys()) {
+      const edge = edgeById(id);
+      const geometry = edgeGeometry(edge);
+      if (geometry) edge.autoEndPort = [-geometry.tx, -geometry.ty];
+    }
+  }
   drag = null;
   if (!moved) return;
   board.classList.remove('grabbing');
   $('lasso').hidden = true;
   if (lasso && cancel) {
-    multiple.clear();
+    clearMultiple();
     for (const id of base) multiple.add(id);
   }
   preventClick = true;
@@ -2318,7 +2385,7 @@ const actions = {
   zen: toggleZenMode,
   edit() {
     if (multiple.size > 1) { packSelection(); return; }
-    if (multiple.size === 1) { selected = [...multiple][0]; multiple.clear(); }
+    if (multiple.size === 1) { selected = [...multiple][0]; clearMultiple(); }
     const node = byId(selected);
     if (activeEdge) return;
     if (node) startTitle(node);
@@ -2336,7 +2403,10 @@ const actions = {
   branchLeft: () => setBranchDirection(-1),
   branchRight: () => setBranchDirection(1),
   search() {
-    const term = byId(selected)?.title?.trim();
+    const node = byId(selected);
+    const link = safeURL(node?.content?.web?.url || (node?.media?.kind === 'video' && (node.media.source || node.media.url)));
+    if (link) { openWebPreview(link); return; }
+    const term = node?.title?.trim();
     hideSidebar(false);
     if (!term) {
       syncSearchBar(true);
@@ -2366,6 +2436,28 @@ const actions = {
     syncSearchBar(true);
   },
   lasso: () => activateSelection('lasso', true),
+  copy() {
+    const node = byId(selected);
+    if (!node) return;
+    const copy = structuredClone(node);
+    if (copy.main) {
+      copy.rootStyle = true;
+      delete copy.main;
+    }
+    if (copy.media) delete copy.media.ownerId;
+    const token = uid();
+    const text = labelOf(node);
+    clipboard = { node: copy, map: map.id, edges: [], token, text };
+    const write = event => {
+      if (!event.clipboardData) return;
+      event.preventDefault();
+      event.clipboardData.setData('text/plain', text);
+      event.clipboardData.setData('application/x-cuba-node', token);
+    };
+    document.addEventListener('copy', write);
+    try { document.execCommand('copy'); }
+    finally { document.removeEventListener('copy', write); }
+  },
   cut() {
     const node = byId(selected);
     if (!node) return;
@@ -2380,7 +2472,7 @@ const actions = {
     const { node, edges: oldEdges } = clipboard;
     const id = uid();
     const target = byId(selected);
-    const pasted = { ...node, id, x: target ? target.x + 68 : (viewport.width / 2 - view.x) / view.scale,
+    const pasted = { ...structuredClone(node), id, x: target ? target.x + 68 : (viewport.width / 2 - view.x) / view.scale,
       y: target ? target.y + 68 : (viewport.height / 2 - view.y) / view.scale };
     map.nodes.push(pasted);
     if (clipboard.map === map.id) {
@@ -2400,10 +2492,8 @@ const actions = {
   remove() {
     if (multiple.size) for (const id of [...multiple]) removeNode(id);
     else if (selected) removeNode(selected);
-    else if (activeEdge) {
-      map.edges = map.edges.filter(edge => edge.id !== activeEdge);
-      activeEdge = null;
-    } else return;
+    else if (activeEdge) return removeEdge(activeEdge);
+    else return;
     persist();
     render();
   },
@@ -2470,7 +2560,7 @@ document.addEventListener('keydown', event => {
     if (edgeDrag) endDrag({ pointerId: edgeDrag.pointer }, true);
     if (branchLink) { event.preventDefault(); cancelBranchLink(); return; }
     clickAnchor = null;
-    multiple.clear();
+    clearMultiple();
     setSelectionMode(false);
     selected = null;
     activeEdge = null;
@@ -2499,7 +2589,7 @@ document.addEventListener('keydown', event => {
     else navigate(combination);
     return;
   }
-  const action = Object.keys(actions).find(name => keyFor(name) === combination);
+  const action = Object.keys(actions).find(name => keyFor(name) === combination) ?? (combination === 'Delete' ? 'remove' : null);
   if (action === 'paste' && (combination === 'Ctrl+V' || combination === 'Meta+V')) {
     if (nativeBrowser && document.activeElement === board && event.isTrusted) {
       event.preventDefault();
@@ -2509,17 +2599,22 @@ document.addEventListener('keydown', event => {
   }
   if (!action) return;
   if (action === 'child' && combination === 'Tab' && document.activeElement !== board) return;
+  if (action === 'copy' && (document.activeElement !== board || !selected)) return;
   event.preventDefault();
   actions[action]();
 });
 
 function organizeMap() {
   finishEdit();
-  const region = multiple.size ? map.nodes.filter(node => multiple.has(node.id) && !photoOwner(node)) : null;
+  const region = multiple.size > 1 ? map.nodes.filter(node => multiple.has(node.id) && !photoOwner(node)) : null;
   const incoming = region && new Set(map.edges.filter(edge => multiple.has(edge.from)).map(edge => edge.to));
-  const center = region ? region.find(node => !incoming.has(node.id)) ?? region[0] : byId(selected) ?? editFocus();
+  const center = region ? region.find(node => !incoming.has(node.id)) ?? region[0] :
+    byId(selected) ?? byId(multiple.values().next().value) ?? editFocus();
   if (!center) return;
   const byNodeId = new Map(map.nodes.map(node => [node.id, node]));
+  const incomingToCenter = region ? [] : map.edges.filter(edge => edge.to === center.id && byNodeId.has(edge.from));
+  const parentNode = byNodeId.get(incomingToCenter.find(edge => edge.branch)?.from);
+  const outgoingSide = center.branchSide ?? (parentNode?.x > center.x ? -1 : 1);
   const outgoing = new Map();
   for (const edge of map.edges) {
     if (!byNodeId.has(edge.from) || !byNodeId.has(edge.to)) continue;
@@ -2538,7 +2633,8 @@ function organizeMap() {
       if (included.has(edge.to)) continue;
       const node = byNodeId.get(edge.to);
       if (photoOwner(node)) continue;
-      const side = parent.depth ? parent.side : Math.sign(node.x - center.x) || edge.startSide || center.branchSide || 1;
+      const side = parent.depth ? parent.side : incomingToCenter.length ? outgoingSide :
+        Math.sign(node.x - center.x) || edge.startSide || center.branchSide || 1;
       const child = { node, ...measure(node), children: [], depth: parent.depth + 1, side };
       parent.children.push(child);
       tree.push(child);
@@ -2556,6 +2652,15 @@ function organizeMap() {
         included.add(remaining.id);
       }
     }
+  }
+
+  for (const edge of incomingToCenter) {
+    const node = byNodeId.get(edge.from);
+    if (edge.branch || included.has(node.id) || photoOwner(node)) continue;
+    const relation = { node, ...measure(node), children: [], depth: 1, side: -outgoingSide };
+    root.children.push(relation);
+    tree.push(relation);
+    included.add(node.id);
   }
 
   for (const item of [...tree].reverse()) {
@@ -2602,10 +2707,21 @@ function organizeMap() {
     for (const { item, x, y } of positions) Object.assign(item.node, { x: x + offset * side, y });
   }
 
-  if (!region) selected = center.id;
+  for (const edge of map.edges) {
+    if ((edge.from !== center.id && included.has(edge.from)) ||
+        (edge.to !== center.id && included.has(edge.to))) delete edge.autoEndPort;
+  }
+  if (!region) {
+    clearMultiple();
+    selected = center.id;
+  }
   activeEdge = clickAnchor = branchLink = null;
   persist();
+  board.classList.add('organizing');
   render();
+  // Commit the new card and photo positions before restoring collection transitions.
+  photoLayer.getBoundingClientRect();
+  board.classList.remove('organizing');
   centerNode(center);
   focusBoard();
 }
@@ -2621,7 +2737,7 @@ function toggleZenMode() {
   focusMode = !focusMode;
   $('focus-mode').setAttribute('aria-pressed', String(focusMode));
   menu.open = false;
-  multiple.clear();
+  clearMultiple();
   activeEdge = branchLink = returningBranch = null;
   render();
   focusBoard();
@@ -2639,7 +2755,7 @@ function switchMap(next, changed = false) {
   map = next;
   workspace.current = map.id;
   selected = activeEdge = clickAnchor = null;
-  multiple.clear();
+  clearMultiple();
   setSelectionMode(false);
   pendingDelete = null;
   hideSidebar();
@@ -2698,7 +2814,7 @@ function setSelectionMode(enabled) {
 }
 const searchEngines = { google: 'Google', bing: 'Bing', duckduckgo: 'DuckDuckGo', wikipedia: '维基百科' };
 function searchEngine() {
-  return Object.hasOwn(searchEngines, workspace.searchEngine) ? workspace.searchEngine : 'duckduckgo';
+  return Object.hasOwn(searchEngines, workspace.searchEngine) ? workspace.searchEngine : 'bing';
 }
 function closeSubmenu(id, button) {
   $(id).hidden = true;
@@ -2774,12 +2890,10 @@ $('search-engine-menu').addEventListener('click', () => {
     list.append(option);
   }
 });
-for (const [id, theme] of Object.entries({ cuba: { label: 'Cuba · 手绘' }, ...themes })) {
+for (const [id, theme] of Object.entries(themes)) {
   const choice = actionButton(theme.label, () => {
     map.appearance ??= {};
-    if (id === 'cuba') delete map.appearance.theme;
-    else map.appearance.theme = id;
-    routeRevision++;
+    map.appearance.theme = id;
     persist();
     render();
   });
@@ -3031,7 +3145,10 @@ $('workspace-file').addEventListener('change', async event => {
     const first = incoming.find(project => project.id === archive.workspace.current) ?? incoming[0];
     for (const project of incoming) {
       project.id = uid();
-      for (const node of project.nodes) if (node.media?.id) node.media.id = assets.get(node.media.id);
+      for (const node of project.nodes) {
+        if (node.media?.id) node.media.id = assets.get(node.media.id);
+        normalizeVideoNode(node);
+      }
     }
     workspace.shortcuts = { ...archive.workspace.shortcuts, ...workspace.shortcuts };
     workspace.maps.push(...incoming);
@@ -3093,11 +3210,15 @@ function arrangePack(members, center, outside) {
 function packSelection() {
   const members = [...multiple].map(byId).filter(Boolean);
   if (members.length < 2) return;
+  const target = byId(selectionTarget);
   const memberIds = new Set(members.map(node => node.id));
-  const center = { id: uid(), title: '未命名', color: 2, pack: true,
+  const center = { id: uid(), title: '未命名', color: 2, pack: true, frameSize: { ...newTextFrame },
     x: members.reduce((sum, node) => sum + node.x, 0) / members.length,
     y: members.reduce((sum, node) => sum + node.y, 0) / members.length };
-  arrangePack(members, center, map.nodes.filter(node => !memberIds.has(node.id)));
+  if (target) {
+    const point = { x: (center.x + target.x) / 2, y: (center.y + target.y) / 2 };
+    Object.assign(center, mediaPlacement(center, point, map.nodes));
+  } else arrangePack(members, center, map.nodes.filter(node => !memberIds.has(node.id)));
   map.nodes.push(center);
 
   const kept = [];
@@ -3108,7 +3229,7 @@ function packSelection() {
     if (fromInside === toInside) { kept.push(edge); continue; }
     const from = fromInside ? center.id : edge.from;
     const to = toInside ? center.id : edge.to;
-    const key = from + '/' + to;
+    const key = JSON.stringify([from, to]);
     const previous = rewired.get(key);
     if (previous) {
       if (edge.label && !previous.labels.has(edge.label)) previous.labels.add(edge.label);
@@ -3119,14 +3240,14 @@ function packSelection() {
   }
   map.edges = kept.concat([...rewired.values()].map(({ edge, labels }) => ({ ...edge, label: [...labels].join(' · ') })));
   for (const member of members) {
-    const edge = connect(center.id, member.id, true);
+    const edge = target ? connect(member.id, center.id) : connect(center.id, member.id, true);
     edge.pack = true;
   }
-  multiple.clear();
+  clearMultiple();
   setSelectionMode(false);
   selectNode(center.id);
   persist();
-  startTitle(center);
+  startTitle(center, false, true);
   ensureVisible(center);
 }
 
@@ -3228,6 +3349,7 @@ function addHeading(parent, title, tag = 'h2') {
   const element = document.createElement(tag);
   element.textContent = title;
   parent.append(element);
+  return element;
 }
 function articleReference(url) {
   const wanted = new URL(url);
@@ -3578,11 +3700,31 @@ function chooseSource(id = selected) {
 
 let previewSourceURL = '';
 
+let draggedPhotoPreview = null;
+const imageDropPreviews = new Map();
+
+function prepareDraggedPhoto(url, thumbnail) {
+  const source = safeURL(url);
+  if (!source) return;
+  const preview = new Image();
+  preview.referrerPolicy = 'no-referrer';
+  preview.src = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(thumbnail ?? '') ? thumbnail : safeURL(thumbnail) || source;
+  draggedPhotoPreview = { source, preview };
+  if (preview.src !== source) {
+    const original = new Image();
+    original.referrerPolicy = 'no-referrer';
+    original.src = source;
+    draggedPhotoPreview.original = original;
+  }
+}
+
 function dragWebImage(element, asset) {
   element.draggable = true;
   element.addEventListener('dragstart', event => {
     event.dataTransfer.effectAllowed = 'copy';
-    event.dataTransfer.setData('application/x-cuba-media', JSON.stringify({ kind: 'image', ...asset }));
+    const { width, height } = element.getBoundingClientRect();
+    prepareDraggedPhoto(asset.url, element.currentSrc);
+    event.dataTransfer.setData('application/x-cuba-media', JSON.stringify({ kind: 'image', ...asset, width, height }));
     event.dataTransfer.setData('text/uri-list', asset.url);
   });
 }
@@ -3697,14 +3839,50 @@ function showSearchRecovery(body, status, engine, term, failure) {
     const command = document.createElement('code');
     command.textContent = 'python /home/arch/MyCode/cuba/desktop.py';
     const description = document.createElement('p');
-    description.textContent = '桌面版会在右侧浏览器中打开搜索结果。';
+    description.textContent = '桌面版可在 Cuba 面板中显示 Bing 搜索结果。';
     help.append(label, description, command);
     body.append(help);
   }
 }
 
+function showBingWebPanel(term, url) {
+  const panel = sidebarContent('bing');
+  const navigation = document.createElement('nav');
+  navigation.className = 'bing-panel-tabs';
+  navigation.setAttribute('aria-label', 'Bing 搜索类型');
+  const frame = document.createElement('iframe');
+  frame.title = 'Bing 搜索结果';
+  frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-same-origin');
+  frame.referrerPolicy = 'no-referrer';
+  for (const [title, path] of [['网页', '/search'], ['图片', '/images/search'], ['视频', '/videos/search']]) {
+    const destination = new URL(url);
+    destination.pathname = path;
+    const button = actionButton(title, () => {
+      navigation.querySelector('[aria-current]')?.removeAttribute('aria-current');
+      button.setAttribute('aria-current', 'page');
+      frame.src = destination.href;
+    });
+    if (path === '/search') button.setAttribute('aria-current', 'page');
+    navigation.append(button);
+  }
+  panel.append(navigation, frame);
+  search.value = term;
+  frame.src = url;
+}
+
 async function searchWeb(term, chosenEngine = searchEngine()) {
-  if (openNativeBrowser(providerSearchURL(chosenEngine, term), term)) return;
+  const url = providerSearchURL(chosenEngine, term);
+  if (chosenEngine === 'bing' && url) {
+    hideSidebar(false);
+    if (nativeBrowser) {
+      search.value = term;
+      panelMode = 'bing';
+      syncSearchBar();
+      nativeBrowser.postMessage(JSON.stringify({ bingSearch: term }));
+    } else showBingWebPanel(term, url);
+    return;
+  }
+  if (openNativeBrowser(url, term)) return;
   imageSearch?.abort();
   const request = new AbortController();
   imageSearch = request;
@@ -3712,6 +3890,8 @@ async function searchWeb(term, chosenEngine = searchEngine()) {
   const status = document.createElement('p');
   status.textContent = '正在搜索…';
   body.append(status);
+  search.value = term;
+  syncSearchBar();
   const engine = chosenEngine;
   const images = appendSearchImages(term, body, request.signal);
   try {
@@ -3759,7 +3939,7 @@ async function searchWeb(term, chosenEngine = searchEngine()) {
       if (!url) continue;
       const row = document.createElement('article');
       row.className = 'search-result';
-      addHeading(row, new URL(url).hostname, 'small');
+      addHeading(row, result.site || new URL(url).hostname, 'small');
       row.draggable = true;
       row.addEventListener('dragstart', event => {
         event.dataTransfer.effectAllowed = 'copy';
@@ -3785,11 +3965,89 @@ async function searchWeb(term, chosenEngine = searchEngine()) {
   }
 }
 
+function openOriginal(url) {
+  if (safeURL(url) && !openNativeBrowser(url)) window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+function webTitleRuns(runs) {
+  if (!Array.isArray(runs)) return [];
+  return runs.slice(0, 64).filter(run => typeof run?.text === 'string').map(run => ({
+    text: run.text.slice(0, 220),
+    color: typeof run.color === 'string' && CSS.supports('color', run.color) ? run.color : '',
+    fontFamily: typeof run.fontFamily === 'string' ? run.fontFamily.slice(0, 180) : '',
+    fontSize: Number.isFinite(parseFloat(run.fontSize)) ? clamp(parseFloat(run.fontSize), 10, 42) + 'px' : '',
+    fontWeight: typeof run.fontWeight === 'string' ? run.fontWeight : '',
+    fontStyle: typeof run.fontStyle === 'string' ? run.fontStyle : '',
+    textDecorationLine: typeof run.textDecorationLine === 'string' ? run.textDecorationLine : '',
+  }));
+}
+
+function renderWebCard(item) {
+  const { node, element } = item;
+  const { url, text, runs, site, siteStyle, excerptStyle, sourceTitle } = node.content.web;
+  const link = safeURL(url);
+  const name = sourceTitle ?? labelOf(node);
+  const signature = JSON.stringify([link, name, text, runs, site, siteStyle, excerptStyle]);
+  if (item.webKey === signature && element.firstChild === item.webContent) {
+    updateCaption(item);
+    return;
+  }
+  item.webKey = signature;
+  const body = document.createElement('div');
+  body.className = 'web-card-content';
+  item.webContent = body;
+  const caption = document.createElement('div');
+  caption.className = 'media-caption';
+  item.caption = caption;
+  const title = document.createElement('div');
+  title.className = 'web-card-title';
+  title.textContent = name;
+  if (runs?.length) {
+    if (site) Object.assign(addHeading(body, site, 'small').style, siteStyle);
+    if (runs.map(run => run.text).join('').trim() === name) {
+      title.replaceChildren();
+      for (const { text, ...style } of runs) {
+        const span = document.createElement('span');
+        span.textContent = text;
+        Object.assign(span.style, style);
+        title.append(span);
+      }
+    } else if (runs[0].color) title.style.color = runs[0].color;
+    body.append(title);
+    if (text) Object.assign(addHeading(body, text, 'p').style, excerptStyle);
+  } else {
+    if (link) addHeading(body, new URL(link).hostname, 'small');
+    body.append(title);
+    const path = link && new URL(link).pathname;
+    if (text || (path && path !== '/')) addHeading(body, text || path, 'p');
+  }
+  element.replaceChildren(body, caption);
+  updateCaption(item);
+}
+
 function addWebNode(result, { x, y }) {
   const url = safeURL(result.url);
   if (!url) return;
-  const node = { id: uid(), x, y, title: String(result.title || new URL(url).hostname).slice(0, 220), color: 0,
-    content: { web: { url, text: String(result.text || '') } } };
+  const embed = videoEmbed(url);
+  if (embed || videoStream(url) || isVideoPage(url) || (publisherVideoPage(url) && /视频/.test(result.title || ''))) {
+    dropMedia(map.id, { x, y }, [{ kind: 'video', url, source: url, page: isVideoPage(url) || publisherVideoPage(url), title: result.title || '视频' }], null, true);
+    return;
+  }
+  const { width, height } = result;
+  const textStyle = style => {
+    const [run] = webTitleRuns([{ ...style, text: '' }]);
+    const { text, ...properties } = run;
+    return properties;
+  };
+  const web = {
+    url, text: String(result.text || '').slice(0, 600), runs: webTitleRuns(result.runs),
+    site: String(result.site || '').slice(0, 100),
+    siteStyle: textStyle(result.siteStyle), excerptStyle: textStyle(result.excerptStyle),
+    dragScale: 1 / view.scale,
+    width: Number.isFinite(width) && width > 0 ? width : undefined,
+    height: Number.isFinite(height) && height > 0 ? height : undefined,
+  };
+  const node = { id: uid(), x, y, title: String(result.title || new URL(url).hostname).slice(0, 220), color: 0, content: { web } };
   map.nodes.push(node);
   persist();
   selectNode(node.id);
@@ -3889,11 +4147,12 @@ async function mediaFile(id, value) {
     operation.onabort = operation.onerror = () => reject(operation.error ?? request.error);
   });
 }
-function updateMediaCaption(item) {
+function updateCaption(item) {
   if (!item.caption || edit?.id === item.node.id) return;
-  item.caption.hidden = !item.node.media.hasCaption;
-  item.caption.textContent = item.node.media.hasCaption ? item.node.title : '';
-  if (item.node.media.kind === 'image' && item.player) item.player.alt = labelOf(item.node);
+  const attachment = item.node.media ?? item.node.content?.web;
+  item.caption.hidden = !attachment?.hasCaption;
+  item.caption.textContent = attachment?.hasCaption ? item.node.title : '';
+  if (item.node.media?.kind === 'image' && item.player && !item.element.dataset.imagePending) item.player.alt = labelOf(item.node);
 }
 
 layer.addEventListener('transitionend', event => {
@@ -3922,19 +4181,121 @@ async function desktopImagePreview(asset) {
   });
 }
 
+function videoDetails(info, title, source) {
+  const lines = Array.isArray(info?.lines) ? info.lines.filter(line => typeof line === 'string').map(line => line.trim()).filter(Boolean).slice(0, 4) : [];
+  const url = safeURL(source);
+  const host = url && new URL(url).hostname.replace(/^www\./, '');
+  let sourceTitle = String(info?.title || title || '视频').replace(/^This video has no preview[.!]?\s*/i, '').trim();
+  const leadingDuration = sourceTitle.match(/^(\d{1,3}:\d{2}(?::\d{2})?)\s*/);
+  if (leadingDuration) sourceTitle = sourceTitle.slice(leadingDuration[0].length);
+  if (host === 'bilibili.com' || /bilibili/i.test(sourceTitle)) {
+    const stats = sourceTitle.match(/\d+(?:[.,]\d+)?[KMB万亿]?\s*(?:views|次观看)\s*/i);
+    const provider = sourceTitle.match(/bilibili\s*(?:[·|]\s*)?([^]*?)\s*$/i);
+    if (stats && provider && stats.index < provider.index) {
+      const date = sourceTitle.slice(stats.index + stats[0].length, provider.index).trim();
+      const creator = provider[1].trim();
+      if (!lines.length || (lines.length === 1 && lines[0].toLowerCase() === 'bilibili')) {
+        lines.length = 0;
+        lines.push([stats[0].trim(), date].filter(Boolean).join(' · '));
+        lines.push(['bilibili', creator].filter(Boolean).join(' · '));
+      }
+      sourceTitle = sourceTitle.slice(0, stats.index).trim();
+    }
+  }
+  if (!lines.length && host) lines.push(host === 'bilibili.com' ? 'bilibili' : host);
+  const duration = info?.duration || leadingDuration?.[1] || '';
+  return {
+    title: (sourceTitle || '视频').slice(0, 220),
+    lines: lines.map(line => line.slice(0, 180)),
+    duration: /^\d{1,3}:\d{2}(?::\d{2})?$/.test(duration) ? duration : '',
+    fontFamily: typeof info?.fontFamily === 'string' ? info.fontFamily.slice(0, 180) : '',
+    titleSize: clamp(parseFloat(info?.titleSize) || 14, 10, 16),
+    metaSize: clamp(parseFloat(info?.metaSize) || 11, 8, 12),
+  };
+}
+
+function normalizeVideoNode(node) {
+  const media = node.media;
+  if (media?.kind !== 'video' || !(media.source || media.info)) return;
+  const original = media.sourceTitle ?? node.title;
+  const customName = media.hasCaption && node.title !== original;
+  media.info = videoDetails(media.info, original, media.source);
+  media.sourceTitle = media.info.title;
+  if (!customName) {
+    node.title = media.info.title;
+    delete media.hasCaption;
+  }
+}
+
+function videoDetailsHeight(info) {
+  return info ? 44 + (info.lines?.length ?? 0) * 14 : 0;
+}
+
 function renderMedia(item) {
   const { node, element, title } = item;
   const asset = node.media;
-  const signature = asset.id ?? asset.url;
+  const signature = JSON.stringify([asset.kind, asset.id, asset.url, asset.source, asset.poster, asset.page, asset.info]);
   if (item.mediaKey === signature) {
-    updateMediaCaption(item);
+    updateCaption(item);
     updateCrop(item);
     return;
   }
+  item.hls?.destroy();
+  item.hls = null;
   item.mediaKey = signature;
-  const player = document.createElement(asset.kind === 'video' ? 'video' : 'img');
+  const embed = asset.kind === 'video' && videoEmbed(asset.url);
+  const nativeStream = asset.kind === 'video' && nativeBrowser && publisherHls(asset.url) && safeURL(asset.url);
+  const providerPlayer = embed || nativeStream || (asset.page && safeURL(asset.url));
+  const player = document.createElement(providerPlayer ? 'div' : asset.kind === 'video' ? 'video' : 'img');
+  const original = safeURL(asset.source) || safeURL(asset.url);
+  const frame = document.createElement('div');
+  frame.className = 'media-frame';
+  item.frame = frame;
+  item.player = player;
+  frame.append(player);
+  if (providerPlayer) {
+    frame.classList.add('embedded-video');
+    const posterURL = safeURL(asset.poster);
+    if (posterURL) {
+      const poster = document.createElement('img');
+      poster.alt = '';
+      poster.draggable = false;
+      poster.referrerPolicy = 'no-referrer';
+      poster.src = posterURL;
+      player.append(poster);
+    }
+    const surface = document.createElement('div');
+    surface.className = 'video-preview-surface';
+    surface.tabIndex = 0;
+    surface.setAttribute('role', 'button');
+    surface.setAttribute('aria-label', '播放视频');
+    const play = () => {
+      if (nativeStream) { playNativePublisherStream(nativeStream); return; }
+      if (!embed) { playPublisherVideo(item, surface, providerPlayer); return; }
+      if (openNativeBrowser(embed)) return;
+      const iframe = document.createElement('iframe');
+      iframe.title = labelOf(item.node);
+      iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation');
+      iframe.allow = 'autoplay; fullscreen; picture-in-picture; encrypted-media';
+      iframe.referrerPolicy = 'strict-origin-when-cross-origin';
+      iframe.src = embed;
+      player.replaceChildren(iframe);
+    };
+    surface.addEventListener('click', event => {
+      if (preventClick || event.ctrlKey || event.shiftKey || event.metaKey || branchLink || selectionMode) return;
+      play();
+    });
+    surface.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      event.stopPropagation();
+      play();
+    });
+    player.append(surface);
+  }
   player.draggable = false;
-  if (asset.kind === 'video') {
+  if (!providerPlayer && asset.kind === 'video') {
+    if (safeURL(asset.poster)) player.poster = safeURL(asset.poster);
     player.controls = true;
     player.preload = 'metadata';
     player.playsInline = true;
@@ -3949,15 +4310,22 @@ function renderMedia(item) {
         draw();
       }
     });
-  } else {
-    player.alt = labelOf(node);
-    player.style.visibility = 'hidden';
+  } else if (asset.kind === 'image') {
+    player.alt = '';
+    element.dataset.imagePending = 'true';
+    const preview = imageDropPreviews.get(node.id);
+    if (preview?.src) frame.style.backgroundImage = 'url(' + JSON.stringify(preview.src) + ')';
   }
   const showFailure = () => {
     if (item.mediaKey !== signature || !element.contains(player)) return;
     const message = document.createElement('span');
     message.textContent = '媒体加载失败';
     frame.replaceChildren(message);
+    frame.style.backgroundImage = '';
+    imageDropPreviews.delete(node.id);
+    if (asset.kind === 'video' && original) frame.append(actionButton('在应用内打开原视频', () => openWebPreview(original)));
+    delete element.dataset.imagePending;
+    draw();
   };
   player.addEventListener('error', async () => {
     try {
@@ -3972,12 +4340,7 @@ function renderMedia(item) {
       if (old) URL.revokeObjectURL(old);
     } catch { showFailure(); }
   }, { once: true });
-  item.player = player;
-  const frame = document.createElement('div');
-  frame.className = 'media-frame';
-  item.frame = frame;
-  frame.append(player);
-  if (asset.kind === 'video') {
+  if (!providerPlayer && asset.kind === 'video') {
     const surface = document.createElement('div');
     surface.className = 'video-drag-surface';
     surface.title = '拖动画面移动视频，单击播放或暂停';
@@ -3992,18 +4355,43 @@ function renderMedia(item) {
   toolbar.className = 'media-tools';
   item.mediaTools = toolbar;
   if (asset.kind === 'image') toolbar.append(actionButton('裁切图片', () => openCrop(item), 'crop'));
+  if (asset.kind === 'video' && original) toolbar.append(actionButton('打开原链接', () => openOriginal(original), 'link'));
   toolbar.hidden = !toolbar.childElementCount;
   const caption = document.createElement('div');
   caption.className = 'media-caption';
   item.caption = caption;
   element.replaceChildren(frame, toolbar, caption);
-  updateMediaCaption(item);
+  item.videoDetails = null;
+  element.style.setProperty('--video-info-height', videoDetailsHeight(asset.info) + 'px');
+  if (asset.kind === 'video' && asset.info) {
+    const details = document.createElement('div');
+    details.className = 'video-result-details';
+    details.style.fontFamily = asset.info.fontFamily || '';
+    details.style.setProperty('--video-title-size', (asset.info.titleSize ?? 14) + 'px');
+    details.style.setProperty('--video-meta-size', (asset.info.metaSize ?? 11) + 'px');
+    addHeading(details, asset.info.title, 'strong');
+    for (const line of asset.info.lines ?? []) addHeading(details, line, 'small');
+    element.append(details);
+    item.videoDetails = details;
+    if (asset.info.duration) {
+      addHeading(frame, asset.info.duration, 'span').className = 'video-duration';
+      player.addEventListener('play', () => details.parentNode?.classList.add('playing'), { once: true });
+    }
+  }
+  updateCaption(item);
+  if (providerPlayer) return;
   player.addEventListener('load', () => {
-    player.style.visibility = '';
-    if (asset.kind === 'image' && player.naturalWidth && item.player === player) {
+    if (item.player !== player) return;
+    delete element.dataset.imagePending;
+    frame.style.backgroundImage = '';
+    imageDropPreviews.delete(node.id);
+    if (asset.kind === 'image' && player.naturalWidth) {
+      player.alt = labelOf(item.node);
       const aspect = mediaAspect(item);
-      asset.width = asset.sizedToImage ? item.width : Math.min(item.width, item.height * aspect);
-      asset.height = asset.width / aspect;
+      if (!asset.dragSize) {
+        asset.width = asset.sizedToImage ? item.width : Math.min(item.width, item.height * aspect);
+        asset.height = asset.width / aspect;
+      }
       asset.sizedToImage = true;
       positionNode(item);
       draw();
@@ -4014,7 +4402,20 @@ function renderMedia(item) {
   const remote = safeURL(asset.url);
   if (remote) {
     player.referrerPolicy = 'no-referrer';
-    player.src = remote;
+    if (asset.kind === 'video' && hlsExtension.test(remote) &&
+        !player.canPlayType('application/vnd.apple.mpegurl') && globalThis.Hls?.isSupported()) {
+      const hls = new Hls({ enableWorker: false, autoStartLoad: false, preferManagedMediaSource: false });
+      item.hls = hls;
+      player.addEventListener('play', () => hls.startLoad(), { once: true });
+      hls.on(Hls.Events.ERROR, (_event, error) => {
+        if (!error.fatal) return;
+        hls.destroy();
+        item.hls = null;
+        showFailure();
+      });
+      hls.attachMedia(player);
+      hls.loadSource(remote);
+    } else player.src = remote;
   } else if (mediaURLs.has(asset.id)) player.src = mediaURLs.get(asset.id);
   else mediaFile(asset.id).then(file => {
     if (!file) { showFailure(); return; }
@@ -4047,13 +4448,21 @@ function mediaPlacement(node, point, others) {
 function dropMedia(mapId, point, assets, ownerId, exact = false) {
   const destination = workspace.maps.find(item => item.id === mapId);
   if (!destination || !assets.length) return;
-  const created = assets.map((asset, index) => ({
-    id: uid(), x: point.x + (index % 3) * 226, y: point.y + Math.floor(index / 3) * 165, title: asset.title,
-    color: (destination.nodes.length + index) % colors.length,
-    media: { id: asset.id, url: asset.url, source: asset.source, sourceTitle: asset.title, kind: asset.kind, ...(asset.kind === 'video' && { width: 230, height: 151 }) },
-  }));
-  for (const node of created) {
-    if (node.media.kind === 'image' && destination.nodes.some(owner => owner.id === ownerId && !owner.media)) {
+  const created = assets.map((asset, index) => {
+    const video = asset.kind === 'video';
+    const info = video && (asset.info || asset.source) ? videoDetails(asset.info, asset.title, asset.source) : null;
+    const title = info?.title ?? asset.title;
+    return {
+      id: uid(), x: point.x + (index % 3) * 226, y: point.y + Math.floor(index / 3) * 165, title,
+      color: (destination.nodes.length + index) % colors.length,
+      media: { id: asset.id, url: asset.url, source: asset.source, sourceTitle: title, kind: asset.kind,
+        ...(video && { poster: asset.poster, page: asset.page, width: 320, height: 180,
+          ...(info ? { info } : { hasCaption: true }) }), ...asset.size },
+    };
+  });
+  for (const [index, node] of created.entries()) {
+    if (assets[index].preview) imageDropPreviews.set(node.id, assets[index].preview);
+    if (node.media.kind === 'image' && destination.nodes.some(owner => owner.id === ownerId && !owner.media && !owner.content?.web)) {
       node.media.ownerId = ownerId;
     } else if (!exact) {
       const freeNodes = destination.nodes.filter(other => !other.media?.ownerId);
@@ -4063,7 +4472,7 @@ function dropMedia(mapId, point, assets, ownerId, exact = false) {
   }
   persist();
   if (map.id === mapId) {
-    multiple.clear();
+    clearMultiple();
     clickAnchor = null;
     const next = created[0].media.ownerId ?? created[0].id;
     if (selected === next) render();
@@ -4072,7 +4481,119 @@ function dropMedia(mapId, point, assets, ownerId, exact = false) {
   }
 }
 const imageExtension = /\.(?:apng|png|jpe?g|jfif|gif|webp|avifs?|bmp|dib|svgz?|ico|cur|tiff?|heic|heif|jxl|jp2|j2k|jpf|jpx|tga|dds|psd|psb|exr|hdr|pcx|ppm|pgm|pbm|pnm|pam|qoi|jpe|xbm|xpm|icns)(?:$|[?#])/i;
-const mp4Extension = /\.(?:mp4|m4v)(?:$|[?#])/i;
+const videoExtension = /\.(?:mp4|m4v|webm|ogv|mov)(?:$|[?#])/i;
+const hlsExtension = /\.m3u8(?:$|[?#])/i;
+const videoStream = url => videoExtension.test(url) || hlsExtension.test(url);
+const publisherVideoPage = url => /^https:\/\/(?:www\.)?bjnews\.com\.cn\/detail\/\d+\.html(?:$|[?#])/i.test(url);
+const publisherHls = url => /^https:\/\/media\.bjnews\.com\.cn\/video\//i.test(url) && hlsExtension.test(url);
+
+function playNativePublisherStream(url) {
+  hideSidebar(false);
+  nativeBrowser.postMessage(JSON.stringify({ playPublisherStream: url }));
+}
+
+const publisherVideoRequests = new Map();
+let browserDrag = null;
+
+window.cubaRememberBrowserDrag = payload => {
+  browserDrag = payload && { payload, at: performance.now() };
+  draggedPhotoPreview = null;
+  if (payload?.kind === 'image') prepareDraggedPhoto(payload.url, payload.preview);
+};
+
+window.cubaPublisherVideoReady = (token, stream) => {
+  publisherVideoRequests.get(token)?.(safeURL(stream));
+};
+
+async function playPublisherVideo(item, button, page) {
+  if (!nativeBrowser || !publisherVideoPage(page)) { openWebPreview(page); return; }
+  if (button.getAttribute('aria-busy') === 'true') return;
+  const token = uid();
+  const asset = item.node.media;
+  button.setAttribute('aria-busy', 'true');
+  const stream = await new Promise(resolve => {
+    const timer = setTimeout(() => finish(''), 10_000);
+    const finish = url => {
+      clearTimeout(timer);
+      publisherVideoRequests.delete(token);
+      resolve(url);
+    };
+    publisherVideoRequests.set(token, finish);
+    nativeBrowser.postMessage(JSON.stringify({ publisherVideo: { token, url: page } }));
+  });
+  if (!button.isConnected || item.node.media !== asset) return;
+  button.removeAttribute('aria-busy');
+  if (!stream) { openWebPreview(page); return; }
+
+  asset.source ||= page;
+  asset.url = stream;
+  delete asset.page;
+  persist();
+  render();
+  if (publisherHls(stream)) { playNativePublisherStream(stream); return; }
+  item.player.play().catch(error => {
+    if (error.name === 'NotSupportedError' && item.node.media === asset) openWebPreview(page);
+  });
+}
+
+function droppedImageSize(width, height, minimumWidth = 160) {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return {};
+  // Give small toolbar/search thumbnails enough room on the canvas.
+  const size = Math.max(minimumWidth, width);
+  const worldWidth = size / view.scale;
+  return { width: worldWidth, height: worldWidth * height / width, sizedToImage: true, dragSize: true };
+}
+
+function videoEmbed(value) {
+  const url = safeURL(value);
+  if (!url) return '';
+  const { hostname, pathname, searchParams } = new URL(url);
+  if (hostname === 'bilibili.com' || hostname.endsWith('.bilibili.com')) {
+    const pathId = pathname.match(/^\/video\/(BV[\da-z]+|av\d+)(?:\/|$)/i)?.[1];
+    const bvid = pathId || searchParams.get('bvid');
+    const aid = bvid?.match(/^av(\d+)$/i)?.[1] || searchParams.get('aid');
+    const params = new URLSearchParams({ autoplay: '0' });
+    if (/^BV[\da-z]{10}$/i.test(bvid ?? '')) params.set('bvid', bvid);
+    else if (/^\d+$/.test(aid ?? '')) params.set('aid', aid);
+    else return '';
+    const part = searchParams.get('p') ?? searchParams.get('page');
+    if (/^\d+$/.test(part ?? '')) params.set('p', part);
+    return 'https://player.bilibili.com/player.html?' + params;
+  }
+  if (hostname === 'youtu.be' || hostname === 'youtube.com' || hostname.endsWith('.youtube.com') ||
+      hostname === 'www.youtube-nocookie.com') {
+    const id = hostname === 'youtu.be' ? pathname.slice(1) :
+      searchParams.get('v') || pathname.match(/^\/(?:embed|shorts|live)\/([\w-]+)\/?$/)?.[1];
+    if (/^[A-Za-z0-9_-]{11}$/.test(id ?? '')) return 'https://www.youtube.com/embed/' + id;
+  }
+  return '';
+}
+
+function isVideoPage(value) {
+  const url = safeURL(value);
+  if (!url) return false;
+  const { hostname, pathname, searchParams } = new URL(url);
+  return (hostname === 'bing.com' || hostname.endsWith('.bing.com')) &&
+    /^\/videos\/(?:riverview\/relatedvideo|watch)\/?$/i.test(pathname) &&
+    Boolean(searchParams.get('mid') || searchParams.get('vid'));
+}
+
+function draggedVideoURL(value, base, fromThumbnail = false) {
+  const resolved = resolveDraggedURL(value, base);
+  if (!resolved) return '';
+  if (videoStream(resolved) || videoEmbed(resolved) || (fromThumbnail && publisherVideoPage(resolved))) return resolved;
+  const url = new URL(resolved);
+  if (url.hostname !== 'bing.com' && !url.hostname.endsWith('.bing.com')) return '';
+  for (const key of ['rurl', 'url', 'u']) {
+    let target = url.searchParams.get(key);
+    if (key === 'u' && target?.startsWith('a1')) {
+      try { target = atob(target.slice(2).replace(/-/g, '+').replace(/_/g, '/')); }
+      catch { continue; }
+    }
+    if (safeURL(target) && (videoEmbed(target) || videoStream(target) || (fromThumbnail && publisherVideoPage(target)))) return target;
+  }
+  return isVideoPage(resolved) ? resolved : '';
+}
 function transferFiles(transfer) {
   const all = Array.from(transfer.files ?? []);
   if (!all.length) {
@@ -4081,8 +4602,8 @@ function transferFiles(transfer) {
       if (file) all.push(file);
     }
   }
-  return all.filter(file => file.type.startsWith('image/') || file.type === 'video/mp4' ||
-    imageExtension.test(file.name) || mp4Extension.test(file.name));
+  return all.filter(file => file.type.startsWith('image/') || file.type.startsWith('video/') ||
+    imageExtension.test(file.name) || videoExtension.test(file.name));
 }
 
 function resolveDraggedURL(value, base) {
@@ -4097,31 +4618,40 @@ function resolveDraggedURL(value, base) {
 function draggedImage(transfer) {
   const base = window.cubaNativeSource || (panelMode === 'browser' ? previewSourceURL : '');
   const markup = transfer.getData('text/html');
-  if (markup) {
-    const doc = new DOMParser().parseFromString(markup, 'text/html');
-    const image = doc.querySelector('img');
-    const imageBase = resolveDraggedURL(doc.querySelector('base[href]')?.getAttribute('href'), base) || base;
-    const srcset = image?.getAttribute('srcset')?.split(',')[0]?.trim()?.split(/\s+/)[0];
-    const src = image?.getAttribute('src') || srcset;
-    if (/^data:image\/[^;,]+[;,]/i.test(src)) return { data: src, title: image.alt || '图片' };
-    const url = resolveDraggedURL(src, imageBase);
-    if (image && url) return { url, source: base, title: image.getAttribute('alt')?.trim() || '' };
-    const video = doc.querySelector('video[src],video source[src]');
-    const videoURL = resolveDraggedURL(video?.getAttribute('src'), imageBase);
-    if (video && videoURL) return { kind: 'video', url: videoURL, source: base };
+  const links = pastedLinks(transfer, base);
+  const doc = markup ? new DOMParser().parseFromString(markup, 'text/html') : null;
+  const image = doc?.querySelector('img');
+  const mediaBase = resolveDraggedURL(doc?.querySelector('base[href]')?.getAttribute('href'), base) || base;
+  const poster = resolveDraggedURL(image?.getAttribute('src'), mediaBase);
+  const video = doc && doc.querySelector('video[src],video source[src]');
+  const direct = resolveDraggedURL(video?.getAttribute('src'), mediaBase);
+  if (direct) return { kind: 'video', url: direct, source: base, poster };
+  for (const entry of links) {
+    const url = draggedVideoURL(entry.url, base, Boolean(image) && (/视频/.test(entry.title || image.alt) || /OVP\./i.test(poster)));
+    if (url) return { kind: 'video', url, source: url, page: isVideoPage(url) || publisherVideoPage(url), poster, title: entry.title || image?.alt };
   }
-  const download = transfer.getData('DownloadURL').match(/^image\/[^:]+:[^:]*:(https?:\/\/.+)$/i);
+  const iframe = doc && doc.querySelector('iframe[src]');
+  const embedded = draggedVideoURL(iframe?.getAttribute('src'), mediaBase);
+  if (embedded) return { kind: 'video', url: embedded, source: embedded, poster };
+
+  if (image) {
+    const srcset = image.getAttribute('srcset')?.split(',')[0]?.trim()?.split(/\s+/)[0];
+    const src = image.getAttribute('src') || srcset;
+    if (/^data:image\/[^;,]+[;,]/i.test(src)) return { data: src, title: image.alt || '图片',
+      width: parseFloat(image.style.width || image.getAttribute('width')),
+      height: parseFloat(image.style.height || image.getAttribute('height')) };
+    const url = resolveDraggedURL(src, mediaBase);
+    if (url) return { url, source: base, title: image.alt.trim(),
+      width: parseFloat(image.style.width || image.getAttribute('width')),
+      height: parseFloat(image.style.height || image.getAttribute('height')) };
+  }
+  const download = transfer.getData('DownloadURL').match(/^(image|video)\/[^:]+:[^:]*:(https?:\/\/.+)$/i);
   if (download) {
-    const url = safeURL(download[1]);
-    if (url) return { url, source: base };
+    const url = safeURL(download[2]);
+    if (url) return { kind: download[1].toLowerCase(), url, source: base };
   }
-  for (const type of ['text/uri-list', 'text/x-moz-url', 'URL', 'text/plain']) {
-    const candidate = transfer.getData(type).split(/\r?\n/).find(line => line && !line.startsWith('#'));
-    if (!candidate || !(imageExtension.test(candidate) || mp4Extension.test(candidate))) continue;
-    const url = resolveDraggedURL(candidate, base);
-    if (url) return { url, kind: mp4Extension.test(url) ? 'video' : 'image', source: base };
-  }
-  return null;
+  const imageLink = links.find(entry => imageExtension.test(entry.url));
+  return imageLink ? { ...imageLink, source: base } : null;
 }
 
 board.addEventListener('dragover', event => {
@@ -4146,28 +4676,41 @@ board.addEventListener('drop', async event => {
     try { addWebNode(JSON.parse(webResult), point); } catch { /* Ignore invalid drag data. */ }
     return;
   }
-  const files = transferFiles(transfer);
-  if (files.length) {
-    await addLocalFiles(files, mapId, point, owner, true);
-    return;
-  }
   try {
-    const payload = JSON.parse(transfer.getData('application/x-cuba-media') || 'null') ?? draggedImage(transfer);
+    const dragged = JSON.parse(transfer.getData('application/x-cuba-media') || 'null') ?? draggedImage(transfer);
+    const links = pastedLinks(transfer, window.cubaNativeSource || previewSourceURL);
+    const remembered = browserDrag && performance.now() - browserDrag.at < 45_000 && browserDrag.payload;
+    browserDrag = null;
+    const matching = remembered && (links.some(link => link.url === remembered.url) ||
+      (dragged?.url && [remembered.url, remembered.poster].includes(dragged.url)));
+    const payload = matching ? remembered : dragged;
+    if (payload?.kind === 'web') { addWebNode(payload, point); return; }
+    const preview = draggedPhotoPreview?.source === safeURL(payload?.url) ? draggedPhotoPreview.preview : null;
+    draggedPhotoPreview = null;
+    const files = transferFiles(transfer);
+    if (files.length && payload?.kind !== 'video') {
+      await addLocalFiles(files, mapId, point, owner, true, droppedImageSize(payload?.width, payload?.height), preview);
+      return;
+    }
     if (payload?.data) {
       await addInlineImage(payload, mapId, point, owner);
       return;
     }
     const url = safeURL(payload?.url);
     if (url) {
-      const kind = payload.kind === 'video' || mp4Extension.test(url) ? 'video' : 'image';
-      dropMedia(mapId, point, [{ kind, url, source: safeURL(payload.source), title: payload.title || (kind === 'video' ? '视频' : '图片') }], owner);
+      const kind = payload.kind === 'video' || videoStream(url) ? 'video' : 'image';
+      dropMedia(mapId, point, [{ kind, url, source: safeURL(payload.source), poster: safeURL(payload.poster), page: payload.page === true,
+        size: droppedImageSize(payload.width, payload.height, kind === 'image' ? 160 : 0),
+        info: kind === 'video' ? payload.info : undefined,
+        preview: kind === 'image' ? preview : undefined, title: payload.title || (kind === 'video' ? '视频' : '图片') }], owner, true);
       return;
     }
     const text = transfer.getData('text/plain').trim();
-    const link = safeURL(text || transfer.getData('text/uri-list').trim());
-    if (link) addWebNode({ url: link, title: new URL(link).hostname }, point);
+    const [link] = links;
+    if (link) addWebNode(link, point);
     else if (text) {
-      const node = { id: uid(), ...point, title: text.split('\n')[0].slice(0, 46), color: 0, content: { note: text } };
+      const node = { id: uid(), ...point, title: text.split('\n')[0].slice(0, 46), color: 0,
+        frameSize: { ...newTextFrame }, content: { note: text } };
       map.nodes.push(node);
       persist();
       selectNode(node.id);
@@ -4289,15 +4832,41 @@ function openCrop(item) {
   focusBoard();
 }
 
-async function addLocalFiles(files, mapId, point, owner, exact = false) {
-  const results = await Promise.allSettled(files.map(async file => {
+async function addLocalFiles(files, mapId, point, owner, exact = false, size, dragPreview) {
+  const staged = [];
+  const results = await Promise.allSettled(files.map(async (file, index) => {
     const id = uid();
-    const video = file.type === 'video/mp4' || mp4Extension.test(file.name);
-    const blob = video && file.type !== 'video/mp4' ? file.slice(0, file.size, 'video/mp4') : file;
-    await mediaFile(id, blob);
-    return { id, kind: video ? 'video' : 'image', title: file.name || '图片' };
+    const video = file.type.startsWith('video/') || videoExtension.test(file.name);
+    const extension = file.name.split('.').at(-1).toLowerCase();
+    const type = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg', mov: 'video/quicktime' }[extension];
+    const blob = video && type && !file.type.startsWith('video/') ? file.slice(0, file.size, type) : file;
+    const url = URL.createObjectURL(blob);
+    const preview = !video ? dragPreview ?? new Image() : null;
+    if (preview && !dragPreview) preview.src = url;
+    if (exact && !video && !owner && map.id === mapId) {
+      const ghost = document.createElement('img');
+      const { width = 184, height = 135 } = size ?? {};
+      ghost.className = 'pending-image-drop';
+      ghost.dataset.map = mapId;
+      ghost.alt = '';
+      ghost.src = preview.src;
+      Object.assign(ghost.style, { width: width + 'px', height: height + 'px',
+        left: point.x + (index % 3) * 226 - width / 2 + 'px',
+        top: point.y + Math.floor(index / 3) * 165 - height / 2 + 'px' });
+      layer.append(ghost);
+      staged.push(ghost);
+    }
+    try {
+      await mediaFile(id, blob);
+      mediaURLs.set(id, url);
+      return { id, kind: video ? 'video' : 'image', title: file.name || '图片', size: video ? undefined : size, preview };
+    } catch (error) {
+      URL.revokeObjectURL(url);
+      throw error;
+    }
   }));
   dropMedia(mapId, point, results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []), owner, exact);
+  for (const ghost of staged) ghost.remove();
   if (results.some(result => result.status === 'rejected')) {
     $('status').textContent = '部分媒体无法保存';
     $('status').hidden = false;
@@ -4307,7 +4876,8 @@ async function addInlineImage(payload, mapId, point, owner) {
   try {
     if (!/^data:image\//i.test(payload.data)) return;
     const blob = await (await fetch(payload.data)).blob();
-    await addLocalFiles([new File([blob], payload.title, { type: blob.type })], mapId, point, owner);
+    await addLocalFiles([new File([blob], payload.title, { type: blob.type })], mapId, point, owner, true,
+      droppedImageSize(payload.width, payload.height));
   } catch { workspaceError('无法读取粘贴的图片'); }
 }
 
@@ -4350,21 +4920,38 @@ window.cubaClipboardDone = token => {
   return !job.files.length && document.activeElement === board && map.id === job.mapId;
 };
 
-function pastedLinks(transfer) {
+function pastedLinks(transfer, base) {
   const unique = new Map();
-  function add(raw, title) {
+  function add(raw, title, runs) {
     raw = raw.trim();
-    const url = safeURL(raw) || (/^www\.[^\s]+$/i.test(raw) && safeURL('https://' + raw));
-    if (url && !unique.has(url)) unique.set(url, { url, title });
+    const url = safeURL(raw) || (/^www\.[^\s]+$/i.test(raw) && safeURL('https://' + raw)) ||
+      (base && /^(?:\/|\.\.?\/)/.test(raw) && resolveDraggedURL(raw, base));
+    if (url && !unique.has(url)) unique.set(url, { url, title, runs });
   }
   const html = transfer.getData('text/html');
   if (html) {
     const doc = new DOMParser().parseFromString(html, 'text/html');
-    for (const a of doc.querySelectorAll('a[href]')) add(a.getAttribute('href'), a.textContent.trim());
+    for (const a of doc.querySelectorAll('a[href]')) {
+      const walker = doc.createTreeWalker(a, NodeFilter.SHOW_TEXT);
+      const runs = [];
+      for (let text = walker.nextNode(); text && runs.length < 64; text = walker.nextNode()) {
+        const style = {};
+        for (let element = text.parentElement; element && a.contains(element); element = element.parentElement) {
+          for (const key of ['color', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'textDecorationLine']) {
+            style[key] ||= element.style[key];
+          }
+          if (/^(STRONG|B)$/.test(element.tagName)) style.fontWeight ||= 'bold';
+          if (/^(EM|I)$/.test(element.tagName)) style.fontStyle ||= 'italic';
+          if (element.tagName === 'FONT') style.color ||= element.getAttribute('color');
+        }
+        runs.push({ text: text.nodeValue, ...style });
+      }
+      add(a.getAttribute('href'), a.textContent.trim(), runs);
+    }
   }
   const moz = transfer.getData('text/x-moz-url').split(/\r?\n/);
   add(moz[0], moz[1]);
-  for (const type of ['text/uri-list','text/plain']) {
+  for (const type of ['text/uri-list', 'URL', 'text/plain']) {
     for (const line of transfer.getData(type).split(/\r?\n/)) {
       if (!line.startsWith('#') && !/\s/.test(line.trim())) add(line, '');
     }
@@ -4377,13 +4964,19 @@ document.addEventListener('paste', event => {
       document.querySelector('dialog[open]') || edit) return;
   const transfer = event.clipboardData;
   if (!transfer) return;
+  if (clipboard?.token && (transfer.getData('application/x-cuba-node') === clipboard.token ||
+      (!transfer.files.length && transfer.getData('text/plain') === clipboard.text))) {
+    event.preventDefault();
+    actions.paste();
+    return;
+  }
   const { mapId, point } = pasteDestination();
   const files = transferFiles(transfer);
   const links = pastedLinks(transfer);
   const remote = draggedImage(transfer);
   // Browsers often offer a flattened PNG alongside the animated source URL.
-  const preferSource = remote && files.length === 1 && files[0].type === 'image/png' &&
-    /\.(?:gif|webp|apng|avif)(?:$|[?#])/i.test(remote.url);
+  const preferSource = remote?.kind === 'video' || (remote && files.length === 1 && files[0].type === 'image/png' &&
+    /\.(?:gif|webp|apng|avif)(?:$|[?#])/i.test(remote.url));
   if (remote?.data && (!files.length || /^data:image\/(gif|apng|webp)/i.test(remote.data))) {
     event.preventDefault();
     addInlineImage(remote, mapId, point);
@@ -4395,9 +4988,9 @@ document.addEventListener('paste', event => {
     const entries = preferSource ? [remote] : links.length ? links : [remote];
     for (const [index, entry] of entries.entries()) {
       const dest = { x: point.x + index % 3 * 240, y: point.y + Math.floor(index / 3) * 170 };
-      const media = remote?.url === entry.url || imageExtension.test(entry.url) || mp4Extension.test(entry.url);
+      const media = remote?.url === entry.url || imageExtension.test(entry.url) || videoExtension.test(entry.url);
       if (media) {
-        const kind = mp4Extension.test(entry.url) || (remote?.url === entry.url && remote.kind === 'video') ? 'video' : 'image';
+        const kind = videoExtension.test(entry.url) || (remote?.url === entry.url && remote.kind === 'video') ? 'video' : 'image';
         dropMedia(mapId, dest, [{ ...entry, kind, title: entry.title || (kind === 'video' ? '视频' : '图片') }]);
       } else addWebNode(entry, dest);
     }

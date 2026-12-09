@@ -175,7 +175,7 @@ body[data-theme][data-theme="steampunk"] :is(#comment-preview,.comment-card) {
 body[data-theme]:not([data-theme="cuba"]) #node-footer :is(.comment-card,#comment-preview) {
   font-family: var(--theme-font);
 }
-body[data-theme]:is([data-theme="metro"],[data-theme="botanical"],[data-theme="risograph"],[data-theme="bauhaus"],[data-theme="macintosh"],[data-theme="sierpinski"],[data-theme="koch"])
+body[data-theme]:is([data-theme="metro"],[data-theme="risograph"],[data-theme="bauhaus"],[data-theme="macintosh"],[data-theme="sierpinski"],[data-theme="koch"])
 #node-footer :is(.comment-card,#comment-preview) {
   background: color-mix(in srgb,var(--comment-fill) 40%,var(--theme-paper)); color: var(--theme-ink);
   border-color: var(--theme-accent);
