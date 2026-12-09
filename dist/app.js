@@ -4768,7 +4768,7 @@ function videoDetails(info, title, source) {
 
 function normalizeVideoNode(node) {
   const media = node.media;
-  if (media?.kind !== 'video' || !(media.source || media.info)) return;
+  if (media?.kind !== 'video' || media.dragStyle || !(media.source || media.info)) return;
   const original = media.sourceTitle ?? node.title;
   const customName = media.hasCaption && node.title !== original;
   media.info = videoDetails(media.info, original, media.source);
@@ -5001,14 +5001,18 @@ function dropMedia(mapId, point, assets, ownerId, exact = false) {
   if (!destination || !assets.length) return;
   const created = assets.map((asset, index) => {
     const video = asset.kind === 'video';
-    const info = video && (asset.info || asset.source) ? videoDetails(asset.info, asset.title, asset.source) : null;
+    // A video dragged in from the browser keeps the plain thumbnail look it
+    // had while dragging: no rebuilt details box, duration badge or title swap.
+    const info = video && !asset.dragStyle && (asset.info || asset.source)
+      ? videoDetails(asset.info, asset.title, asset.source) : null;
     const title = info?.title ?? asset.title;
     return {
       id: uid(), x: point.x + (index % 3) * 226, y: point.y + Math.floor(index / 3) * 165, title,
       color: (destination.nodes.length + index) % colors.length,
       media: { id: asset.id, url: asset.url, source: asset.source, sourceTitle: title, kind: asset.kind,
         ...(video && { poster: asset.poster, page: asset.page, width: 320, height: 180,
-          ...(info ? { info } : { hasCaption: true }) }), ...asset.size },
+          ...(asset.dragStyle ? { dragStyle: true, hasCaption: true } : info ? { info } : { hasCaption: true }) }),
+        ...asset.size },
     };
   });
   for (const [index, node] of created.entries()) {
@@ -5292,6 +5296,7 @@ board.addEventListener('drop', async event => {
     if (url) {
       const kind = payload.kind === 'video' || videoStream(url) ? 'video' : 'image';
       dropMedia(mapId, point, [{ kind, url, source: safeURL(payload.source), poster: safeURL(payload.poster), page: payload.page === true,
+        dragStyle: kind === 'video' && payload.kind === 'video' ? true : undefined,
         size: imageDropSize(payload, preview, kind === 'image' ? 160 : 240,
           kind === 'image' ? DROP_CARD_WIDTH : 380, kind === 'image' ? DROP_CARD_HEIGHT : 460),
         info: kind === 'video' ? payload.info : undefined,
