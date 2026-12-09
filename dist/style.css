@@ -762,15 +762,16 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   --code-size: 15px;
   --code-leading: 1.65;
 }
-/* Classic Macintosh: pure white page, black Courier, grey comments. */
+/* Classic Macintosh: pure white page, black Courier, grey comments. The
+   frame uses the same ink and weight as the theme's node outline. */
 .board[data-theme="macintosh"] .map-node.code-card {
   --code-bg: #fff;
   --code-ink: #000;
   --code-muted: #858585;
-  --code-border: #000;
-  --code-border-width: 1px;
+  --code-border: #222223;
+  --code-border-width: 1.25px;
   --code-radius: 0;
-  --code-shadow: 3px 3px 0 #000;
+  --code-shadow: none;
   --code-font: "Courier New", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 .board[data-theme="risograph"] .map-node.code-card {
