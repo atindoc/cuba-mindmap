@@ -95,6 +95,18 @@ python3 serve.py
 
 访问终端显示的地址。这个本地服务也提供网页搜索适配。
 
+静态在线版（GitHub Pages）没有后端，默认会退回维基百科结果。若想让在线版也显示 Bing 结果，把 `search-proxy.mjs` 跑在一台常开的机器上，并在 `dist/config.js` 里写入代理地址：
+
+```bash
+CUBA_ALLOW_ORIGIN=https://cuba.gohhip.cn node search-proxy.mjs
+```
+
+```js
+window.CUBA_SEARCH_API = 'https://search.example.com/api/search';
+```
+
+代理接口与 `serve.py` 的 `/api/search` 一致，支持 `bing` 和 `duckduckgo`，自带 CORS、缓存和限流。
+
 ## 键盘操作
 
 | 操作 | 默认按键或手势 |

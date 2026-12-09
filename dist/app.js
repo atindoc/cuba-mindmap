@@ -3877,6 +3877,14 @@ function openNativeBrowser(url, term) {
   return true;
 }
 
+// The static online build has no /api/search of its own; dist/config.js can
+// point at a standalone search proxy (see search-proxy.mjs).
+function searchEndpoint() {
+  const configured = String(window.CUBA_SEARCH_API || '').trim();
+  if (configured) return configured;
+  return location.protocol === 'file:' ? 'http://127.0.0.1:8736/api/search' : './api/search';
+}
+
 async function searchWeb(term, chosenEngine = searchEngine()) {
   const url = providerSearchURL(chosenEngine, term);
   if (chosenEngine === 'bing' && url && nativeBrowser) {
@@ -3904,7 +3912,7 @@ async function searchWeb(term, chosenEngine = searchEngine()) {
     let results = null;
     if (engine !== 'wikipedia') {
       try {
-        const endpoint = location.protocol === 'file:' ? 'http://127.0.0.1:8736/api/search' : './api/search';
+        const endpoint = searchEndpoint();
         const response = await fetch(endpoint + '?' + new URLSearchParams({ q: term, engine }), { signal: request.signal, credentials: 'omit' });
         const payload = await response.json();
         if (payload.engine === engine && response.ok && Array.isArray(payload.results)) results = payload.results;
