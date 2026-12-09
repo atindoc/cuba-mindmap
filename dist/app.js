@@ -5509,6 +5509,19 @@ window.cubaClipboardDone = token => {
   if (job.files.length) addLocalFiles(job.files, job.mapId, job.point, job.owner, job.exact);
   return !job.files.length && document.activeElement === board && map.id === job.mapId;
 };
+// The GTK clipboard bridge hands plain text and markup over directly: the
+// native paste command only reaches editable fields, and the board is not one.
+window.cubaPasteContent = (token, plain, html) => {
+  const job = desktopTransfers.get(token);
+  if (!job) return false;
+  desktopTransfers.delete(token);
+  pasteTransfer({
+    files: [],
+    items: [],
+    getData: type => type === 'text/plain' ? plain : type === 'text/html' ? html : '',
+  }, () => {}, job);
+  return true;
+};
 
 function pastedLinks(transfer, base) {
   const unique = new Map();
@@ -5549,18 +5562,13 @@ function pastedLinks(transfer, base) {
   return [...unique.values()];
 }
 
-document.addEventListener('paste', event => {
-  if ((document.activeElement !== board && document.activeElement !== document.body) ||
-      document.querySelector('dialog[open]') || edit) return;
-  const transfer = event.clipboardData;
-  if (!transfer) return;
+function pasteTransfer(transfer, prevent = () => {}, { mapId, point } = pasteDestination()) {
   if (clipboard?.token && (transfer.getData('application/x-cuba-node') === clipboard.token ||
       (!transfer.files.length && transfer.getData('text/plain') === clipboard.text))) {
-    event.preventDefault();
+    prevent();
     actions.paste();
     return;
   }
-  const { mapId, point } = pasteDestination();
   const files = transferFiles(transfer);
   const links = pastedLinks(transfer);
   const remote = draggedImage(transfer);
@@ -5568,13 +5576,13 @@ document.addEventListener('paste', event => {
   const preferSource = remote?.kind === 'video' || (remote && files.length === 1 && files[0].type === 'image/png' &&
     /\.(?:gif|webp|apng|avif)(?:$|[?#])/i.test(remote.url));
   if (remote?.data && (!files.length || /^data:image\/(gif|apng|webp)/i.test(remote.data))) {
-    event.preventDefault();
+    prevent();
     addInlineImage(remote, mapId, point);
   } else if (files.length && !preferSource) {
-    event.preventDefault();
+    prevent();
     addLocalFiles(files, mapId, point);
   } else if (links.length || remote) {
-    event.preventDefault();
+    prevent();
     const entries = preferSource ? [remote] : links.length ? links : [remote];
     for (const [index, entry] of entries.entries()) {
       const dest = { x: point.x + index % 3 * 240, y: point.y + Math.floor(index / 3) * 170 };
@@ -5585,12 +5593,20 @@ document.addEventListener('paste', event => {
       } else addWebNode(entry, dest);
     }
   } else if (transfer.getData('text/plain').trim()) {
-    event.preventDefault();
+    prevent();
     addTextNode(transfer.getData('text/plain'), mapId, point);
   } else if (clipboard && !transfer.getData('text/plain')) {
-    event.preventDefault();
+    prevent();
     actions.paste();
   }
+}
+
+document.addEventListener('paste', event => {
+  if ((document.activeElement !== board && document.activeElement !== document.body) ||
+      document.querySelector('dialog[open]') || edit) return;
+  const transfer = event.clipboardData;
+  if (!transfer) return;
+  pasteTransfer(transfer, () => event.preventDefault());
 });
 
 new ResizeObserver(() => {

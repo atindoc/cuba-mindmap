@@ -11,11 +11,11 @@ import time
 import uuid
 import re
 import sys
-from html import escape
+from html import escape, unescape
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
-from urllib.request import HTTPRedirectHandler, build_opener
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 # WebKitGTK's zero-copy DMA-BUF renderer leaves ghost frames of moving
 # elements on Wayland with HiDPI/fractional-scaled outputs (seen here on
@@ -187,6 +187,120 @@ def web_url(value):
         )
     except (TypeError, ValueError, AttributeError):
         return False
+
+
+# Native search: the canvas runs from file://, so it cannot read Bing or
+# DuckDuckGo result pages itself. Fetching them here keeps results in the
+# in-page sidebar instead of opening a second window.
+SEARCH_USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+)
+
+
+def strip_tags(text):
+    return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]*>", " ", text))).strip()
+
+
+def unwrap_bing_url(value):
+    try:
+        parts = urlsplit(value)
+        host = parts.hostname or ""
+        if host == "bing.com" or host.endswith(".bing.com"):
+            if re.fullmatch(r"/ck/a/?", parts.path):
+                encoded = parse_qs(parts.query).get("u", [""])[0]
+                if encoded.startswith("a1"):
+                    try:
+                        decoded = base64.urlsafe_b64decode(encoded[2:] + "=" * (-len(encoded[2:]) % 4))
+                        candidate = decoded.decode("utf-8", "replace")
+                        if web_url(candidate):
+                            return candidate
+                    except (ValueError, TypeError):
+                        pass
+                direct = parse_qs(parts.query).get("rurl") or parse_qs(parts.query).get("url")
+                if direct and web_url(direct[0]):
+                    return direct[0]
+    except (TypeError, ValueError):
+        pass
+    return value
+
+
+def search_item(url, title, text=""):
+    link = unwrap_bing_url(str(url or "").strip())
+    name = strip_tags(str(title or ""))
+    if not name or not web_url(link):
+        return None
+    return {"url": link, "title": name[:220], "text": strip_tags(str(text or ""))[:600]}
+
+
+def bing_rss(xml):
+    results = []
+    for block in re.findall(r"<item>(.*?)</item>", xml, re.S):
+        def field(tag):
+            match = re.search(rf"<{tag}>(.*?)</{tag}>", block, re.S)
+            return match.group(1) if match else ""
+        item = search_item(
+            field("link"),
+            re.sub(r"^<!\[CDATA\[(.*?)\]\]>$", r"\1", field("title"), flags=re.S),
+            field("description"),
+        )
+        if item:
+            results.append(item)
+    return results
+
+
+def bing_html(html):
+    results = []
+    for match in re.finditer(r'<h2[^>]*>[\s\S]{0,80}?<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)</a>', html, re.I):
+        item = search_item(unescape(match.group(1)), match.group(2))
+        if item:
+            results.append(item)
+        if len(results) >= 15:
+            break
+    return results
+
+
+def duck_results(html):
+    results = []
+    for match in re.finditer(
+        r'<a[^>]+class="[^"]*result__a[^"]*"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)</a>', html, re.I
+    ):
+        link = unescape(match.group(1))
+        try:
+            parts = urlsplit(link)
+            link = parse_qs(parts.query).get("uddg", [link])[0]
+        except (TypeError, ValueError):
+            pass
+        item = search_item(link, match.group(2))
+        if item:
+            results.append(item)
+        if len(results) >= 15:
+            break
+    return results
+
+
+def fetch_search_page(url, accept):
+    request = Request(url, headers={
+        "user-agent": SEARCH_USER_AGENT,
+        "accept": accept,
+        "accept-language": "zh-CN,zh;q=0.9,en;q=0.8",
+    })
+    with urlopen(request, timeout=9) as response:
+        return response.read(2 * 1024 * 1024).decode("utf-8", "replace")
+
+
+def web_search(term, engine):
+    if engine == "bing":
+        query = "https://cn.bing.com/search?" + urlencode({"q": term})
+        try:
+            results = bing_rss(fetch_search_page(query + "&format=rss", "application/rss+xml, application/xml"))
+            if results:
+                return results
+        except (OSError, ValueError):
+            pass
+        return bing_html(fetch_search_page(query, "text/html"))
+    query = "https://html.duckduckgo.com/html/?" + urlencode({"q": term})
+    return duck_results(fetch_search_page(query, "text/html"))
 
 
 # Only raster decoders are eligible for generating a compatibility preview.
@@ -466,6 +580,10 @@ class Cuba(Gtk.Application):
             if isinstance(bing, str) and bing.strip():
                 self.navigate("https://www.bing.com/search?" + urlencode({"q": bing.strip()[:2000]}), "bing")
                 return
+            search = payload.get("webSearch")
+            if isinstance(search, dict):
+                self.start_web_search(search)
+                return
             external = payload.get("openExternal")
             if isinstance(external, str) and web_url(external):
                 self.navigate(external)
@@ -529,6 +647,29 @@ class Cuba(Gtk.Application):
             self.call_canvas("cubaRememberBrowserDrag", [None])
         elif isinstance(payload, dict) and web_url(payload.get("url")):
             self.call_canvas("cubaRememberBrowserDrag", [payload])
+
+    def start_web_search(self, search):
+        token = search.get("token")
+        term = search.get("term")
+        engine = search.get("engine")
+        if not isinstance(token, (int, float)) or not isinstance(term, str) or not term.strip():
+            return
+        term, token = term.strip()[:500], int(token)
+        engine = engine if engine in {"bing", "duckduckgo"} else None
+        if engine is None:
+            # Unsupported engines fall back to Wikipedia in the canvas, just
+            # like the online edition.
+            GLib.idle_add(self.call_canvas, "cubaWebSearchResults", [token, None])
+            return
+
+        def worker():
+            try:
+                results = web_search(term, engine)
+            except (OSError, ValueError):
+                results = None
+            GLib.idle_add(self.call_canvas, "cubaWebSearchResults", [token, results])
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def resolve_video(self, video):
         token, url = video.get("token"), video.get("url")
@@ -627,6 +768,9 @@ class Cuba(Gtk.Application):
             except GLib.Error:
                 pass
 
+        offered = set()
+        plain = [""]
+
         def finish():
             self.call_canvas("cubaClipboardDone", [token], fallback)
 
@@ -645,18 +789,48 @@ class Cuba(Gtk.Application):
                 ext = mimetypes.guess_extension(mime) or "." + mime.split("/")[-1]
                 self.send_files(token, [("粘贴媒体" + ext, mime, lambda: io.BytesIO(bytes(data)))], finish)
 
+        def deliver(html):
+            if not plain[0].strip() and not html.strip():
+                finish()
+                return
+            self.call_canvas("cubaPasteContent", [token, plain[0], html], lambda *_: None)
+
+        def html_received(_clipboard, selection, _mime):
+            try:
+                html = bytes(selection.get_data() or b"").decode("utf-8", "replace")
+            except (TypeError, ValueError):
+                html = ""
+            deliver(html)
+
+        def text_received(_clipboard, selection, _mime):
+            try:
+                plain[0] = bytes(selection.get_data() or b"").decode("utf-8", "replace").rstrip("\0")
+            except (TypeError, ValueError):
+                plain[0] = ""
+            if "text/html" in offered:
+                clipboard.request_contents(Gdk.Atom.intern("text/html", False), html_received, "text/html")
+            else:
+                deliver("")
+
         def targets_ready(_clipboard, targets, *_):
             names = {atom.name() for atom in (targets or [])}
+            offered.update(names)
             for mime in (*FILE_TARGETS, "image/gif", "image/apng",
                          "image/webp", "image/avif", "video/mp4"):
                 if mime in names:
                     clipboard.request_contents(Gdk.Atom.intern(mime, False), received, mime)
                     return
-            if "text/html" not in names:
-                for mime in sorted(names):
-                    if mime.startswith("image/"):
-                        clipboard.request_contents(Gdk.Atom.intern(mime, False), received, mime)
-                        return
+            for mime in sorted(names):
+                if mime.startswith("image/"):
+                    clipboard.request_contents(Gdk.Atom.intern(mime, False), received, mime)
+                    return
+            for mime in ("UTF8_STRING", "text/plain;charset=utf-8", "text/plain"):
+                if mime in names:
+                    clipboard.request_contents(Gdk.Atom.intern(mime, False), text_received, mime)
+                    return
+            if "text/html" in names:
+                clipboard.request_contents(Gdk.Atom.intern("text/html", False), html_received, "text/html")
+                return
             finish()
         clipboard.request_targets(targets_ready)
 
