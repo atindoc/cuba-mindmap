@@ -252,7 +252,7 @@ function byId(id) { return map.nodes.find(node => node.id === id); }
 function edgeById(id) { return map.edges.find(edge => edge.id === id); }
 function labelOf(node) { return node.title || '未命名'; }
 // Pasted text waits on the board as an unboxed draft: the whole paste is shown
-// as plain text, still selected. Clicking it turns the draft into a normal node
+// as plain text, but not selected. Clicking it selects a node and turns the draft into a normal node
 // (title = first line, note = full text); Backquote turns it into a code card.
 // The preview is capped so pasting an article cannot stretch the canvas.
 const draftLineLimit = 10, draftCharLimit = 600;
@@ -4875,7 +4875,8 @@ function addTextNode(text, mapId, point) {
     frameSize: { ...newTextFrame }, content: { note: text } };
   destination.nodes.push(node);
   persist();
-  if (map.id === mapId) selectNode(node.id);
+  // A pasted draft stays unselected until it is clicked.
+  if (map.id === mapId) render();
   return node;
 }
 
