@@ -30,6 +30,7 @@ const icons = {
   link: '<path d="m10 13 4-4m-5 7-2 2a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0m2-1 2-2a3.5 3.5 0 0 1 5 5l-4 4a3.5 3.5 0 0 1-5 0"/>',
   book: '<path d="M12 6c-2-2-5-2-9-1v14c4-1 7-1 9 1 2-2 5-2 9-1V5c-4-1-7-1-9 1zm0 0v14"/>',
   gear: '<path d="m10 2 4 0 .6 2.6 1.4.6 2.3-1.4 2.8 2.8-1.4 2.3.6 1.4 2.7.7v3l-2.7.7-.6 1.4 1.4 2.3-2.8 2.8-2.3-1.4-1.4.6-.6 2.6h-4l-.6-2.6-1.4-.6-2.3 1.4-2.8-2.8 1.4-2.3-.6-1.4L1 14v-3l2.7-.7.6-1.4-1.4-2.3 2.8-2.8L8 5.2l1.4-.6z"/><circle cx="12" cy="12.5" r="3.5"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.8" r=".9" fill="currentColor" stroke="none"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   keyboard: '<rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M6.5 9h.1m3.5 0h.1m3.6 0h.1m3.6 0h.1M6.5 12.5h.1m3.5 0h.1m3.6 0h.1m3.6 0h.1M8 15.5h8"/>',
   download: '<path d="M12 3v12m-4-4 4 4 4-4M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/>',
@@ -3406,6 +3407,22 @@ const nativeBrowser = window.webkit?.messageHandlers?.cuba;
 let sentTheme = null;
 if (nativeBrowser) $('search-form').hidden = true;
 const onlineEdition = !nativeBrowser && ['http:', 'https:'].includes(location.protocol);
+const onlineNote = $('online-note');
+if (onlineEdition) {
+  let noteClosed = false;
+  try { noteClosed = sessionStorage.getItem('cuba.onlineNoteClosed') === '1'; } catch {}
+  onlineNote.hidden = noteClosed;
+  $('online-help').hidden = false;
+  $('online-note-close').addEventListener('click', () => {
+    onlineNote.hidden = true;
+    try { sessionStorage.setItem('cuba.onlineNoteClosed', '1'); } catch {}
+  });
+  $('online-help').addEventListener('click', () => {
+    menu.open = false;
+    onlineNote.hidden = false;
+    try { sessionStorage.removeItem('cuba.onlineNoteClosed'); } catch {}
+  });
+}
 search.title = searchEngines[searchEngine()];
 let panelMode = null;
 let sourceNode = null;
@@ -4331,6 +4348,7 @@ function renderWebCard(item) {
   title.textContent = name;
   if (runs?.length) {
     if (site) Object.assign(addHeading(body, site, 'small').style, siteStyle);
+    if (runs[0].color) title.style.color = runs[0].color;
     const joined = runs.map(run => run.text).join('');
     if (joined.trim() === name || joined.startsWith(name) || name.startsWith(joined.trim())) {
       title.replaceChildren();
@@ -4344,7 +4362,7 @@ function renderWebCard(item) {
       if (trimmed && name.startsWith(trimmed) && name.length > trimmed.length) {
         title.append(document.createTextNode(name.slice(trimmed.length)));
       }
-    } else if (runs[0].color) title.style.color = runs[0].color;
+    }
     body.append(title);
     if (text) Object.assign(addHeading(body, text, 'p').style, excerptStyle);
   } else {

@@ -510,6 +510,34 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 .server-actions { display: flex; align-items: center; gap: 9px; }
 #server-status { margin: 0; font-size: 13px; color: #85463c; }
 .server-hint { margin: 0; font-size: 13px; color: #6f5f55; }
+.online-note {
+  position: fixed; z-index: 6; left: 50%; bottom: 16px; transform: translateX(-50%);
+  width: min(560px, calc(100vw - 44px)); padding: 12px 15px 13px;
+  border: 1px solid var(--line); border-radius: 11px;
+  background: color-mix(in srgb, var(--surface) 95%, transparent);
+  box-shadow: 0 7px 24px #4736261f, 0 1px 2px #47362614;
+  color: var(--ink); font-size: 13px; line-height: 1.58;
+}
+.online-note p { margin: 0 0 6px; }
+.online-note p:last-child { margin-bottom: 0; }
+.online-note-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 3px; }
+.online-note-head strong { font-size: 14px; }
+.online-note-head .icon-button { width: 25px; height: 25px; margin: -4px -6px -4px 0; color: var(--muted); }
+.online-note code {
+  padding: 1px 4px; border-radius: 4px; font-size: 12px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.online-note-links { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.online-note a { color: var(--focus); text-underline-offset: 2px; }
+.online-note .online-note-ai { color: var(--muted); font-size: 12px; }
+@media (max-width: 720px) {
+  .online-note { bottom: 98px; width: calc(100vw - 24px); padding: 10px 12px; font-size: 12.5px; }
+  body.sidebar-open .online-note { display: none; }
+}
+/* Keep the closing note clear of the article sidebar when it is open. */
+@media (min-width: 721px) {
+  body.sidebar-open .online-note { left: calc((100% - 478px) / 2); width: min(560px, calc(100vw - 522px)); }
+}
 
 .toolbar { z-index: 12; }
 .style-panel .paper-options { position: static; width: 100%; padding: 4px 0 0; border: 0; box-shadow: none; background: transparent; }
@@ -642,20 +670,22 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
 }
 .board .map-node.media[data-image-pending="preview"] .media-frame { background-color: transparent; }
 .map-node.media[data-image-pending] :is(.media-tools, .media-caption) { visibility: hidden; }
+/* A dropped link is a snapshot of a search result, so it keeps that page's
+   palette: white sheet, blue headline, grey excerpt, hairline frame. */
 .map-node.web-card {
   display: flex; align-items: center;
-  padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--canvas-ink) 25%, transparent);
-  border-radius: 6px; background: var(--theme-surface, var(--canvas-paper));
-  box-shadow: 0 2px 5px #392a2026; text-align: left; white-space: normal;
+  padding: 12px 14px; border: 1px solid #e6e8eb;
+  border-radius: 6px; background: #fff; color: #202124;
+  box-shadow: 0 2px 5px #392a2014; text-align: left; white-space: normal;
   font: 400 14px/1.35 system-ui, sans-serif;
 }
 .web-card-content { min-width: 0; max-height: 100%; overflow: hidden; }
-.web-card-content small { display: block; opacity: .78; }
+.web-card-content small { display: block; color: #535962; }
 .web-card-content strong, .web-card-content p {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
 }
 .web-card-content strong { font-size: 1.1em; }
-.web-card-content p { margin: .25em 0 0; opacity: .82; }
+.web-card-content p { margin: .25em 0 0; color: #454a51; }
 .embedded-video { background: #171717; }
 .embedded-video > div, .embedded-video iframe, .embedded-video img {
   display: block; width: 100%; height: 100%; border: 0; object-fit: contain;
@@ -668,7 +698,7 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
 
 .web-card .web-card-title {
   background: none; border: 0; padding: 0; text-align: left;
-  color: inherit; font: inherit; font-weight: 650; overflow-wrap: anywhere;
+  color: #194ab3; font: inherit; font-weight: 650; overflow-wrap: anywhere;
 }
 .map-node.styled-web-link {
   display: block; padding: 0; border: 0; border-radius: 0; background: transparent;

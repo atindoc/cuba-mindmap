@@ -52,6 +52,7 @@
           </div>
           <button id="shortcuts"><span data-icon="keyboard"></span>快捷键</button>
           <button id="search-server"><span data-icon="search"></span>搜索服务</button>
+          <button id="online-help" hidden><span data-icon="info"></span>在线版说明</button>
         </div>
       </details>
       <button class="icon-button" id="undo" aria-label="撤销" title="撤销" data-icon="undo"></button>
@@ -75,6 +76,20 @@
     </form>
     <div id="sidebar-body" hidden></div>
   </aside>
+
+  <footer id="online-note" class="online-note" aria-label="在线版说明" hidden>
+    <div class="online-note-head">
+      <strong>在线版说明</strong>
+      <button id="online-note-close" class="icon-button" type="button" aria-label="关闭说明" title="关闭说明" data-icon="close"></button>
+    </div>
+    <p>浏览器不允许网页直接读取 Bing、DuckDuckGo 的结果页，在线版只能通过一台代理服务器（默认 <code>search.gohhip.cn</code>）搜索；桌面版在本地 WebKit 引擎里打开站点，不经过任何服务器。</p>
+    <p>想要完整的本地体验，请下载桌面版：</p>
+    <p class="online-note-links">
+      <a href="https://github.com/atindoc/cuba-mindmap/raw/main/release/cuba-mindmap-0.1.0-1-any.pkg.tar.zst" download target="_blank" rel="noreferrer">下载 Arch Linux 安装包</a>
+      <a href="https://github.com/atindoc/cuba-mindmap" target="_blank" rel="noreferrer">GitHub 仓库</a>
+    </p>
+    <p class="online-note-ai">Cuba 由 AI 辅助开发：代码、文案与设计都在 AI 协作下完成。</p>
+  </footer>
 
   <dialog id="key-dialog">
     <form method="dialog" class="dialog-heading"><h1>快捷键</h1><button class="icon-button" aria-label="关闭" data-icon="close"></button></form>
