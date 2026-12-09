@@ -3780,7 +3780,7 @@ function openWebPreview(url, back) {
   const page = document.createElement('iframe');
   page.title = '网页';
   page.referrerPolicy = 'no-referrer';
-  page.setAttribute('sandbox', 'allow-scripts allow-forms');
+  page.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox');
   page.src = url;
   if (back) tools.append(actionButton('返回结果', back, 'left'));
   tools.append(address, actionButton('重新加载', () => { page.src = page.src; }, 'redo'));
@@ -3819,67 +3819,14 @@ function openNativeBrowser(url, term) {
   return true;
 }
 
-function showSearchRecovery(body, status, engine, term, failure) {
-  const name = searchEngines[engine];
-  status.textContent = failure === 'local' ? '本地搜索服务未连接' : '暂时无法读取 ' + name + ' 的网页结果';
-  const actions = document.createElement('div');
-  actions.className = 'search-recovery';
-  const open = document.createElement('a');
-  open.href = providerSearchURL(engine, term);
-  open.target = '_blank';
-  open.rel = 'noopener noreferrer';
-  open.textContent = '在 ' + name + ' 打开 ↗';
-  actions.append(open, actionButton('用维基百科搜索', () => searchWeb(term, 'wikipedia')));
-  body.append(actions);
-  if (failure === 'local') {
-    const help = document.createElement('details');
-    help.className = 'search-recovery-help';
-    const label = document.createElement('summary');
-    label.textContent = '在 Cuba 内搜索';
-    const command = document.createElement('code');
-    command.textContent = 'python /home/arch/MyCode/cuba/desktop.py';
-    const description = document.createElement('p');
-    description.textContent = '桌面版可在 Cuba 面板中显示 Bing 搜索结果。';
-    help.append(label, description, command);
-    body.append(help);
-  }
-}
-
-function showBingWebPanel(term, url) {
-  const panel = sidebarContent('bing');
-  const navigation = document.createElement('nav');
-  navigation.className = 'bing-panel-tabs';
-  navigation.setAttribute('aria-label', 'Bing 搜索类型');
-  const frame = document.createElement('iframe');
-  frame.title = 'Bing 搜索结果';
-  frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-same-origin');
-  frame.referrerPolicy = 'no-referrer';
-  for (const [title, path] of [['网页', '/search'], ['图片', '/images/search'], ['视频', '/videos/search']]) {
-    const destination = new URL(url);
-    destination.pathname = path;
-    const button = actionButton(title, () => {
-      navigation.querySelector('[aria-current]')?.removeAttribute('aria-current');
-      button.setAttribute('aria-current', 'page');
-      frame.src = destination.href;
-    });
-    if (path === '/search') button.setAttribute('aria-current', 'page');
-    navigation.append(button);
-  }
-  panel.append(navigation, frame);
-  search.value = term;
-  frame.src = url;
-}
-
 async function searchWeb(term, chosenEngine = searchEngine()) {
   const url = providerSearchURL(chosenEngine, term);
-  if (chosenEngine === 'bing' && url) {
+  if (chosenEngine === 'bing' && url && nativeBrowser) {
     hideSidebar(false);
-    if (nativeBrowser) {
-      search.value = term;
-      panelMode = 'bing';
-      syncSearchBar();
-      nativeBrowser.postMessage(JSON.stringify({ bingSearch: term }));
-    } else showBingWebPanel(term, url);
+    search.value = term;
+    panelMode = 'bing';
+    syncSearchBar();
+    nativeBrowser.postMessage(JSON.stringify({ bingSearch: term }));
     return;
   }
   if (openNativeBrowser(url, term)) return;
@@ -3894,27 +3841,20 @@ async function searchWeb(term, chosenEngine = searchEngine()) {
   syncSearchBar();
   const engine = chosenEngine;
   const images = appendSearchImages(term, body, request.signal);
+  let fallback = false;
   try {
     let results = null;
     if (engine !== 'wikipedia') {
-      let failure = 'local';
       try {
         const endpoint = location.protocol === 'file:' ? 'http://127.0.0.1:8736/api/search' : './api/search';
         const response = await fetch(endpoint + '?' + new URLSearchParams({ q: term, engine }), { signal: request.signal, credentials: 'omit' });
         const payload = await response.json();
-        if (payload.engine === engine) {
-          failure = 'provider';
-          if (response.ok && Array.isArray(payload.results)) results = payload.results;
-        }
+        if (payload.engine === engine && response.ok && Array.isArray(payload.results)) results = payload.results;
       } catch {
         if (request.signal.aborted) return;
       }
       if (request.signal.aborted) return;
-      if (!results?.length) {
-        showSearchRecovery(body, status, engine, term, failure);
-        await images;
-        return;
-      }
+      if (!results?.length) fallback = true;
     }
     if (!results?.length) {
       const language = /[\u3400-\u9fff]/.test(term) ? 'zh' : 'en';
@@ -3932,6 +3872,15 @@ async function searchWeb(term, chosenEngine = searchEngine()) {
       }));
       status.textContent = searchEngines.wikipedia;
     } else status.textContent = searchEngines[engine];
+    if (fallback && results.length) {
+      const open = document.createElement('a');
+      open.className = 'search-fallback';
+      open.href = url;
+      open.target = '_blank';
+      open.rel = 'noopener noreferrer';
+      open.textContent = '在 ' + searchEngines[engine] + ' 打开 ↗';
+      status.append(' ', open);
+    }
     if (request.signal.aborted) return;
     if (!results.length) status.textContent = '没有找到结果';
     for (const result of results) {
@@ -3947,8 +3896,13 @@ async function searchWeb(term, chosenEngine = searchEngine()) {
         event.dataTransfer.setData('text/uri-list', url);
         event.dataTransfer.setData('text/plain', result.text || result.title);
       });
-      row.append(actionButton(result.title, () => openWebPreview(url, () => searchWeb(term, engine))));
+      const back = () => searchWeb(term, engine);
+      row.append(actionButton(result.title, () => openWebPreview(url, back)));
       if (result.text) addHeading(row, result.text, 'p');
+      row.addEventListener('click', event => {
+        if (event.target.closest('button, a') || String(getSelection())) return;
+        openWebPreview(url, back);
+      });
       body.append(row);
     }
     const hasImages = await images;
@@ -4056,13 +4010,16 @@ function addWebNode(result, { x, y }) {
 }
 
 async function appendSearchImages(term, body, signal) {
+  // Lead images of the matching articles stay on topic; Commons file search
+  // matched unrelated uploads for rarer terms.
+  const language = /[\u3400-\u9fff]/.test(term) ? 'zh' : 'en';
+  const host = 'https://' + language + '.wikipedia.org';
   const params = new URLSearchParams({
     action: 'query', format: 'json', formatversion: '2', origin: '*', generator: 'search',
-    gsrsearch: term + ' filetype:bitmap', gsrnamespace: '6', gsrlimit: '8',
-    prop: 'imageinfo', iiprop: 'url|mime', iiurlwidth: '320',
+    gsrsearch: term, gsrlimit: '8', prop: 'pageimages', piprop: 'thumbnail|original', pithumbsize: '400',
   });
   try {
-    const response = await fetch('https://commons.wikimedia.org/w/api.php?' + params, { signal, credentials: 'omit' });
+    const response = await fetch(host + '/w/api.php?' + params, { signal, credentials: 'omit' });
     if (!response.ok || signal.aborted) return false;
     const data = await response.json();
     if (signal.aborted || !body.isConnected) return false;
@@ -4070,19 +4027,28 @@ async function appendSearchImages(term, body, signal) {
     gallery.className = 'image-results';
     const pages = (data.query?.pages ?? []).toSorted((a, b) => (a.index ?? 0) - (b.index ?? 0));
     for (const page of pages) {
-      const info = page.imageinfo?.[0];
-      const url = safeURL(info?.thumburl);
-      if (!url || !info.mime?.startsWith('image/')) continue;
-      const title = page.title.replace(/^File:/i, '').replace(/\.[^.]+$/, '');
-      const source = safeURL(info.descriptionurl);
+      const url = safeURL(page.thumbnail?.source);
+      if (!url) continue;
+      const title = page.title;
+      const source = safeURL(host + '/?curid=' + page.pageid);
       const figure = document.createElement('div');
       const image = document.createElement('img');
       image.src = url;
       image.alt = title;
       image.loading = 'lazy';
-      dragWebImage(image, { url: safeURL(info.url) || url, source, title });
+      const full = safeURL(page.original?.source) || url;
+      const back = () => searchWeb(term);
+      const open = () => openWebPreview(source || full, back);
+      image.tabIndex = 0;
+      image.setAttribute('role', 'button');
+      image.setAttribute('aria-label', '打开 ' + title);
+      image.addEventListener('click', open);
+      image.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
+      });
+      dragWebImage(image, { url: full, source, title });
       figure.append(image);
-      if (source) figure.append(actionButton(title, () => openWebPreview(source, () => searchWeb(term))));
+      if (source) figure.append(actionButton(title, () => openWebPreview(source, back)));
       gallery.append(figure);
     }
     if (!gallery.childElementCount) return false;

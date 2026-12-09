@@ -132,7 +132,7 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 .sidebar-link-form { margin-top: 10px; }
 .sidebar-link-form input { min-width: 0; flex: 1; padding: 5px 7px; border: 1px solid var(--line); border-radius: 5px; background: #fbf7ee; }
 .image-results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
-.image-results img { display: block; width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 5px; cursor: grab; }
+.image-results img { display: block; width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 5px; cursor: pointer; }
 .image-results a { display: block; font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 @media (max-width: 650px) {
   #sidebar { top: 11px; right: 11px; width: min(318px, calc(100vw - 124px)); max-height: calc(100dvh - 22px); }
@@ -377,21 +377,11 @@ body:has(#desktop-download:not([hidden])) #export-formats { bottom: 68px; }
 #branch-direction button svg { width: 16px; height: 16px; stroke-width: 1.95; }
 #sidebar-body[data-mode="browser"] { padding: 0; }
 #sidebar-body[data-mode="browser"] iframe { display: block; width: 100%; height: min(74dvh, 690px); border: 0; }
-#sidebar:has(#sidebar-body[data-mode="bing"]) { width: min(940px, calc(100vw - 44px)); }
-#sidebar-body[data-mode="bing"] { padding: 0; }
-#sidebar-body[data-mode="bing"] iframe { display: block; width: 100%; height: min(78dvh, 760px); border: 0; background: #fff; }
-.bing-panel-tabs { display: flex; gap: 4px; padding: 4px 7px; border-bottom: 1px solid var(--line); }
-.bing-panel-tabs button { padding: 4px 9px; border-radius: 4px; }
-.bing-panel-tabs button[aria-current="page"] { background: var(--surface); font-weight: 650; }
 .browser-tools { display: flex; align-items: center; gap: 4px; padding: 6px 7px; border-bottom: 1px solid #dee0e4; background: #f3f4f7; }
 .browser-tools input { flex: 1; min-width: 0; padding: 5px 9px; border: 1px solid #dce0e7; border-radius: 12px; background: white; font: 13px system-ui, sans-serif; }
 .browser-tools .icon-button { width: 29px; height: 27px; }
-.search-alternative { padding: 0; color: #194ab3; }
-
-.search-recovery { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 15px; margin: 0 0 10px; }
-#sidebar-body .search-recovery a, .search-recovery button { padding: 0; color: #194ab3; font-size: 13px; }
-.search-recovery-help { font-size: 12px; }
-.search-recovery-help code { display: block; padding: 5px 7px; background: #f3f4f7; border-radius: 5px; }
+.search-fallback { color: #5f6368; font-size: 12px; white-space: nowrap; }
+.search-fallback:hover { color: #194ab3; }
 
 #style-preview {
   display: block; width: 100%; height: 72px; margin-top: 10px; border: 1px solid #e7ded1;

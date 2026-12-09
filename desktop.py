@@ -154,6 +154,23 @@ document.addEventListener('dragstart', event => {
 """
 
 
+# In the narrow search pane Bing's own masthead, search box and scope bar are
+# noise: Cuba already provides the search field, so only the results remain.
+BING_STYLE = r"""
+#b_header, #sb_form, .b_scopebar, #b_context, #b_footer, #rh_rwm,
+#bnp_cookie_banner, .b_cookiebanner { display: none !important; }
+html, body { background: #fff !important; overflow-x: hidden !important; }
+#b_content { margin: 0 !important; padding: 6px 12px 22px !important; max-width: none !important; }
+#b_results { width: auto !important; max-width: none !important; }
+#b_results > li { min-width: 0 !important; }
+.b_algo { padding: 11px 0 !important; max-width: 100% !important; }
+.b_algo h2 { font-size: 17px !important; line-height: 1.32 !important; overflow-wrap: anywhere !important; }
+.b_algo .b_caption p, .b_algo .b_lineclamp2, .b_algo .b_lineclamp3,
+.b_algo .b_lineclamp4 { font-size: 13.5px !important; }
+.b_pag { margin: 10px 0 !important; }
+"""
+
+
 def web_url(value):
     try:
         parts = urlsplit(value)
@@ -325,6 +342,12 @@ class Cuba(Gtk.Application):
         browser_content.add_script(WebKit2.UserScript.new(
             BROWSER_DRAG, WebKit2.UserContentInjectedFrames.TOP_FRAME,
             WebKit2.UserScriptInjectionTime.START, None, None
+        ))
+        browser_content.add_style_sheet(WebKit2.UserStyleSheet.new(
+            BING_STYLE, WebKit2.UserContentInjectedFrames.TOP_FRAME,
+            WebKit2.UserStyleLevel.USER,
+            ["https://www.bing.com/search*", "https://cn.bing.com/search*", "https://*.bing.com/search*"],
+            None
         ))
         self.browser.connect("decide-policy", self.browser_policy)
         self.browser.connect("notify::uri", self.update_address)
@@ -673,7 +696,7 @@ class Cuba(Gtk.Application):
 
     def size_search_tools(self, _overlay, allocation):
         if self.browser_mode == "bing":
-            width = min(1020, max(1, allocation.width - 24), max(620, round(allocation.width * .72)))
+            width = min(456, max(1, allocation.width - 24))
             self.panel.set_size_request(width, -1)
             self.search_tools.set_size_request(width, -1)
         else:
