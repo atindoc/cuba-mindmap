@@ -1389,15 +1389,17 @@ function layoutPhotos() {
       // Collected photos follow the size of the node they belong to: a wide
       // card gets larger photos, and a portrait photo is allowed to grow as
       // tall as the card is wide instead of being squeezed to the card's short
-      // height. The height cap only keeps unusually tall pictures in check.
-      const cellWidth = (anchor.width * .96 - (batch.length - 1) * gap) / batch.length;
+      // height. They stay a little narrower than the card and slip behind its
+      // top edge so they read as collected into the node rather than sitting
+      // flush on top of it.
+      const cellWidth = (anchor.width * .9 - (batch.length - 1) * gap) / batch.length;
       const row = batch.map(photo => {
         const open = pulledPhoto === photo.node.id;
         const availableWidth = open ? Math.max(cellWidth * 1.32, Math.min(260, anchor.width * 1.8)) : cellWidth;
         const availableHeight = Math.max(anchor.width * 1.6, anchor.height * 1.2) * (open ? 1.32 : 1);
         const scale = Math.min(availableWidth / photo.width, availableHeight / photo.height);
         const width = photo.width * scale, height = photo.height * scale;
-        const tuck = index === 0 && !open ? Math.min(height * .13, anchor.height * .28) : 0;
+        const tuck = index === 0 && !open ? Math.min(height * .28, anchor.height * .55) : 0;
         const caption = open ? visibleCaptionHeight(photo) * scale : 0;
         return { photo, open, scale, width, height, tuck, caption };
       });
