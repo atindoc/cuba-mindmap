@@ -19,7 +19,7 @@ globalThis.cubaThemes = {
     ink: ['#19191b', '#19191b', '#19191b', '#19191b', '#19191b'],
     fill: ['#ffbd39', '#f080ad', '#80d8b0', '#74aaf4', '#d8a8f7'],
     font: '"Archivo Black", "Noto Sans CJK SC", sans-serif', shape: 'rect', rootShape: 'rect', outline: 2.8,
-    pigment: 'solid', width: 2.65, shadow: 5, fillOpacity: .94, rough: false,
+    pigment: 'solid', width: 2.65, shadow: 5, fillOpacity: .94, rough: false, varyColor: true,
   },
   macintosh: {
     label: 'Macintosh · 经典黑白', paper: '#efeee8', grid: 'dots', texture: '#afafa7', text: '#222223',

@@ -354,6 +354,7 @@ function roughness(id) {
 }
 
 const routeCache = new Map();
+const branchColorMemo = new Map();
 function lineBlocked(a, b, boxes) {
   for (const box of boxes) {
     if (Math.max(a.x, b.x) <= box.left || Math.min(a.x, b.x) >= box.right ||
@@ -442,20 +443,63 @@ function roundedRoute(path) {
 }
 
 function gridRoute(start, goal, boxes) {
-  const nearby = boxes.filter(box => box.right > Math.min(start.x, goal.x) - 160 &&
-    box.left < Math.max(start.x, goal.x) + 160 && box.bottom > Math.min(start.y, goal.y) - 160 &&
-    box.top < Math.max(start.y, goal.y) + 160).slice(0, 24);
-  const values = (a, b, edges) => [...new Set([a, b, ...edges])].sort((x, y) => x - y);
-  const xs = values(start.x, goal.x, nearby.flatMap(box => [box.left - 14, box.right + 14]));
-  const ys = values(start.y, goal.y, nearby.flatMap(box => [box.top - 14, box.bottom + 14]));
-  const key = (i, j, direction) => (i * ys.length + j) * 3 + direction;
+  const minX = Math.min(start.x, goal.x), maxX = Math.max(start.x, goal.x);
+  const minY = Math.min(start.y, goal.y), maxY = Math.max(start.y, goal.y);
+  const margin = 110;
+  const nearby = boxes.filter(box => box.right > minX - margin && box.left < maxX + margin &&
+    box.bottom > minY - margin && box.top < maxY + margin)
+    .map(box => ({ box, distance: Math.abs((box.left + box.right) / 2 - (minX + maxX) / 2) + Math.abs((box.top + box.bottom) / 2 - (minY + maxY) / 2) }))
+    .sort((a, b) => a.distance - b.distance).slice(0, 40).map(entry => entry.box);
+  if (!nearby.length && !lineBlocked(start, goal, boxes)) return [start, goal];
+  // Outer rails give A* a channel around the whole cluster, so a route always exists.
+  const railLeft = Math.min(start.x, goal.x, ...nearby.map(box => box.left)) - 26;
+  const railRight = Math.max(start.x, goal.x, ...nearby.map(box => box.right)) + 26;
+  const railTop = Math.min(start.y, goal.y, ...nearby.map(box => box.top)) - 26;
+  const railBottom = Math.max(start.y, goal.y, ...nearby.map(box => box.bottom)) + 26;
+  for (const padding of [16, 10, 4]) {
+    const path = gridSearch(start, goal, nearby, padding, { left: railLeft, right: railRight, top: railTop, bottom: railBottom }, 3200);
+    if (path) return path;
+  }
+  return null;
+}
+
+function gridSearch(start, goal, nearby, padding, rails, budget) {
+  const values = (pairs) => [...new Set(pairs.flat().map(value => Math.round(value * 100) / 100))].sort((x, y) => x - y);
+  const xs = values([[start.x, goal.x, rails.left, rails.right], nearby.flatMap(box => [box.left - padding, box.right + padding])]);
+  const ys = values([[start.y, goal.y, rails.top, rails.bottom], nearby.flatMap(box => [box.top - padding, box.bottom + padding])]);
+  const rows = ys.length;
+  const key = (i, j, direction) => (i * rows + j) * 3 + direction;
   const h = (x, y) => Math.abs(goal.x - x) + Math.abs(goal.y - y);
-  const queue = [{ i: xs.indexOf(start.x), j: ys.indexOf(start.y), direction: 2, cost: 0, estimate: h(start.x, start.y) }];
+  const heap = [];
+  const push = (entry) => {
+    heap.push(entry);
+    for (let i = heap.length - 1; i > 0;) {
+      const parent = (i - 1) >> 1;
+      if (heap[parent].estimate <= heap[i].estimate) break;
+      [heap[parent], heap[i]] = [heap[i], heap[parent]];
+      i = parent;
+    }
+  };
+  const pop = () => {
+    const top = heap[0], last = heap.pop();
+    if (heap.length) {
+      heap[0] = last;
+      for (let i = 0; ;) {
+        const left = i * 2 + 1, right = left + 1;
+        let small = i;
+        if (left < heap.length && heap[left].estimate < heap[small].estimate) small = left;
+        if (right < heap.length && heap[right].estimate < heap[small].estimate) small = right;
+        if (small === i) break;
+        [heap[small], heap[i]] = [heap[i], heap[small]];
+        i = small;
+      }
+    }
+    return top;
+  };
   const best = new Map();
-  for (let steps = 0; queue.length && steps < 600; steps++) {
-    let winner = 0;
-    for (let k = 1; k < queue.length; k++) if (queue[k].estimate < queue[winner].estimate) winner = k;
-    const current = queue.splice(winner, 1)[0];
+  push({ i: xs.indexOf(start.x), j: ys.indexOf(start.y), direction: 2, cost: 0, estimate: h(start.x, start.y) });
+  for (let steps = 0; heap.length && steps < budget; steps++) {
+    const current = pop();
     const point = { x: xs[current.i], y: ys[current.j] };
     if (point.x === goal.x && point.y === goal.y) {
       const result = [];
@@ -464,14 +508,14 @@ function gridRoute(start, goal, boxes) {
     }
     for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const i = current.i + di, j = current.j + dj;
-      if (i < 0 || j < 0 || i >= xs.length || j >= ys.length) continue;
+      if (i < 0 || j < 0 || i >= xs.length || j >= rows) continue;
       const next = { x: xs[i], y: ys[j] };
       const direction = di ? 0 : 1;
       const cost = current.cost + pointDistance(point, next) + (current.direction !== 2 && current.direction !== direction ? 27 : 0);
       const id = key(i, j, direction);
-      if (cost >= (best.get(id) ?? Infinity) || lineBlocked(point, next, boxes)) continue;
+      if (cost >= (best.get(id) ?? Infinity) || lineBlocked(point, next, nearby)) continue;
       best.set(id, cost);
-      queue.push({ i, j, direction, cost, estimate: cost + h(next.x, next.y), previous: current });
+      push({ i, j, direction, cost, estimate: cost + h(next.x, next.y), previous: current });
     }
   }
   return null;
@@ -489,7 +533,31 @@ function simplifyRoute(path) {
   return compact;
 }
 
-function chooseRoute(edge, from, to) {
+function obstacleBoxes(from, to) {
+  const margin = 200;
+  const centerX = (from.node.x + to.node.x) / 2, centerY = (from.node.y + to.node.y) / 2;
+  const spanX = Math.abs(from.node.x - to.node.x) / 2 + margin + (from.width + to.width) / 2;
+  const spanY = Math.abs(from.node.y - to.node.y) / 2 + margin + (from.height + to.height) / 2;
+  const boxes = [];
+  for (const item of nodes.values()) {
+    const node = item?.node;
+    if (!node || node.id === from.node.id || node.id === to.node.id) continue;
+    if (!isVisible(node.id) || photoOwner(node)) continue;
+    if (Math.abs(node.x - centerX) > spanX + item.width / 2) continue;
+    if (Math.abs(node.y - centerY) > spanY + item.height / 2) continue;
+    boxes.push({
+      left: node.x - item.width / 2 + 2, right: node.x + item.width / 2 - 2,
+      top: node.y - item.height / 2 + 2, bottom: node.y + item.height / 2 - 2,
+    });
+  }
+  return boxes;
+}
+
+function obstacleSignature(boxes) {
+  return boxes.map(box => [box.left, box.right, box.top, box.bottom].join(',')).join(';');
+}
+
+function chooseRoute(edge, from, to, obstacles) {
   const dx = to.node.x - from.node.x, dy = to.node.y - from.node.y;
   if (Math.hypot(dx, dy) < 12) return null;
   const sx = Math.sign(dx) || 1, sy = Math.sign(dy) || 1;
@@ -499,55 +567,81 @@ function chooseRoute(edge, from, to) {
   const horiz = horizontalRoom !== verticalRoom ? horizontalRoom : Math.abs(dx) >= Math.abs(dy) * .85;
   const manual = edge.startPort;
   const useManual = manual && (edge.startPortPinned || dx * manual[0] + dy * manual[1] > 0);
-  const ap = useManual ? manual : horiz ? [sx, 0] : [0, sy];
   const draggedEnd = drag?.endPorts?.get(edge.id);
-  const bp = edge.endPort ?? (draggedEnd === null ? null : draggedEnd ?? edge.autoEndPort) ??
-    (horiz ? [-sx, 0] : [0, -sy]);
+  const fixedEnd = edge.endPort ?? (draggedEnd === null ? null : draggedEnd ?? edge.autoEndPort);
+  const baseAp = useManual ? manual : horiz ? [sx, 0] : [0, sy];
+  const baseBp = fixedEnd ?? (horiz ? [-sx, 0] : [0, -sy]);
   const endpoints = [from, to].map(({ node, width, height }) => ({
     left: node.x - width / 2 + 2, right: node.x + width / 2 - 2,
     top: node.y - height / 2 + 2, bottom: node.y + height / 2 - 2,
   }));
+  const blockers = [...endpoints, ...(obstacles ?? obstacleBoxes(from, to))];
   const corner = edgeDrag?.edge === edge ? edgeDrag.corner : null;
-  const a = corner && edgeDrag.portKey === 'startPort' ? corner :
-    port(from, ap[0], ap[1], to.node, false, useManual ? edge.startOffset ?? 0 : 0);
-  const b = corner && edgeDrag.portKey === 'endPort' ? corner :
-    port(to, bp[0], bp[1], from.node, true, edge.endOffset ?? 0);
-  const clear = path => path.every((point, i) => !i || !lineBlocked(path[i - 1], point, endpoints));
-  const facing = (b.x - a.x) * a.nx + (b.y - a.y) * a.ny;
-  const approaching = (a.x - b.x) * b.nx + (a.y - b.y) * b.ny;
-  const tail = clamp(facing * .18, 0, 4);
-  const head = clamp(approaching * .28, 0, 14);
-  const start = { x: a.x + a.nx * tail, y: a.y + a.ny * tail };
-  const end = { x: b.x + b.nx * head, y: b.y + b.ny * head };
-  const span = pointDistance(start, end);
-  const startHandle = clamp(Math.min(span * .48, (facing - tail) * .48 + span * .12), 8, 175);
-  const endHandle = clamp(Math.min(span * .48, (approaching - head) * .48 + span * .12), 8, 175);
-  const c1 = { x: start.x + a.nx * startHandle, y: start.y + a.ny * startHandle };
-  const c2 = { x: end.x + b.nx * endHandle, y: end.y + b.ny * endHandle };
-  const samples = [a, ...cubicSamples(start, c1, c2, end), b];
-  const direct = { a, b, samples, commands: [
-    ['lineTo', start.x, start.y],
-    ['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, end.x, end.y],
-    ['lineTo', b.x, b.y],
-  ] };
-  if (facing > 7 && approaching > 7 && clear(samples) &&
-      (!selectedTheme()?.angular || Math.abs(a.x - b.x) < 3 || Math.abs(a.y - b.y) < 3)) return direct;
+  const startCorner = corner && edgeDrag.portKey === 'startPort' ? corner : null;
+  const endCorner = corner && edgeDrag.portKey === 'endPort' ? corner : null;
+  // Overlapping or tightly packed nodes can leave the default pair facing away from each other.
+  // Try a few alternate port pairs and keep the shortest clear direct curve before detouring.
+  const pairs = startCorner || endCorner || useManual || fixedEnd ? [[baseAp, baseBp]]
+    : horiz ? [
+      [[sx, 0], [-sx, 0]],
+      [[sx, 0], [0, -sy]],
+      [[0, sy], [-sx, 0]],
+      [[0, sy], [0, -sy]],
+    ] : [
+      [[0, sy], [0, -sy]],
+      [[0, sy], [-sx, 0]],
+      [[sx, 0], [0, -sy]],
+      [[sx, 0], [-sx, 0]],
+    ];
+  const clear = path => path.every((point, i) => !i || !lineBlocked(path[i - 1], point, blockers));
+  const build = ([ap, bp]) => {
+    const a = startCorner ?? port(from, ap[0], ap[1], to.node, false, useManual ? edge.startOffset ?? 0 : 0);
+    const b = endCorner ?? port(to, bp[0], bp[1], from.node, true, edge.endOffset ?? 0);
+    const facing = (b.x - a.x) * a.nx + (b.y - a.y) * a.ny;
+    const approaching = (a.x - b.x) * b.nx + (a.y - b.y) * b.ny;
+    const tail = clamp(facing * .18, 0, 4);
+    const head = clamp(approaching * .28, 0, 14);
+    const start = { x: a.x + a.nx * tail, y: a.y + a.ny * tail };
+    const end = { x: b.x + b.nx * head, y: b.y + b.ny * head };
+    const span = pointDistance(start, end);
+    const startHandle = clamp(Math.min(span * .48, (facing - tail) * .48 + span * .12), 8, 175);
+    const endHandle = clamp(Math.min(span * .48, (approaching - head) * .48 + span * .12), 8, 175);
+    const c1 = { x: start.x + a.nx * startHandle, y: start.y + a.ny * startHandle };
+    const c2 = { x: end.x + b.nx * endHandle, y: end.y + b.ny * endHandle };
+    const samples = [a, ...cubicSamples(start, c1, c2, end), b];
+    return {
+      a, b, facing, approaching, samples, span,
+      direct: { a, b, samples, commands: [
+        ['lineTo', start.x, start.y],
+        ['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, end.x, end.y],
+        ['lineTo', b.x, b.y],
+      ] },
+    };
+  };
+  const routes = pairs.map(build);
+  const angular = selectedTheme()?.angular;
+  const angularOk = route => !angular || Math.abs(route.a.x - route.b.x) < 3 || Math.abs(route.a.y - route.b.y) < 3;
+  const chosen = routes.find(route => route.facing > 7 && route.approaching > 7 && angularOk(route) && clear(route.samples));
+  if (chosen) return chosen.direct;
 
-  const path = gridRoute(a.escape, b.escape, endpoints);
-  return path ? { a, b, ...roundedRoute([a, ...path, b]) } : direct;
+  const first = routes[0];
+  const path = gridRoute(first.a.escape, first.b.escape, blockers);
+  return path ? { a: first.a, b: first.b, ...roundedRoute([first.a, ...path, first.b]) } : first.direct;
 }
 
 function edgeGeometry(edge) {
   if (!isVisible(edge.from) || !isVisible(edge.to) || (focusMode && edge.to === focusModeNode)) return null;
   if (photoOwner(byId(edge.from)) || photoOwner(byId(edge.to))) return null;
   const from = nodes.get(edge.from), to = nodes.get(edge.to);
+  const obstacles = from && to ? obstacleBoxes(from, to) : [];
   const corner = edgeDrag?.edge === edge ? edgeDrag.corner : null;
   const key = [edge.from, edge.to, from?.routeKey, to?.routeKey, edge.startPort, edge.startOffset, edge.startPortPinned,
     edge.endPort, edge.endOffset, edge.autoEndPort, Boolean(drag?.endPorts?.has(edge.id)), mapAppearance().theme,
+    obstacleSignature(obstacles), Boolean(focusMode), focusModeNode,
     corner?.x, corner?.y, corner?.nx, corner?.ny].join('/');
   const cached = routeCache.get(edge.id);
   if (cached?.key === key) return cached.geometry;
-  const route = from && to ? chooseRoute(edge, from, to) : null;
+  const route = from && to ? chooseRoute(edge, from, to, obstacles) : null;
   let geometry = null;
   if (route) {
     const { a, b, samples, commands } = route;
@@ -585,12 +679,41 @@ function canvasPaper() {
   return paperKinds.has(paper) ? paper : 'cream';
 }
 
+function branchColorIndex(node) {
+  const palette = Math.max(2, selectedTheme()?.fill?.length || colors.length);
+  if (!node || node.main) return 0;
+  if (branchColorMemo.has(node.id)) return branchColorMemo.get(node.id);
+  const seen = new Set([node.id]);
+  let child = node, parent = null;
+  while (child) {
+    const edge = map.edges.find(item => item.branch && item.to === child.id) ?? map.edges.find(item => item.to === child.id);
+    parent = edge ? byId(edge.from) : null;
+    if (!parent || seen.has(parent.id)) return 0;
+    seen.add(parent.id);
+    if (parent.main) break;
+    child = parent;
+  }
+  if (!parent?.main) return 0;
+  const siblings = map.edges.filter(edge => edge.from === parent.id)
+    .map(edge => byId(edge.to)).filter(item => item && !item.media);
+  const index = siblings.findIndex(item => item.id === child.id);
+  const value = 1 + (Math.max(0, index) % (palette - 1));
+  branchColorMemo.set(node.id, value);
+  return value;
+}
+
+function nodeColorIndex(node) {
+  const stored = node?.color ?? 0;
+  if (!selectedTheme()?.varyColor || stored !== 0 || node?.main) return stored;
+  return branchColorIndex(node);
+}
+
 function nodePaint(node, includeLocalColor = true) {
   const global = mapAppearance();
   const local = node?.appearance ?? {};
   const theme = selectedTheme();
   const scheme = theme ? { ink: theme.ink, brush: theme.fill } : palettes[global.palette] ?? palettes.original;
-  const index = (node?.color ?? 0) % scheme.ink.length;
+  const index = nodeColorIndex(node) % scheme.ink.length;
   const custom = !theme && ((includeLocalColor && local.color) || global.color);
   const dark = !theme && canvasPaper() === 'dark';
   const shape = theme ? theme.shapes?.[index] ?? theme.shape : local.shape ?? global.shape;
@@ -1000,6 +1123,7 @@ function photoTargetScale(item) {
 }
 
 function draw() {
+  branchColorMemo.clear();
   const { width, height, ratio } = viewport;
   globalThis.cubaAtlas?.draw($('world-art'), mapAppearance().theme, view, viewport);
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -1494,6 +1618,7 @@ function updateFocusView() {
 }
 
 function render() {
+  branchColorMemo.clear();
   applyTheme();
   updateFocusView();
   for (const ghost of layer.querySelectorAll('.pending-image-drop')) {
@@ -1688,8 +1813,19 @@ function sameWebTitle(left, right) {
   const size = Math.min(40, a.length, b.length);
   return a.slice(0, size) === b.slice(0, size);
 }
+function nextNodeColor(parent) {
+  const theme = selectedTheme();
+  const palette = Math.max(2, theme?.fill?.length || colors.length);
+  if (!theme?.varyColor) return parent?.color ?? (map.nodes.length % colors.length);
+  if (!parent) return 0;
+  if (!parent.main) return parent.color ?? 0;
+  const used = map.edges.filter(edge => edge.from === parent.id)
+    .map(edge => byId(edge.to)).filter(node => node && !node.media);
+  return 1 + (used.length % (palette - 1));
+}
+
 function createNode(x, y, parent = null, returnId = parent?.id, placedSide = null) {
-  const node = { id: uid(), x, y, title: '', color: parent?.color ?? (map.nodes.length % colors.length),
+  const node = { id: uid(), x, y, title: '', color: nextNodeColor(parent),
     frameSize: { ...newTextFrame } };
   map.nodes.push(node);
   if (parent) {
