@@ -83,13 +83,11 @@ python3 desktop.py
 
 ### 网页体验
 
-打开 [Cuba 在线版](https://cuba.gohhip.cn/)，即可体验思维导图编辑、媒体拖拽、Zen mode 和项目导出。网页与桌面分别使用自己的本地存储，可用导出的项目文件迁移。在线版页脚会说明搜索代理的限制，并给出桌面版的下载地址。
+打开 [Cuba 在线版](https://cuba.gohhip.cn/)，即可体验思维导图编辑、媒体拖拽、Zen mode 和项目导出。网页与桌面分别使用自己的本地存储，可用导出的项目文件迁移。在线版页脚提供桌面版的下载地址。
 
-桌面版在 Cuba 右侧搜索面板中直接显示 Bing 结果，面板与网页版一样保持窄栏，并隐藏 Bing 自带的页头和搜索框。网页版通过自己的搜索代理取回结果后原生排版。
+桌面版在右侧搜索面板里直接显示 Google、Bing 或 DuckDuckGo 的结果，面板保持窄栏，并隐藏结果页自带的页头和搜索框。搜索只负责把你带到原网页：结果按站点自己的样子嵌在右侧面板里，不做正文抽取或重排版。
 
-搜索结果按原网页嵌入右侧面板，也就是站点自己呈现的样子，不做正文抽取或重排版。
-
-在线版默认使用 `https://search.gohhip.cn` 这个托管代理。你不想走别人的服务器时，可以自己运行 `search-proxy.mjs`，然后打开三点菜单里的「其他 → 搜索地址」，填入自己的 `https://你的域名/api/search`；设置只保存在当前浏览器里。「恢复默认」会切回内置地址。没有可用的搜索地址时，界面会改用维基百科结果，并保留「在 Bing 打开 ↗」链接。
+在线版只搜索维基百科。它托管在 GitHub Pages 上，只有静态文件，没有后端可以中转搜索结果；浏览器的同源策略也不允许网页直接读取 Google、Bing、DuckDuckGo 的结果页。维基百科提供公开的跨域接口，所以在线版改用它，并在页脚说明这一限制。想要 Google、Bing 或 DuckDuckGo，请下载桌面版，由本机 WebKit 直接打开网站。
 
 若要在本地开发网页版：
 
@@ -97,27 +95,19 @@ python3 desktop.py
 python3 serve.py
 ```
 
-访问终端显示的地址。这个本地服务也提供网页搜索适配。
+访问终端显示的地址。这个本地服务提供 `/api/search` 搜索代理，适合以 `file://` 打开页面或自行部署时使用。
 
-静态在线版（GitHub Pages）没有后端，默认会退回维基百科结果。若想让在线版也显示 Bing 结果，把 `search-proxy.mjs` 跑在一台常开的机器上，并在 `dist/config.js` 里写入代理地址：
+在浏览器里直接打开本地文件（`file://`）时，搜索需要一台代理服务器。你可以运行 `search-proxy.mjs`，再打开三点菜单里的「其他 → 搜索地址」，填入自己的 `https://你的域名/api/search`。设置只保存在当前浏览器里，「恢复默认」会清除它。代理接口与 `serve.py` 的 `/api/search` 一致，支持 `bing` 和 `duckduckgo`，自带 CORS、缓存和限流：
 
 ```bash
 CUBA_ALLOW_ORIGIN=https://cuba.gohhip.cn CUBA_TRUST_PROXY=1 node search-proxy.mjs
 ```
 
-放在 Nginx/Caddy 后面时设 `CUBA_TRUST_PROXY=1`，限流才会按真实客户端 IP 计算，而不是全部算成 `127.0.0.1`。
+放在 Nginx/Caddy 后面时设 `CUBA_TRUST_PROXY=1`，限流才会按真实客户端 IP 计算，而不是全部算成 `127.0.0.1`。自建静态副本并以 `file://` 打开时，可以在 `dist/config.js` 里预置这个地址，省去每次手动填写（在线版始终使用维基百科，会忽略它）：
 
 ```js
-window.CUBA_SEARCH_API = 'https://search.gohhip.cn/api/search';
+window.CUBA_SEARCH_API = 'https://search.example.com/api/search';
 ```
-
-线上版本目前就是这样部署的：`search-proxy.mjs` 在 VPS 上以 systemd 服务监听 `127.0.0.1:8788`，Nginx 把 `search.gohhip.cn` 反代过去并由 Let's Encrypt 提供 HTTPS。
-
-代理接口与 `serve.py` 的 `/api/search` 一致，支持 `bing` 和 `duckduckgo`，自带 CORS、缓存和限流。涉及文件：
-
-- `/opt/cuba-search/search-proxy.mjs`
-- `/etc/systemd/system/cuba-search.service`
-- `/etc/nginx/sites-available/cuba-search.conf`
 
 ## 键盘操作
 

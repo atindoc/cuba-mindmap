@@ -83,7 +83,7 @@
       <strong>在线版说明</strong>
       <button id="online-note-close" class="icon-button" type="button" aria-label="关闭说明" title="关闭说明" data-icon="close"></button>
     </div>
-    <p>浏览器不允许网页直接读取 Bing、DuckDuckGo 的结果页，在线版只能通过一台代理服务器（默认 <code>search.gohhip.cn</code>）搜索；桌面版在本地 WebKit 引擎里打开站点，不经过任何服务器。</p>
+    <p>在线版是 GitHub Pages 上的静态页面，没有后端，浏览器也不允许网页直接读取 Google、Bing、DuckDuckGo 的结果页，所以在线版只用维基百科的开放接口搜索；桌面版在本地 WebKit 引擎里打开站点，可以选择 Google、Bing、DuckDuckGo 或维基百科。</p>
     <p>想要完整的本地体验，请下载桌面版：</p>
     <p class="online-note-links">
       <a href="https://github.com/atindoc/cuba-mindmap/raw/main/release/cuba-mindmap-0.1.0-1-any.pkg.tar.zst" download target="_blank" rel="noreferrer">下载 Arch Linux 安装包</a>
@@ -105,6 +105,7 @@
     <section class="settings-section">
       <h2>搜索引擎</h2>
       <div id="other-engines" class="settings-list" role="radiogroup" aria-label="搜索引擎"></div>
+      <p class="server-hint" data-online-only>在线版只提供维基百科：静态页面没有后端中转，浏览器也无法直接读取 Google、Bing、DuckDuckGo 的结果页。桌面版可选这四个引擎。</p>
       <details id="search-address" class="settings-more">
         <summary>搜索地址</summary>
         <p class="server-hint" id="browse-mode-note"></p>
@@ -117,7 +118,7 @@
           <button id="reset-server" class="form-button" type="button" hidden>恢复默认</button>
           <p id="server-status" role="status" hidden></p>
         </div>
-        <p class="server-hint browse-footnote">地址只保存在这台设备上，桌面版会忽略它，可以随时恢复默认。</p>
+        <p class="server-hint browse-footnote" id="browse-footnote">地址只保存在这台设备上，桌面版会忽略它，可以随时恢复默认。</p>
       </details>
     </section>
 
@@ -141,7 +142,7 @@
       <div class="issues-body">
         <p>遇到问题或有改进建议，可以在 GitHub 上反馈。下面是一些已知限制：</p>
         <ul>
-          <li data-online-only>在线版必须经过搜索代理才能读取 Bing 结果，可能不稳定；桌面版直接在本地打开站点，更接近真实浏览器。</li>
+          <li data-online-only>在线版是 GitHub Pages 上的静态页面，没有后端，浏览器也不允许网页直接读取 Google、Bing、DuckDuckGo 的结果页，所以只能搜索维基百科；桌面版可选这些引擎，并在本地 WebKit 里打开站点。</li>
           <li>允许跨来源读取的图片和视频会打包进项目；拒绝读取的媒体只记录原网址，离线时可能打不开。</li>
           <li data-online-only>在线版只提供三套主题。桌面版会读取 <code>theme</code> 文件夹，可以安装或自己编写主题。</li>
           <li>快捷键可能被浏览器、输入法或扩展占用，可以在上面的「快捷键」里改成别的按键。</li>

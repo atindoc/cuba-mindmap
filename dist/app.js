@@ -1417,37 +1417,47 @@ function layoutPhotos() {
     let bottom = y - anchor.height / 2 - 1;
     for (let index = 0; index < photos.length; index += columns) {
       const batch = photos.slice(index, index + columns);
-      // Collected photos follow the size of the node they belong to: a wide
-      // card gets larger photos, and a portrait photo is allowed to grow as
-      // tall as the card is wide instead of being squeezed to the card's short
-      // height. They stay a little narrower than the card and slip behind its
-      // top edge so they read as collected into the node rather than sitting
-      // flush on top of it.
-      const cellWidth = (anchor.width * .8 - (batch.length - 1) * gap) / batch.length;
+      // A single collected photo takes 70% of its card's width. When a row
+      // holds more photos, every cell keeps a usable minimum width and the row
+      // is allowed to grow past the card, so three or four photos stay
+      // recognizable instead of shrinking into thin slivers.
+      const stackWidth = anchor.width * .7;
+      const cellFloor = clamp(anchor.width * .58, 92, 120);
+      const cellWidth = batch.length === 1
+        ? stackWidth
+        : Math.max(cellFloor, (stackWidth - (batch.length - 1) * gap) / batch.length);
+      // Cells keep fixed slots even while one photo is pulled out, so the open
+      // photo grows around its own center. The left photo of a row no longer
+      // slides sideways (and looks enormous) when the row re-centers.
+      const rowWidth = cellWidth * batch.length + (batch.length - 1) * gap;
+      let columnLeft = x - rowWidth / 2;
       const row = batch.map(photo => {
         const open = pulledPhoto === photo.node.id;
         const code = Boolean(photo.node.content?.code);
-        const availableWidth = open ? Math.max(cellWidth * 1.32, Math.min(260, anchor.width * 1.8)) : cellWidth;
-        const availableHeight = Math.max(anchor.width * 1.6, anchor.height * 1.2) * (open ? 1.32 : 1);
+        const availableWidth = open
+          ? Math.min(anchor.width * .9, Math.max(cellWidth * 1.3, stackWidth * 1.05))
+          : cellWidth;
+        const availableHeight = Math.max(anchor.width * 1.6, anchor.height * 1.2) * (open ? 1.15 : 1);
         const scale = code ? Math.min(1, availableWidth / photo.width) : Math.min(availableWidth / photo.width, availableHeight / photo.height);
         const width = photo.width * scale, height = photo.height * scale;
-        const tuck = index === 0 && !open ? Math.min(height * .28, anchor.height * .55) : 0;
+        // A lone photo slips behind the card's top edge to read as collected;
+        // a whole row stays fully visible above the card.
+        const tuck = photos.length === 1 && !open ? Math.min(height * .28, anchor.height * .55) : 0;
         const caption = open ? visibleCaptionHeight(photo) * scale : 0;
-        return { photo, open, scale, width, height, tuck, caption };
-      });
-      const rowWidth = row.reduce((sum, cell) => sum + cell.width, 0) + (row.length - 1) * gap;
-      let left = x - rowWidth / 2;
-      let top = bottom;
-      for (const { photo, open, scale, width, height, tuck, caption } of row) {
-        const imageBottom = bottom - (open && index === 0 ? gap : 0) + tuck;
+        const center = columnLeft + cellWidth / 2;
+        columnLeft += cellWidth + gap;
+        const imageBottom = bottom - (open ? gap : 0) + tuck;
         const imageTop = imageBottom - height - caption;
-        photo.element.style.left = left + (width - photo.width) / 2 + 'px';
+        return { photo, open, center, scale, width, height, tuck, imageTop, imageBottom };
+      });
+      let top = bottom;
+      for (const { photo, open, center, scale, width, height, tuck, imageTop, imageBottom } of row) {
+        photo.element.style.left = center - photo.width / 2 + 'px';
         photo.element.style.top = imageTop + 'px';
         photo.element.style.transform = 'scale(' + scale + ')';
         photo.element.style.zIndex = open ? '30' : '2';
-        photo.photoBounds = { left, right: left + width, top: imageTop, bottom: imageBottom - tuck };
+        photo.photoBounds = { left: center - width / 2, right: center + width / 2, top: imageTop, bottom: imageBottom - tuck };
         top = Math.min(top, imageTop);
-        left += width + gap;
       }
       bottom = top - gap;
     }
@@ -2996,6 +3006,10 @@ function setSelectionMode(enabled) {
 }
 const searchEngines = { google: 'Google', bing: 'Bing', duckduckgo: 'DuckDuckGo', wikipedia: '维基百科' };
 function searchEngine() {
+  // GitHub Pages only serves static files, and a browser page cannot read
+  // Google/Bing/DuckDuckGo result pages directly, so the online edition
+  // searches Wikipedia's open API instead of depending on a proxy.
+  if (onlineEdition) return 'wikipedia';
   return Object.hasOwn(searchEngines, workspace.searchEngine) ? workspace.searchEngine : 'bing';
 }
 function closeSubmenu(id, button) {
@@ -3259,6 +3273,7 @@ function drawOtherDialog() {
   const list = $('other-engines');
   list.replaceChildren();
   for (const [id, label] of Object.entries(searchEngines)) {
+    if (onlineEdition && id !== 'wikipedia') continue;
     const option = document.createElement('button');
     option.type = 'button';
     option.className = 'settings-radio';
@@ -4101,7 +4116,7 @@ async function addWikipediaPreviewImage(body, before, source) {
   }
 }
 
-function openWebPreview(url, back) {
+function openWebPreview(url) {
   if (!safeURL(url)) return;
   if (openNativeBrowser(url)) return;
   imageSearch?.abort();
@@ -4152,7 +4167,6 @@ function openWebPreview(url, back) {
     },
   };
 
-  if (back) tools.append(actionButton('返回结果', back));
   tools.append(previous, forward, address, reload, original);
   tools.addEventListener('submit', event => {
     event.preventDefault();
@@ -4220,26 +4234,29 @@ function defaultSearchEndpoint() {
   return configured || (location.protocol === 'file:' ? 'http://127.0.0.1:8736/api/search' : './api/search');
 }
 
-// The static build cannot reach Bing directly (CORS), so it needs a proxy. By
-// default it points at the hosted one, but anyone running search-proxy.mjs on
-// their own machine can override it here. The value is kept on this device.
-// The desktop build opens sites in its own WebKit engine, so no proxy is used.
+// The static online build searches Wikipedia directly. A separate proxy is
+// only useful when the app is opened from file://, where no native WebKit
+// shell is available; the value is kept on this device.
 function drawBrowseDialog() {
   let custom = '';
   try { custom = String(localStorage.getItem(SEARCH_API_KEY) || '').trim(); } catch { /* ignore */ }
   const native = Boolean(nativeBrowser);
+  const proxy = !native && !onlineEdition;
   $('browse-mode-note').textContent = native
     ? '桌面版：直接在本机 WebKit 引擎里打开网站，不经过任何搜索服务器。'
     : onlineEdition
-      ? '在线版：浏览器不允许网页直接读取 Bing 的结果页，搜索需要经过一台代理服务器。'
-      : '当前在浏览器里打开本地文件，搜索同样需要经过一台代理服务器。';
+      ? '在线版：GitHub Pages 只托管静态文件，没有后端可以中转搜索结果；浏览器也不允许网页直接读取 Google、Bing、DuckDuckGo 的结果页，所以这里只使用维基百科的开放接口。'
+      : '当前在浏览器里打开本地文件，搜索需要经过一台代理服务器。';
   $('browse-mode-detail').textContent = native
     ? '网页、博客和搜索结果都在本地打开，无需配置搜索地址。'
-    : '当前搜索地址：' + (custom || defaultSearchEndpoint());
-  $('server-form').hidden = native;
-  $('reset-server').hidden = native || !custom;
+    : onlineEdition
+      ? '维基百科结果由 Wikipedia 直接返回，不需要搜索地址；桌面版可选 Google、Bing 和 DuckDuckGo。'
+      : '当前搜索地址：' + (custom || defaultSearchEndpoint());
+  $('server-form').hidden = !proxy;
+  $('reset-server').hidden = !proxy || !custom;
+  $('browse-footnote').hidden = !proxy;
   $('server-status').hidden = true;
-  if (native) return;
+  if (!proxy) return;
   const input = $('server-input');
   input.value = custom;
   input.placeholder = defaultSearchEndpoint();
@@ -4352,12 +4369,11 @@ async function searchWeb(term, chosenEngine = searchEngine()) {
         event.dataTransfer.setData('text/uri-list', url);
         event.dataTransfer.setData('text/plain', result.text || result.title);
       });
-      const back = () => searchWeb(term, engine);
-      row.append(actionButton(result.title, () => openWebPreview(url, back)));
+      row.append(actionButton(result.title, () => openWebPreview(url)));
       if (result.text) addHeading(row, result.text, 'p');
       row.addEventListener('click', event => {
         if (event.target.closest('button, a') || String(getSelection())) return;
-        openWebPreview(url, back);
+        openWebPreview(url);
       });
       body.append(row);
     }
@@ -4573,8 +4589,7 @@ async function appendSearchImages(term, body, signal) {
       image.alt = title;
       image.loading = 'lazy';
       const full = safeURL(page.original?.source) || url;
-      const back = () => searchWeb(term);
-      const open = () => openWebPreview(source || full, back);
+      const open = () => openWebPreview(source || full);
       image.tabIndex = 0;
       image.setAttribute('role', 'button');
       image.setAttribute('aria-label', '打开 ' + title);
@@ -4584,7 +4599,7 @@ async function appendSearchImages(term, body, signal) {
       });
       dragWebImage(image, { url: full, source, title });
       figure.append(image);
-      if (source) figure.append(actionButton(title, () => openWebPreview(source, back)));
+      if (source) figure.append(actionButton(title, () => openWebPreview(source)));
       gallery.append(figure);
     }
     if (!gallery.childElementCount) return false;

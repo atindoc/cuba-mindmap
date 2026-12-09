@@ -398,13 +398,27 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
   opacity: 1; color: var(--direction-ink); background: var(--direction-fill); border-color: var(--direction-edge);
 }
 #branch-direction button svg { width: 16px; height: 16px; stroke-width: 1.95; }
-#sidebar-body[data-mode="browser"] { padding: 0; }
+#sidebar-body[data-mode="browser"] { padding: 0; background: var(--paper); }
 #sidebar-body[data-mode="browser"] iframe { display: block; width: 100%; height: min(74dvh, 690px); border: 0; background: white; }
-.browser-tools { display: flex; align-items: center; gap: 4px; padding: 6px 7px; border-bottom: 1px solid #dee0e4; background: #f3f4f7; }
-.browser-tools input { flex: 1; min-width: 0; padding: 5px 9px; border: 1px solid #dce0e7; border-radius: 12px; background: white; font: 13px system-ui, sans-serif; }
-.browser-tools .icon-button { width: 29px; height: 27px; flex: 0 0 auto; }
-.browser-tools button:not(.icon-button) { flex: 0 0 auto; padding: 4px 7px; border: 1px solid #dce0e7; border-radius: 9px; background: white; color: #3c4149; font: 12px system-ui, sans-serif; white-space: nowrap; }
-.browser-tools button:disabled { opacity: .38; }
+.browser-tools {
+  display: flex; align-items: center; gap: 3px; padding: 6px 7px;
+  position: sticky; top: 0; z-index: 1;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, #fffdf7, #f7f1e7);
+  box-shadow: 0 1px 3px #3e30280f;
+}
+.browser-tools input {
+  flex: 1; min-width: 0; padding: 5px 11px; border: 1px solid var(--line); border-radius: 999px;
+  background: #fff; color: var(--ink); font: 12.5px/1.3 system-ui, sans-serif;
+  box-shadow: inset 0 1px 2px #3e30280d;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.browser-tools input:focus { outline: none; border-color: #b7a3b9; box-shadow: 0 0 0 3px #77567e1f; }
+.browser-tools .icon-button { width: 28px; height: 26px; border-radius: 7px; color: #59483e; }
+.browser-tools .icon-button:hover:not(:disabled) { background: #efe5d9; }
+.browser-tools .icon-button:disabled { opacity: .3; background: transparent; cursor: default; }
+.browser-tools .browser-external { margin-left: 1px; color: var(--focus); }
+.browser-tools .browser-external:hover { background: #efe4f2; }
 
 .search-fallback { color: #5f6368; font-size: 12px; white-space: nowrap; }
 .search-fallback:hover { color: #194ab3; }
