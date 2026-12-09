@@ -1393,7 +1393,7 @@ function layoutPhotos() {
       // height. They stay a little narrower than the card and slip behind its
       // top edge so they read as collected into the node rather than sitting
       // flush on top of it.
-      const cellWidth = (anchor.width * .9 - (batch.length - 1) * gap) / batch.length;
+      const cellWidth = (anchor.width * .8 - (batch.length - 1) * gap) / batch.length;
       const row = batch.map(photo => {
         const open = pulledPhoto === photo.node.id;
         const availableWidth = open ? Math.max(cellWidth * 1.32, Math.min(260, anchor.width * 1.8)) : cellWidth;
