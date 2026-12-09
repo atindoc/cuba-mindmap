@@ -36,6 +36,7 @@ const icons = {
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   keyboard: '<rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M6.5 9h.1m3.5 0h.1m3.6 0h.1m3.6 0h.1M6.5 12.5h.1m3.5 0h.1m3.6 0h.1m3.6 0h.1M8 15.5h8"/>',
   download: '<path d="M12 3v12m-4-4 4 4 4-4M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/>',
+  upload: '<path d="M12 21V9m-4 4 4-4 4 4M5 5V4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v1"/>',
   plus: '<path d="M5 12h14m-7-7v14"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   external: '<path d="M14 4h6v6m0-6-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
@@ -1416,12 +1417,13 @@ board.addEventListener('pointermove', event => {
   if (!branchLink) {
     if (drag || edit || event.pointerType === 'touch' || event.target.closest('#branch-direction')) return;
     let next = event.target.closest('[data-node]')?.dataset.node ?? null;
-    // Keep the source while crossing the narrow gap between its border and the arrow.
+    // Keep the source while crossing the gap between its border and the arrow buttons,
+    // with a forgiving halo so the arrow does not flicker out on small cursor drifts.
     const previous = nodes.get(hoveredBranchNode);
     if (!next && previous && !event.target.closest(controls)) {
       const p = worldPoint(event);
-      if (Math.abs(p.x - previous.node.x) <= previous.width / 2 + 33 / view.scale &&
-          Math.abs(p.y - previous.node.y) <= previous.height / 2 + 32 / view.scale) next = previous.node.id;
+      if (Math.abs(p.x - previous.node.x) <= previous.width / 2 + 52 / view.scale &&
+          Math.abs(p.y - previous.node.y) <= previous.height / 2 + 46 / view.scale) next = previous.node.id;
     }
     if (hoveredBranchNode !== next) {
       hoveredBranchNode = next;
@@ -1499,7 +1501,8 @@ function positionNode(item, text) {
     element.style.height = item.height + 'px';
   }
   const { width, height } = item;
-  item.routeKey = [node.x, node.y, width, height, nodePaint(node).shape, Boolean(node.media)].join('/');
+  const routeKey = [node.x, node.y, width, height, nodePaint(node).shape, Boolean(node.media)].join('/');
+  item.routeKey = routeKey;
   if (!photoOwner(node) || (drag?.moved && drag.node === node && !drag.groupMove)) {
     element.style.left = node.x - width / 2 + 'px';
     element.style.top = node.y - height / 2 + 'px';
@@ -1543,12 +1546,12 @@ function layoutPhotos() {
     let bottom = y - anchor.height / 2 - 1;
     for (let index = 0; index < photos.length; index += columns) {
       const batch = photos.slice(index, index + columns);
-      // A single collected photo takes 70% of its card's width. When a row
+      // A single collected photo takes most of its card's width. When a row
       // holds more photos, every cell keeps a usable minimum width and the row
       // is allowed to grow past the card, so three or four photos stay
       // recognizable instead of shrinking into thin slivers.
-      const stackWidth = anchor.width * .7;
-      const cellFloor = clamp(anchor.width * .58, 92, 120);
+      const stackWidth = anchor.width * .78;
+      const cellFloor = clamp(anchor.width * .66, 96, 132);
       const cellWidth = batch.length === 1
         ? stackWidth
         : Math.max(cellFloor, (stackWidth - (batch.length - 1) * gap) / batch.length);
@@ -1570,9 +1573,10 @@ function layoutPhotos() {
         const scale = code ? Math.min(1, availableWidth / photo.width) : Math.min(availableWidth / photo.width, availableHeight / photo.height);
         const width = photo.width * scale, height = photo.height * scale;
         // Every photo slips behind the card's top edge so even a wide row
-        // reads as collected into the node. Only the row touching the card is
-        // tucked; rows stacked above it keep clear of each other.
-        const tuck = !open && index === 0 ? Math.min(height * .28, anchor.height * .55) : 0;
+        // reads as collected into the node, but only a shallow sliver is
+        // hidden so the picture itself stays easy to read. Only the row
+        // touching the card is tucked; rows stacked above keep clear.
+        const tuck = !open && index === 0 ? Math.min(height * .16, anchor.height * .32) : 0;
         const caption = open ? visibleCaptionHeight(photo) * scale : 0;
         const center = columnLeft + cellWidth / 2;
         columnLeft += cellWidth + gap;
@@ -2027,7 +2031,7 @@ function removeEdge(id) {
   render();
 }
 
-function finishEdit(cancel = false, removeEmpty = false) {
+function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
   if (!edit) return false;
   const { id, input, draft, type, returnId, manuallyPlaced } = edit;
   const value = input.value.trim();
@@ -2056,12 +2060,14 @@ function finishEdit(cancel = false, removeEmpty = false) {
     const returnTo = byId(returnId) ?? branchParent(item);
     const wasSelected = selected === id;
     removeNode(id);
-    if (wasSelected) selected = returnTo?.id ?? null;
+    // A pointer that lands elsewhere is about to pick its own target; restoring
+    // the parent here would flash it as selected and pan the camera first.
+    if (wasSelected && !pointer) selected = returnTo?.id ?? null;
     if (!draft) {
       persist();
     }
     render();
-    if (wasSelected && returnTo) {
+    if (wasSelected && returnTo && !pointer) {
       cameraMotion = null;
       ensureVisible(returnTo, true);
     }
@@ -2156,7 +2162,7 @@ board.addEventListener('dblclick', event => {
   if (preventClick || branchLink || event.target.closest(controls)) return;
   const id = event.target.closest('[data-node]')?.dataset.node;
   if (id) {
-    finishEdit();
+    finishEdit(false, false, true);
     const node = byId(id);
     if (!node) return;
     if (photoOwner(node)) pulledPhoto = id;
@@ -2322,7 +2328,7 @@ board.addEventListener('pointerdown', event => {
   }
   cameraMotion = null;
   if (!draftTitle) {
-    finishEdit();
+    finishEdit(false, false, true);
     focusBoard();
   }
   const groupMove = Boolean(id && multiple.has(id) && multiple.size > 1);
@@ -2395,7 +2401,7 @@ function moveDrag(event) {
     const point = worldPoint(event);
     if (!state.moved && pointDistance(state.point, point) * view.scale < 5) return;
     if (!state.moved) {
-      finishEdit();
+      finishEdit(false, false, true);
       state.moved = true;
       board.setPointerCapture(event.pointerId);
       board.classList.add('grabbing');
@@ -2632,22 +2638,39 @@ function shortcut(event) {
 }
 function keyFor(action) { return workspace.shortcuts[action] ?? keys[action].bind; }
 
+const keyGroups = [
+  { title: '项目', actions: ['newMap', 'importProject', 'save', 'openFolder'] },
+  { title: '画布', actions: ['organize', 'zen', 'branchLeft', 'branchRight', 'lasso'] },
+  { title: '节点', actions: ['edit', 'child', 'parent', 'source', 'comment', 'center', 'search', 'findNode'] },
+  { title: '编辑', actions: ['copy', 'cut', 'paste', 'remove'] },
+];
 function drawShortcuts() {
   const list = $('key-list');
   list.replaceChildren();
-  for (const [action, { label }] of Object.entries(keys)) {
-    if (action === 'openFolder' && !nativeBrowser) continue;
-    const row = document.createElement('div');
-    const term = document.createElement('dt');
-    const value = document.createElement('dd');
-    const button = document.createElement('button');
-    term.textContent = label;
-    button.dataset.shortcut = action;
-    button.textContent = capturingKey === action ? '按下快捷键' : (keyFor(action) || '未设置');
-    button.setAttribute('aria-pressed', String(capturingKey === action));
-    value.append(button);
-    row.append(term, value);
-    list.append(row);
+  for (const group of keyGroups) {
+    const entries = group.actions.filter(action =>
+      (action !== 'openFolder' || nativeBrowser) && (action !== 'source' || !onlineEdition));
+    if (!entries.length) continue;
+    const section = document.createElement('section');
+    section.className = 'shortcut-group';
+    const heading = document.createElement('h2');
+    heading.textContent = group.title;
+    section.append(heading);
+    for (const action of entries) {
+      const row = document.createElement('div');
+      row.className = 'shortcut-row';
+      const term = document.createElement('span');
+      const button = document.createElement('button');
+      term.className = 'shortcut-label';
+      term.textContent = keys[action].label;
+      button.className = 'shortcut-key';
+      button.dataset.shortcut = action;
+      button.textContent = capturingKey === action ? '按下快捷键…' : (keyFor(action) || '未设置');
+      button.setAttribute('aria-pressed', String(capturingKey === action));
+      row.append(term, button);
+      section.append(row);
+    }
+    list.append(section);
   }
 }
 
@@ -3103,7 +3126,7 @@ function switchMap(next, changed = false) {
   focusBoard();
 }
 function renderProjects() {
-  const list = $('project-list');
+  const list = $('project-maps');
   list.replaceChildren();
   for (const item of workspace.maps) {
     if (!item.nodes.length) continue;
@@ -3118,6 +3141,8 @@ function renderProjects() {
     row.append(title);
     list.append(row);
   }
+  const slot = $('project-delete-slot');
+  slot.replaceChildren();
   const remove = actionButton(pendingDelete === map.id ? 'Confirm deletion' : 'Delete this Map', () => {
     if (pendingDelete !== map.id) {
       pendingDelete = map.id;
@@ -3137,7 +3162,7 @@ function renderProjects() {
   symbol.dataset.icon = 'trash';
   symbol.innerHTML = icon('trash');
   remove.prepend(symbol);
-  list.append(remove);
+  slot.append(remove);
 }
 function setSelectionMode(enabled) {
   selectionMode = enabled;
@@ -3215,9 +3240,10 @@ for (const [id, theme] of Object.entries(themes)) {
 if (onlineEdition) {
   const hint = document.createElement('p');
   hint.className = 'theme-hint';
-  hint.textContent = '在线版只提供这三套主题。桌面版会读取 theme 文件夹，可以安装或自己编写主题，也能获得更完整的浏览器体验。';
+  hint.textContent = '这三套主题内置在页面里，可以随时切换。';
   $('theme-list').append(hint);
-  $('theme-folder').hidden = true;
+  const themeFolder = $('theme-folder');
+  if (themeFolder) themeFolder.hidden = true;
 }
 $('theme-menu').addEventListener('click', () => {
   const options = $('theme-options');
@@ -3239,11 +3265,12 @@ $('export-menu').addEventListener('click', () => {
     closeSubmenu('export-formats', 'export-menu');
     return;
   }
-  resetMenuPanels();
+  closeSubmenu('theme-options', 'theme-menu');
+  closeSubmenu('selection-choices', 'selection-menu');
   formats.hidden = false;
   $('export-menu').setAttribute('aria-expanded', 'true');
 });
-$('other-menu').addEventListener('click', () => {
+$('other-menu')?.addEventListener('click', () => {
   menu.open = false;
   drawOtherDialog();
   openDialog('other-dialog');
@@ -3274,10 +3301,11 @@ function importProject() {
   menu.open = false;
   $('workspace-file').click();
 }
+$('import-project').addEventListener('click', importProject);
 $('undo').addEventListener('click', () => replay());
 $('redo').addEventListener('click', () => replay(true));
-$('shortcuts').addEventListener('click', () => {
-  $('other-dialog').close();
+$('shortcuts')?.addEventListener('click', () => {
+  $('other-dialog')?.close();
   drawShortcuts();
   openDialog('key-dialog');
 });
@@ -3295,7 +3323,7 @@ $('reset-keys').addEventListener('click', () => {
   persist();
   drawShortcuts();
 });
-$('server-form').addEventListener('submit', event => {
+$('server-form')?.addEventListener('submit', event => {
   event.preventDefault();
   const status = $('server-status');
   const value = $('server-input').value.trim();
@@ -3329,7 +3357,7 @@ $('server-form').addEventListener('submit', event => {
   const term = search.value.trim();
   if (term && panelMode === 'web-search') searchWeb(term);
 });
-$('reset-server').addEventListener('click', () => {
+$('reset-server')?.addEventListener('click', () => {
   try { localStorage.removeItem(SEARCH_API_KEY); } catch { /* ignore */ }
   drawBrowseDialog();
   const status = $('server-status');
@@ -3385,7 +3413,7 @@ function drawBlogList() {
     list.append(row);
   }
 }
-$('blog-form').addEventListener('submit', event => {
+$('blog-form')?.addEventListener('submit', event => {
   event.preventDefault();
   const status = $('blog-status');
   const url = httpURL($('blog-input').value);
@@ -3412,31 +3440,36 @@ $('blog-form').addEventListener('submit', event => {
   status.hidden = false;
   drawBlogList();
 });
-const settingsTabs = [...document.querySelectorAll('.settings-nav-item')];
+function settingsTabs() {
+  return [...document.querySelectorAll('.settings-nav-item')].filter(tab => !tab.hidden);
+}
 function showSettingsPage(name) {
-  for (const tab of settingsTabs) {
+  for (const tab of settingsTabs()) {
     const active = tab.dataset.settingsPage === name;
     tab.setAttribute('aria-selected', String(active));
     tab.tabIndex = active ? 0 : -1;
     $(tab.getAttribute('aria-controls')).hidden = !active;
   }
 }
-for (const tab of settingsTabs) {
+for (const tab of settingsTabs()) {
   tab.addEventListener('click', () => showSettingsPage(tab.dataset.settingsPage));
   tab.addEventListener('keydown', event => {
+    const tabs = settingsTabs();
     const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
-    let index = settingsTabs.indexOf(tab);
+    let index = tabs.indexOf(tab);
     if (event.key === 'Home') index = 0;
-    else if (event.key === 'End') index = settingsTabs.length - 1;
+    else if (event.key === 'End') index = tabs.length - 1;
     else if (step === undefined) return;
-    else index = (index + step + settingsTabs.length) % settingsTabs.length;
+    else index = (index + step + tabs.length) % tabs.length;
     event.preventDefault();
-    const next = settingsTabs[index];
+    const next = tabs[index];
     showSettingsPage(next.dataset.settingsPage);
     next.focus();
   });
 }
 function drawOtherDialog() {
+  const blogsTab = $('settings-tab-blogs');
+  if (blogsTab) blogsTab.hidden = onlineEdition;
   showSettingsPage('search');
   const list = $('other-engines');
   list.replaceChildren();
@@ -3468,10 +3501,9 @@ function drawOtherDialog() {
     });
     list.append(option);
   }
-  for (const item of $('other-dialog').querySelectorAll('[data-online-only]')) item.hidden = !onlineEdition;
   $('blog-status').hidden = true;
   $('blog-input').value = '';
-  drawBlogList();
+  if (!onlineEdition) drawBlogList();
   drawBrowseDialog();
 }
 function openThemeFolder() {
@@ -3479,7 +3511,7 @@ function openThemeFolder() {
   if (nativeBrowser) nativeBrowser.postMessage(JSON.stringify({ openThemeFolder: true }));
   else workspaceError('在线版无法访问本机文件；在本地运行时会直接打开 theme 文件夹');
 }
-$('theme-folder').addEventListener('click', openThemeFolder);
+$('theme-folder')?.addEventListener('click', openThemeFolder);
 function importOutline(article) {
   const origin = byId(selected);
   const next = blank(article.title);
@@ -3770,16 +3802,6 @@ const search = $('search');
 const nativeBrowser = window.webkit?.messageHandlers?.cuba;
 let sentTheme = null;
 if (nativeBrowser) $('search-form').hidden = true;
-const onlineNote = $('online-note');
-if (onlineEdition) {
-  let noteClosed = false;
-  try { noteClosed = sessionStorage.getItem('cuba.onlineNoteClosed') === '1'; } catch {}
-  onlineNote.hidden = noteClosed;
-  $('online-note-close').addEventListener('click', () => {
-    onlineNote.hidden = true;
-    try { sessionStorage.setItem('cuba.onlineNoteClosed', '1'); } catch {}
-  });
-}
 search.title = searchEngines[searchEngine()];
 let panelMode = null;
 let sourceNode = null;
@@ -3790,14 +3812,15 @@ let blogSearchSubmit = null;
 let inheritBlog = null;
 
 function syncSearchBar(focus = false) {
-  $('inherit-blog').hidden = !inheritBlog;
+  const inherit = $('inherit-blog');
+  if (inherit) inherit.hidden = !inheritBlog;
   $('search-close').hidden = !panelMode;
   if (nativeBrowser) {
     nativeBrowser.postMessage(JSON.stringify({ searchControls: { mode: panelMode, term: search.value, inherit: Boolean(inheritBlog), focus } }));
   } else if (focus) search.focus();
 }
 
-$('inherit-blog').addEventListener('click', () => inheritBlog?.());
+$('inherit-blog')?.addEventListener('click', () => inheritBlog?.());
 
 function refreshNodeSearch() {
   const term = search.value.trim().toLowerCase();
@@ -4199,6 +4222,7 @@ function renderBlogSection(body, node, selectedURL, focusSearch = false) {
 }
 
 function toggleSource() {
+  if (onlineEdition) return;
   if (panelMode === 'content' && sourceNode === selected) {
     hideSidebar(false);
     focusBoard();
@@ -4409,25 +4433,19 @@ function defaultSearchEndpoint() {
 // only useful when the app is opened from file://, where no native WebKit
 // shell is available; the value is kept on this device.
 function drawBrowseDialog() {
+  // The online build has no settings dialog, so these elements are absent.
+  if (!$('search-address')) return;
   let custom = '';
   try { custom = String(localStorage.getItem(SEARCH_API_KEY) || '').trim(); } catch { /* ignore */ }
-  const native = Boolean(nativeBrowser);
-  const proxy = !native && !onlineEdition;
-  $('browse-mode-note').textContent = native
-    ? '桌面版：直接在本机 WebKit 引擎里打开网站，不经过任何搜索服务器。'
-    : onlineEdition
-      ? '在线版使用 Wikipedia 的开放接口搜索，不需要搜索地址。'
-      : '当前在浏览器里打开本地文件，搜索需要经过一台代理服务器。';
-  $('browse-mode-detail').textContent = native
-    ? '网页、博客和搜索结果都在本地打开，无需配置搜索地址。'
-    : onlineEdition
-      ? '桌面版可选 Google、Bing、DuckDuckGo 和 Wikipedia。'
-      : '当前搜索地址：' + (custom || defaultSearchEndpoint());
-  $('server-form').hidden = !proxy;
-  $('reset-server').hidden = !proxy || !custom;
-  $('browse-footnote').hidden = !proxy;
+  const proxy = !nativeBrowser && !onlineEdition;
+  $('search-address').hidden = !proxy;
   $('server-status').hidden = true;
   if (!proxy) return;
+  $('browse-mode-note').textContent = '当前在浏览器里打开本地文件，搜索需要经过一台代理服务器。';
+  $('browse-mode-detail').textContent = '当前搜索地址：' + (custom || defaultSearchEndpoint());
+  $('server-form').hidden = false;
+  $('reset-server').hidden = !custom;
+  $('browse-footnote').hidden = false;
   const input = $('server-input');
   input.value = custom;
   input.placeholder = defaultSearchEndpoint();

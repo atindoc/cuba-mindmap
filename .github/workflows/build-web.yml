@@ -1,0 +1,28 @@
+name: Build online edition
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - dist/**
+      - web/index.html
+      - build-web.py
+      - .github/workflows/build-web.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - run: python3 build-web.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cuba-web
+          path: web

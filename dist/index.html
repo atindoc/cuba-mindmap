@@ -36,7 +36,19 @@
         <div class="menu-items" role="group" aria-label="画布操作">
           <button id="new-map"><span data-icon="plus"></span>新建脑图</button>
           <button id="projects" aria-expanded="false" aria-controls="project-list"><span data-icon="folder"></span>脑图项目</button>
-          <div id="project-list" hidden></div>
+          <div id="project-list" hidden>
+            <div id="project-maps"></div>
+            <div class="project-actions">
+              <button id="import-project" type="button"><span data-icon="upload"></span>导入项目</button>
+              <button id="export-menu" type="button" aria-expanded="false" aria-controls="export-formats"><span data-icon="download"></span>导出</button>
+              <div id="export-formats" hidden>
+                <button id="export-md" type="button">Markdown (.md)</button>
+                <button id="export-json" type="button">JSON (.json)</button>
+                <button id="export-cuba" type="button">Cuba 项目 (.cuba)</button>
+              </div>
+              <div id="project-delete-slot"></div>
+            </div>
+          </div>
           <input id="workspace-file" type="file" accept=".cuba,.json,application/json" hidden>
           <button id="selection-menu" aria-expanded="false" aria-controls="selection-choices"><span data-icon="select"></span>框选</button>
           <div id="selection-choices" hidden><button id="select-box" aria-pressed="false"><span data-icon="select"></span>框选</button><button id="select-lasso" aria-pressed="false"><span data-icon="lasso"></span>套索</button></div>
@@ -46,12 +58,6 @@
           <div id="theme-options" hidden>
             <div id="theme-list"></div>
             <button id="theme-folder"><span data-icon="folder"></span>打开主题文件夹</button>
-          </div>
-          <button id="export-menu" aria-expanded="false" aria-controls="export-formats"><span data-icon="download"></span>导出</button>
-          <div id="export-formats" hidden>
-            <button id="export-md">Markdown (.md)</button>
-            <button id="export-json">JSON (.json)</button>
-            <button id="export-cuba">Cuba 项目 (.cuba)</button>
           </div>
           <button id="other-menu"><span data-icon="gear"></span>配置</button>
         </div>
@@ -78,25 +84,14 @@
     <div id="sidebar-body" hidden></div>
   </aside>
 
-  <footer id="online-note" class="online-note" aria-label="在线版说明" hidden>
-    <div class="online-note-head">
-      <strong>在线版说明</strong>
-      <button id="online-note-close" class="icon-button" type="button" aria-label="关闭说明" title="关闭说明" data-icon="close"></button>
-    </div>
-    <p>在线版是静态页面，没有后端，浏览器也不允许网页直接读取 Google、Bing、DuckDuckGo 的结果页，所以在线版只用 Wikipedia 的开放接口搜索；桌面版在本地 WebKit 引擎里打开站点，可以选择 Google、Bing、DuckDuckGo 或 Wikipedia。</p>
-    <p>想要完整的本地体验，请下载桌面版：</p>
-    <p class="online-note-links">
-      <a href="https://github.com/atindoc/cuba-mindmap/raw/main/release/cuba-mindmap-0.1.0-1-any.pkg.tar.zst" download target="_blank" rel="noreferrer">下载 Arch Linux 安装包</a>
-      <a href="https://github.com/atindoc/cuba-mindmap" target="_blank" rel="noreferrer">GitHub 仓库</a>
-    </p>
-    <p class="online-note-ai">Cuba 由 AI 辅助开发：代码、文案与设计都在 AI 协作下完成。</p>
-  </footer>
-
-  <dialog id="key-dialog">
+  <dialog id="key-dialog" class="shortcut-dialog">
     <form method="dialog" class="dialog-heading"><h1>快捷键</h1><button class="icon-button" aria-label="关闭" data-icon="close"></button></form>
-    <dl id="key-list"></dl>
-    <button id="reset-keys" class="form-button">恢复默认</button>
-    <p id="key-status" role="status" hidden></p>
+    <p class="shortcut-hint">点击按键后按下新的组合键；按 Esc 取消。</p>
+    <div id="key-list" class="shortcut-list"></div>
+    <div class="shortcut-footer">
+      <button id="reset-keys" class="form-button">恢复默认</button>
+      <p id="key-status" role="status" hidden></p>
+    </div>
   </dialog>
 
   <dialog id="other-dialog" class="settings-dialog">
@@ -107,14 +102,12 @@
         <button class="settings-nav-item" type="button" role="tab" id="settings-tab-search" aria-controls="settings-page-search" aria-selected="true" data-settings-page="search">搜索引擎</button>
         <button class="settings-nav-item" type="button" role="tab" id="settings-tab-blogs" aria-controls="settings-page-blogs" aria-selected="false" tabindex="-1" data-settings-page="blogs">博客地址</button>
         <button class="settings-nav-item" type="button" role="tab" id="settings-tab-keys" aria-controls="settings-page-keys" aria-selected="false" tabindex="-1" data-settings-page="keys">快捷键</button>
-        <button class="settings-nav-item" type="button" role="tab" id="settings-tab-online" aria-controls="settings-page-online" aria-selected="false" tabindex="-1" data-settings-page="online">在线版说明</button>
       </nav>
 
       <div class="settings-pages">
         <section class="settings-page" id="settings-page-search" role="tabpanel" aria-labelledby="settings-tab-search" tabindex="0">
           <h2>搜索引擎</h2>
           <div id="other-engines" class="settings-list" role="radiogroup" aria-label="搜索引擎"></div>
-          <p class="server-hint" data-online-only>在线版只提供 Wikipedia 搜索；桌面版可选 Google、Bing、DuckDuckGo 和 Wikipedia。</p>
           <details id="search-address" class="settings-more">
             <summary>搜索地址</summary>
             <p class="server-hint" id="browse-mode-note"></p>
@@ -127,7 +120,7 @@
               <button id="reset-server" class="form-button" type="button" hidden>恢复默认</button>
               <p id="server-status" role="status" hidden></p>
             </div>
-            <p class="server-hint browse-footnote" id="browse-footnote">地址只保存在这台设备上，桌面版会忽略它，可以随时恢复默认。</p>
+            <p class="server-hint browse-footnote" id="browse-footnote">地址只保存在这台设备上，可以随时恢复默认。</p>
           </details>
         </section>
 
@@ -146,29 +139,6 @@
           <h2>快捷键</h2>
           <button id="shortcuts" class="settings-entry"><span data-icon="keyboard"></span>调整快捷键<span class="settings-arrow" aria-hidden="true">›</span></button>
           <p class="server-hint">点击任意按键即可重新绑定；浏览器、输入法或扩展占用的组合可能无法生效。</p>
-        </section>
-
-        <section class="settings-page" id="settings-page-online" role="tabpanel" aria-labelledby="settings-tab-online" tabindex="0" hidden>
-          <h2>在线版说明</h2>
-          <div class="issues-body">
-            <p>在线版提供思维导图编辑、媒体拖拽、Zen mode 和项目导出。下面是一些已知限制：</p>
-            <ul class="settings-bullets">
-              <li data-online-only>在线版是静态页面，只提供 Wikipedia 搜索。原因是它没有后端可以中转搜索结果，浏览器的同源策略也不允许网页直接读取 Google、Bing、DuckDuckGo 的结果页；Wikipedia 提供公开的跨域接口，所以在线版改用它。桌面版在本地 WebKit 里打开站点，可选这四个引擎。</li>
-              <li>允许跨来源读取的图片和视频会打包进项目；拒绝读取的媒体只记录原网址，离线时可能打不开。</li>
-              <li data-online-only>在线版只提供三套主题。桌面版会读取 <code>theme</code> 文件夹，可以安装或自己编写主题。</li>
-              <li>快捷键可能被浏览器、输入法或扩展占用，可以在「快捷键」页改成别的按键。</li>
-              <li>导入项目时需要选择完整的 Cuba 项目或工作区文件，单独一篇 Markdown 不能还原节点位置与附件。</li>
-            </ul>
-            <p>遇到问题或有改进建议，可以在 GitHub 上反馈。</p>
-            <p class="online-note-links">
-              <a href="https://github.com/atindoc/cuba-mindmap/issues" target="_blank" rel="noreferrer">反馈问题</a>
-              ·
-              <a href="https://github.com/atindoc/cuba-mindmap" target="_blank" rel="noreferrer">GitHub 仓库</a>
-              ·
-              <a href="https://cuba.gohhip.cn/" target="_blank" rel="noreferrer">在线体验</a>
-            </p>
-            <p class="settings-ai">Cuba 由 AI 辅助开发：代码、文案与设计都在 AI 协作下完成。</p>
-          </div>
         </section>
       </div>
     </div>

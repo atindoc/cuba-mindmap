@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fdfbf6">
+  <title>Cuba</title>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./theme/scenes.css">
+  <script src="./theme/presets.js" defer></script>
+  <script src="./theme/custom.js" defer></script>
+  <script src="./theme/fractals.js" defer></script>
+  <script src="./theme/cosmos.js" defer></script>
+  <script src="./theme/atlas.js" defer></script>
+  <script src="./vendor/hls.light.min.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <main id="board" class="board" aria-label="Cuba 思维导图" tabindex="0">
+    <div class="theme-scene" aria-hidden="true"><i></i><i></i><i></i><div id="world-art"></div></div>
+    <div id="collected-photo-layer" class="node-layer"></div>
+    <canvas id="ink" aria-hidden="true"></canvas>
+    <div id="node-layer" class="node-layer" role="group" aria-label="知识点和连线">
+      <div id="node-footer">
+        <div id="map-tags" hidden></div>
+        <button id="comment-preview" type="button" title="编辑评论" hidden></button>
+      </div>
+    </div>
+    <div id="node-resize-frame" aria-hidden="true" hidden></div>
+    <div class="toolbar">
+      <details id="menu" class="menu">
+        <summary id="main-menu-trigger" class="icon-button" aria-label="菜单" title="菜单" data-icon="more"></summary>
+        <div class="menu-items" role="group" aria-label="画布操作">
+          <button id="new-map"><span data-icon="plus"></span>新建脑图</button>
+          <button id="projects" aria-expanded="false" aria-controls="project-list"><span data-icon="folder"></span>脑图项目</button>
+          <div id="project-list" hidden>
+            <div id="project-maps"></div>
+            <div class="project-actions">
+              <button id="import-project" type="button"><span data-icon="upload"></span>导入项目</button>
+              <button id="export-menu" type="button" aria-expanded="false" aria-controls="export-formats"><span data-icon="download"></span>导出</button>
+              <div id="export-formats" hidden>
+                <button id="export-md" type="button">Markdown (.md)</button>
+                <button id="export-json" type="button">JSON (.json)</button>
+                <button id="export-cuba" type="button">Cuba 项目 (.cuba)</button>
+              </div>
+              <div id="project-delete-slot"></div>
+            </div>
+          </div>
+          <input id="workspace-file" type="file" accept=".cuba,.json,application/json" hidden>
+          <button id="selection-menu" aria-expanded="false" aria-controls="selection-choices"><span data-icon="select"></span>框选</button>
+          <div id="selection-choices" hidden><button id="select-box" aria-pressed="false"><span data-icon="select"></span>框选</button><button id="select-lasso" aria-pressed="false"><span data-icon="lasso"></span>套索</button></div>
+          <button id="organize"><span data-icon="tidy"></span>一键整理</button>
+          <button id="focus-mode" aria-pressed="false"><span data-icon="focusView"></span>Zen mode</button>
+          <button id="theme-menu" aria-expanded="false" aria-controls="theme-options"><span data-icon="paper"></span>主题</button>
+          <div id="theme-options" hidden>
+            <div id="theme-list"></div>
+          </div>
+          <button id="shortcuts"><span data-icon="keyboard"></span>快捷键</button>
+        </div>
+      </details>
+      <button class="icon-button" id="undo" aria-label="撤销" title="撤销" data-icon="undo"></button>
+      <button class="icon-button" id="redo" aria-label="重做" title="重做" data-icon="redo"></button>
+      <span id="status" role="status" hidden></span>
+    </div>
+    <div id="branch-direction" hidden>
+      <button id="branch-left" aria-label="从左侧添加分支" title="分支向左 (←)" data-icon="branchLeft"></button>
+      <button id="branch-right" aria-label="从右侧添加分支" title="分支向右 (→)" data-icon="branchRight"></button>
+    </div>
+    <div id="lasso" hidden></div>
+    <button class="icon-button" id="recenter" aria-label="回到编辑中心" title="回到编辑中心" data-icon="locate"></button>
+  </main>
+
+  <aside id="sidebar" aria-label="搜索">
+    <form id="search-form" class="search-form">
+      <input id="search" aria-label="搜索网页" type="search" autocomplete="off">
+      <button class="icon-button" id="search-close" aria-label="关闭侧栏" title="关闭侧栏" data-icon="close" type="button" hidden></button>
+      <button class="icon-button" aria-label="搜索网页" title="搜索网页" data-icon="search" type="submit"></button>
+    </form>
+    <div id="sidebar-body" hidden></div>
+  </aside>
+
+  <dialog id="key-dialog" class="shortcut-dialog">
+    <form method="dialog" class="dialog-heading"><h1>快捷键</h1><button class="icon-button" aria-label="关闭" data-icon="close"></button></form>
+    <p class="shortcut-hint">点击按键后按下新的组合键；按 Esc 取消。</p>
+    <div id="key-list" class="shortcut-list"></div>
+    <div class="shortcut-footer">
+      <button id="reset-keys" class="form-button">恢复默认</button>
+      <p id="key-status" role="status" hidden></p>
+    </div>
+  </dialog>
+</body>
+</html>

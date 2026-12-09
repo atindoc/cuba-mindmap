@@ -83,21 +83,24 @@ python3 desktop.py
 
 ### 网页体验
 
-打开 [Cuba 在线版](https://cuba.gohhip.cn/)，即可体验思维导图编辑、媒体拖拽、Zen mode 和项目导出。网页与桌面分别使用自己的本地存储，可用导出的项目文件迁移。在线版页脚提供桌面版的下载地址。
+打开 [Cuba 在线版](https://cuba.gohhip.cn/)，即可体验思维导图编辑、媒体拖拽、Zen mode 和项目导出。网页与桌面分别使用自己的本地存储，可用导出的项目文件迁移。
 
 桌面版在右侧搜索面板里直接显示 Google、Bing 或 DuckDuckGo 的结果，面板保持窄栏，并隐藏结果页自带的页头和搜索框。搜索只负责把你带到原网页：结果按站点自己的样子嵌在右侧面板里，不做正文抽取或重排版。
 
-在线版只搜索维基百科。它托管在 GitHub Pages 上，只有静态文件，没有后端可以中转搜索结果；浏览器的同源策略也不允许网页直接读取 Google、Bing、DuckDuckGo 的结果页。维基百科提供公开的跨域接口，所以在线版改用它，并在页脚和「配置 → 在线版说明」里解释这一限制。想要 Google、Bing 或 DuckDuckGo，请下载桌面版，由本机 WebKit 直接打开网站。
+在线版只搜索维基百科，并且只提供新粗野主义、经典黑白和包豪斯三套内置主题。它是一份独立的静态站点：没有博客面板、配置入口或搜索代理，也不依赖 GitHub Pages。浏览器的同源策略不允许网页直接读取 Google、Bing、DuckDuckGo 的结果页，而维基百科提供公开的跨域接口，所以在线版改用它。需要 Google、Bing、DuckDuckGo 或博客面板时，请使用桌面版。
 
-若要在本地开发网页版：
+构建并本地预览在线版：
 
 ```bash
-python3 serve.py
+python3 build-web.py
+python3 -m http.server 8000 --directory web
 ```
 
-访问终端显示的地址。这个本地服务提供 `/api/search` 搜索代理，适合以 `file://` 打开页面或自行部署时使用。
+`build-web.py` 从 `dist/` 复制共享脚本、样式和主题资源，并写入 `web/`，但不会包含 `blog-index.js` 或 `config.js`。`web/index.html` 是单独维护的在线版页面，也是生成目录里唯一需要提交的文件。部署时把整个 `web/` 目录同步到服务器的静态目录即可，不需要 Node 服务或反向代理。
 
-在浏览器里直接打开本地文件（`file://`）时，搜索需要一台代理服务器。你可以运行 `search-proxy.mjs`，再打开三点菜单里的「配置 → 搜索引擎 → 搜索地址」，填入自己的 `https://你的域名/api/search`。设置只保存在当前浏览器里，「恢复默认」会清除它。代理接口与 `serve.py` 的 `/api/search` 一致，支持 `bing` 和 `duckduckgo`，自带 CORS、缓存和限流：
+`serve.py` 仍然服务于 `dist/`，用于本地调试桌面版的网页面板；这个本地服务提供 `/api/search` 搜索代理，适合以 `file://` 打开页面时使用。
+
+在浏览器里直接打开 `dist/index.html`（`file://`）时，搜索需要一台代理服务器。你可以运行 `search-proxy.mjs`，再打开三点菜单里的「配置 → 搜索引擎 → 搜索地址」，填入自己的 `https://你的域名/api/search`。设置只保存在当前浏览器里，「恢复默认」会清除它。代理接口与 `serve.py` 的 `/api/search` 一致，支持 `bing` 和 `duckduckgo`，自带 CORS、缓存和限流：
 
 ```bash
 CUBA_ALLOW_ORIGIN=https://cuba.gohhip.cn CUBA_TRUST_PROXY=1 node search-proxy.mjs
@@ -162,7 +165,7 @@ GIF、动态 WebP 和 APNG 会保留原文件。Linux 桌面版优先读取剪�
 
 选中节点后按 `B`，在右侧选择一篇或多篇博客。通过面板顶部的标签与分类可筛选相关文章，每个节点的标签独立保存。按波纹图标可把父节点的博客复制到子节点，再分别编辑摘录。选中文章中的正文后点剪刀，可把那一段保留为节点摘录。
 
-三点菜单的「配置 → 博客地址」可以保存多个博客首页，随时从这里打开；地址只保存在这台设备上。
+桌面版三点菜单的「配置 → 博客地址」可以保存多个博客首页，随时从这里打开；地址只保存在这台设备上。
 
 桌面版可读取自己的 Hugo 博客索引。需要博客构建输出目录包含 `index.json` 和文章页面：
 
@@ -183,7 +186,7 @@ python3 index-blog.py /path/to/MyBlog/public \
 
 ## 实现
 
-画布由 HTML、CSS 和 Canvas 构成，网页版本无需前端构建。节点与连线使用 DOM 叠加在 Canvas 墨迹之上，因此标题可以直接编辑、图片和视频可以原生交互。桌面端使用 GTK 和独立的 WebKitGTK 网页面板，把搜索结果、博客文章和思维导图放在同一窗口；网页端则复用同一套 `dist/` 资源，通过 `serve.py` 或任意静态服务器打开。
+画布由 HTML、CSS 和 Canvas 构成，网页版本无需前端构建。节点与连线使用 DOM 叠加在 Canvas 墨迹之上，因此标题可以直接编辑、图片和视频可以原生交互。桌面端使用 GTK 和独立的 WebKitGTK 网页面板，把搜索结果、博客文章和思维导图放在同一窗口；在线版由 `build-web.py` 从共享的 `dist/` 资源生成独立的 `web/` 静态目录。
 
 技术标识保持稳定：桌面入口为 `app.cuba.MindMap`，命令与应用目录为 `cuba-mindmap`，数据目录为 `cuba`。显示名称统一为 **Cuba**。
 
