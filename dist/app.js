@@ -1333,14 +1333,13 @@ function positionNode(item, text) {
   element.style.height = item.height + 'px';
   // A captured link keeps the source's full text, which usually wraps taller
   // than the box captured at the source. Let the card size itself to the
-  // rendered content instead of clipping the text to that box. offsetHeight is
-  // layout pixels in map units: the layer transform only scales what is drawn,
-  // so unlike getBoundingClientRect it cannot be skewed by a stale view.scale.
-  // A user-resized card keeps the frame it was given.
-  if (item.webContent && node.content?.web?.runs?.length && !Number.isFinite(node.frameSize?.height)) {
+  // rendered content instead of clipping the text to that box. The layer is
+  // scaled by view.scale, so convert the measured pixels back to map units.
+  if (item.webContent && node.content?.web?.runs?.length) {
+    const manualHeight = Number.isFinite(node.frameSize?.height) ? item.height : 0;
     element.style.height = 'auto';
-    const rendered = element.offsetHeight;
-    if (rendered > 0 && Math.abs(rendered - item.height) > 0.5) item.height = rendered;
+    const rendered = Math.ceil(element.getBoundingClientRect().height / (view.scale || 1));
+    if (rendered > 0 && Math.abs(rendered - item.height) > 0.5) item.height = Math.max(manualHeight, rendered);
     element.style.height = item.height + 'px';
   }
   const { width, height } = item;
@@ -2443,8 +2442,6 @@ function applyShortcut(event) {
     persist();
   }
   capturingKey = null;
-  $('key-capture').value = '';
-  $('key-capture').blur();
   $('key-status').hidden = true;
   drawShortcuts();
 }
@@ -3058,28 +3055,10 @@ $('key-list').addEventListener('click', event => {
   if (!button) return;
   capturingKey = button.dataset.shortcut;
   $('key-status').hidden = true;
-  const capture = $('key-capture');
-  capture.value = '';
-  // Vim 类扩展（Vimium、Vim Vixen 等）在 window 捕获阶段就吞掉了 d/j/k，
-  // 但对输入框内的按键会让行。把焦点放进这个隐藏输入框，按键才能到达页面。
-  capture.focus();
   drawShortcuts();
-});
-// The dialog-wide listener would also see these keys, so keep them here and
-// stop them from bubbling once the capture input has handled them.
-$('key-capture').addEventListener('keydown', event => {
-  event.stopPropagation();
-  applyShortcut(event);
-});
-$('key-dialog').addEventListener('close', () => {
-  capturingKey = null;
-  $('key-capture').value = '';
-  $('key-status').hidden = true;
 });
 $('reset-keys').addEventListener('click', () => {
   capturingKey = null;
-  $('key-capture').value = '';
-  $('key-capture').blur();
   workspace.shortcuts = {};
   $('key-status').hidden = true;
   persist();
