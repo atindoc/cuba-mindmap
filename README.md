@@ -9,7 +9,7 @@
 <p align="center">把一本书、一段代码或一个突然冒出的念头，拆成一张可以继续生长的思维导图。</p>
 
 <p align="center">
-  <a href="https://atindoc.github.io/cuba-mindmap/">在线体验</a> ·
+  <a href="https://cuba.gohhip.cn/">在线体验</a> ·
   <a href="https://github.com/atindoc/cuba-mindmap/raw/main/release/cuba-mindmap-0.1.0-1-any.pkg.tar.zst">下载 Arch Linux 安装包</a>
 </p>
 
@@ -83,7 +83,7 @@ python3 desktop.py
 
 ### 网页体验
 
-打开 [Cuba 在线版](https://atindoc.github.io/cuba-mindmap/)，即可体验思维导图编辑、媒体拖拽、Zen mode 和项目备份。三点菜单中的「下载本地版」链接到 Arch 安装包。网页与桌面分别使用自己的本地存储，可用项目备份迁移。
+打开 [Cuba 在线版](https://cuba.gohhip.cn/)，即可体验思维导图编辑、媒体拖拽、Zen mode 和项目备份。三点菜单中的「下载本地版」链接到 Arch 安装包。网页与桌面分别使用自己的本地存储，可用项目备份迁移。
 
 原生搜索结果由桌面版的 WebKitGTK 浏览器加载。在只托管静态文件的网页版本中，部分搜索引擎的结果需要通过桌面版查看。
 
