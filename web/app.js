@@ -1214,6 +1214,11 @@ function drawNode({ node, width, height }) {
     outlineNode('round', x, y, width, height, 3);
     ctx.stroke();
     ctx.restore();
+  } else if (active && node.content?.web) {
+    // A dropped link already carries the source row's own look (transparent
+    // text, or the page's sheet). Ringing it would draw a box the source never
+    // had and turn the text into a framed card, so selection shows only through
+    // the raised layer and the toolbar that appears with it.
   } else if (active) {
     const drift = theme?.rough === false ? 0 : roughness(node.id);
     ctx.strokeStyle = theme?.selection ?? theme?.ink[1] ?? '#e6ad2c';
@@ -4771,9 +4776,13 @@ async function searchWeb(term, chosenEngine = searchEngine()) {
         event.dataTransfer.effectAllowed = 'copy';
         const titleElement = row.querySelector('.web-card-title, button');
         const excerptElement = row.querySelector('p');
+        // The site line and the excerpt keep their own voice in the source row
+        // (small grey site name, lighter body text), so capture both instead of
+        // letting the dropped card repaint them with the canvas theme font.
         const payload = {
           ...result, url,
           runs: titleElement ? capturedTextRuns(titleElement) : undefined,
+          siteStyle: capturedTextStyle(row.querySelector('small')),
           excerptStyle: capturedTextStyle(excerptElement),
         };
         event.dataTransfer.setData('application/x-cuba-web', JSON.stringify(payload));
@@ -4910,7 +4919,10 @@ function renderWebCard(item) {
   const { url, text, runs, site, siteStyle, excerptStyle, sourceTitle } = node.content.web;
   const link = safeURL(url);
   const name = sourceTitle ?? labelOf(node);
-  const signature = JSON.stringify([link, name, text, runs, site, siteStyle, excerptStyle]);
+  // The source row always shows a site line, even when the search result itself
+  // only carried a URL, so derive the same hostname the row displayed.
+  const siteName = site || (link ? new URL(link).hostname : '');
+  const signature = JSON.stringify([link, name, text, runs, siteName, siteStyle, excerptStyle]);
   if (item.webKey === signature && item.webContent?.parentElement === element) {
     updateCaption(item);
     return;
@@ -4931,7 +4943,7 @@ function renderWebCard(item) {
   title.className = 'web-card-title';
   title.textContent = name;
   if (runs?.length) {
-    if (site) Object.assign(addHeading(body, site, 'small').style, siteStyle);
+    if (siteName) Object.assign(addHeading(body, siteName, 'small').style, siteStyle);
     if (runs[0].color) title.style.color = runs[0].color;
     const joined = runs.map(run => run.text).join('');
     if (joined.trim() === name || joined.startsWith(name) || name.startsWith(joined.trim())) {
@@ -4950,7 +4962,7 @@ function renderWebCard(item) {
     body.append(title);
     if (text) Object.assign(addHeading(body, text, 'p').style, excerptStyle);
   } else {
-    if (link) addHeading(body, new URL(link).hostname, 'small');
+    if (siteName) Object.assign(addHeading(body, siteName, 'small').style, siteStyle);
     body.append(title);
     const path = link && new URL(link).pathname;
     if (text || (path && path !== '/')) addHeading(body, text || path, 'p');
@@ -5148,13 +5160,41 @@ async function desktopImagePreview(asset) {
   });
 }
 
-function videoDetails(info, title, source) {
+function videoDetails(info, title, source, length) {
   const lines = Array.isArray(info?.lines) ? info.lines.filter(line => typeof line === 'string').map(line => line.trim()).filter(Boolean).slice(0, 4) : [];
   const url = safeURL(source);
   const host = url && new URL(url).hostname.replace(/^www\./, '');
   let sourceTitle = String(info?.title || title || '视频').replace(/^This video has no preview[.!]?\s*/i, '').trim();
-  const leadingDuration = sourceTitle.match(/^(\d{1,3}:\d{2}(?::\d{2})?)\s*/);
+  // Dragging a search result often hands over the whole card anchor: headline,
+  // stats row and creator each arrive as their own line. The first line is the
+  // title; the rest belong to the small metadata rows, not glued onto the
+  // headline.
+  const extraLines = [];
+  const titleLines = sourceTitle.split(/\n+/).map(part => part.trim()).filter(Boolean);
+  if (titleLines.length > 1) {
+    sourceTitle = titleLines.shift();
+    extraLines.push(...titleLines);
+  }
+  const durationPattern = '(\\d{1,3}:\\d{2}(?::\\d{2})?)';
+  const leadingDuration = sourceTitle.match(new RegExp('^' + durationPattern + '\\s*'));
   if (leadingDuration) sourceTitle = sourceTitle.slice(leadingDuration[0].length);
+  // Video results often put the length mid-title ("标题 (3:47)", "标题 3:47")
+  // rather than up front. Pull it out so it becomes the duration badge instead
+  // of a stray number stuck to the title.
+  const inlineMatch = !leadingDuration && sourceTitle.match(
+    new RegExp('(?:^|[\\s(（\\[])' + durationPattern + '(?=$|[\\s)）\\]])'));
+  if (inlineMatch) {
+    sourceTitle = (sourceTitle.slice(0, inlineMatch.index) + ' ' +
+      sourceTitle.slice(inlineMatch.index + inlineMatch[0].length)).trim();
+    // The duration was wrapped in brackets or parentheses, so drop the empty
+    // pair left behind ("标题 （3:47）" -> "标题").
+    sourceTitle = sourceTitle
+      .replace(/[（(]\s*[)）]/g, ' ')
+      .replace(/\s+[)）]\s*$/g, '')
+      .replace(/^[（(]\s+/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  }
   if (host === 'bilibili.com' || /bilibili/i.test(sourceTitle)) {
     const stats = sourceTitle.match(/\d+(?:[.,]\d+)?[KMB万亿]?\s*(?:views|次观看)\s*/i);
     const provider = sourceTitle.match(/bilibili\s*(?:[·|]\s*)?([^]*?)\s*$/i);
@@ -5170,10 +5210,11 @@ function videoDetails(info, title, source) {
     }
   }
   if (!lines.length && host) lines.push(host === 'bilibili.com' ? 'bilibili' : host);
-  const duration = info?.duration || leadingDuration?.[1] || '';
+  if (!lines.length || extraLines.length) lines.push(...extraLines.slice(0, 3));
+  const duration = String(length || info?.duration || leadingDuration?.[1] || inlineMatch?.[1] || '').trim();
   return {
     title: (sourceTitle || '视频').slice(0, 220),
-    lines: lines.map(line => line.slice(0, 180)),
+    lines: lines.slice(0, 4).map(line => line.slice(0, 180)),
     duration: /^\d{1,3}:\d{2}(?::\d{2})?$/.test(duration) ? duration : '',
     fontFamily: typeof info?.fontFamily === 'string' ? info.fontFamily.slice(0, 180) : '',
     titleSize: clamp(parseFloat(info?.titleSize) || 14, 10, 16),
@@ -5183,10 +5224,16 @@ function videoDetails(info, title, source) {
 
 function normalizeVideoNode(node) {
   const media = node.media;
-  if (media?.kind !== 'video' || !(media.source || media.info)) return;
+  if (media?.kind !== 'video') return;
+  // Local files (no page, no stream URL) keep their thumbnail + caption look;
+  // only videos that came from a web page move into the result-card layout.
+  if (!(media.source || media.info || media.page || videoStream(media.url))) return;
   const original = media.sourceTitle ?? node.title;
   const customName = media.hasCaption && node.title !== original;
-  media.info = videoDetails(media.info, original, media.source);
+  // Videos saved before the card layout existed can carry no source at all,
+  // which used to leave them as a black player with a handwritten caption.
+  // A stream URL is still enough to build the in-card title line.
+  media.info = videoDetails(media.info, original, media.source || (videoStream(media.url) ? '' : media.url), media.info?.duration);
   media.sourceTitle = media.info.title;
   if (!customName) {
     node.title = media.info.title;
@@ -5423,17 +5470,22 @@ function dropMedia(mapId, point, assets, ownerId, exact = false) {
     // A video dropped from the browser stays one card, exactly like the result
     // it was dragged from: thumbnail, duration badge and title/metadata all
     // live inside this node. Never push the title out into a handwritten
-    // caption and never fall back to a bare black player frame.
-    const info = video && (asset.info || asset.source)
-      ? videoDetails(asset.info, asset.title, asset.source) : null;
+    // caption and never fall back to a bare black player frame, so every video
+    // drop gets card metadata even when the payload only carried a stream URL.
+    const info = video
+      ? videoDetails(asset.info, asset.title, asset.source || (videoStream(asset.url) ? '' : asset.url), asset.duration)
+      : null;
     const title = info?.title ?? asset.title;
+    // A browser video card is 16:9. When the payload only says "here is a
+    // stream" there is no thumbnail ratio to measure, and the generic drop
+    // fallback is a square that does not match the source result card.
+    const size = video && !asset.size?.sizedToImage ? { width: 320, height: 180 } : asset.size;
     return {
       id: uid(), x: point.x + (index % 3) * 226, y: point.y + Math.floor(index / 3) * 165, title,
       color: (destination.nodes.length + index) % colors.length,
       media: { id: asset.id, url: asset.url, source: asset.source, sourceTitle: title, kind: asset.kind,
-        ...(video && { poster: asset.poster, page: asset.page, width: 320, height: 180,
-          ...(info ? { info } : { hasCaption: true }) }),
-        ...asset.size },
+        ...(video && { poster: asset.poster, page: asset.page, width: 320, height: 180, info }),
+        ...size },
     };
   });
   for (const [index, node] of created.entries()) {
@@ -5641,10 +5693,21 @@ function draggedImage(transfer) {
   const poster = resolveDraggedURL(image?.getAttribute('src'), mediaBase);
   const video = doc && doc.querySelector('video[src],video source[src]');
   const direct = resolveDraggedURL(video?.getAttribute('src'), mediaBase);
-  if (direct) return { kind: 'video', url: direct, source: base, poster };
+  if (direct) {
+    // A search result's preview <video> points at a bare stream. Keep the
+    // page the card links to as the source, otherwise the dropped node loses
+    // the result's site/creator text and falls back to a black player frame
+    // with a caption outside the card.
+    const titled = links.find(link => link.title);
+    const page = links.map(link => draggedVideoURL(link.url, base)).find(Boolean);
+    return { kind: 'video', url: direct, source: page || base, poster,
+      title: titled?.title || image?.alt,
+      duration: titled?.duration || links.find(link => link.duration)?.duration };
+  }
   for (const entry of links) {
     const url = draggedVideoURL(entry.url, base, Boolean(image) && (/视频/.test(entry.title || image.alt) || /OVP\./i.test(poster)));
-    if (url) return { kind: 'video', url, source: url, page: isVideoPage(url) || publisherVideoPage(url), poster, title: entry.title || image?.alt };
+    if (url) return { kind: 'video', url, source: url, page: isVideoPage(url) || publisherVideoPage(url), poster,
+      title: entry.title || image?.alt, duration: entry.duration };
   }
   const iframe = doc && doc.querySelector('iframe[src]');
   const embedded = draggedVideoURL(iframe?.getAttribute('src'), mediaBase);
@@ -5720,6 +5783,7 @@ board.addEventListener('drop', async event => {
         size: imageDropSize(payload, preview, kind === 'image' ? 160 : 240,
           kind === 'image' ? DROP_CARD_WIDTH : 380, kind === 'image' ? DROP_CARD_HEIGHT : 460),
         info: kind === 'video' ? payload.info : undefined,
+        duration: kind === 'video' ? payload.duration : undefined,
         preview: kind === 'image' ? preview : undefined, title: payload.title || (kind === 'video' ? '视频' : '图片') }], owner, true);
       return;
     }
@@ -5947,11 +6011,30 @@ window.cubaPasteContent = (token, plain, html) => {
 
 function pastedLinks(transfer, base) {
   const unique = new Map();
+  const durationOnly = value => /^\d{1,3}:\d{2}(?::\d{2})?$/.test(String(value || '').trim());
   function add(raw, title, runs) {
     raw = raw.trim();
     const url = safeURL(raw) || (/^www\.[^\s]+$/i.test(raw) && safeURL('https://' + raw)) ||
       (base && /^(?:\/|\.\.?\/)/.test(raw) && resolveDraggedURL(raw, base));
-    if (url && !unique.has(url)) unique.set(url, { url, title, runs });
+    if (!url) return;
+    const text = String(title || '').trim();
+    // The length of a video is usually printed on the cover, so one of the
+    // anchors around the same URL only carries "3:47". Keep it as the length
+    // instead of treating it as the result's headline.
+    const existing = unique.get(url);
+    if (!existing) {
+      unique.set(url, { url, title: durationOnly(text) ? '' : title, runs,
+        ...(durationOnly(text) && { duration: text }) });
+      return;
+    }
+    // The same link can appear twice (thumbnail wrapper plus headline), and
+    // the wrapper usually has no text. Keep the first real headline instead
+    // of inheriting the empty one.
+    if (!String(existing.title || '').trim() && text && !durationOnly(text)) {
+      existing.title = title;
+      existing.runs = runs;
+    }
+    if (!existing.duration && durationOnly(text)) existing.duration = text;
   }
   const html = transfer.getData('text/html');
   if (html) {
