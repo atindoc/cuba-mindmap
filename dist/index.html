@@ -51,7 +51,7 @@
             <button id="export">Markdown (.md)</button>
           </div>
           <button id="shortcuts"><span data-icon="keyboard"></span>快捷键</button>
-          <a id="desktop-download" class="desktop-download" href="https://github.com/atindoc/cuba-mindmap/raw/main/release/cuba-mindmap-0.1.0-1-any.pkg.tar.zst" hidden><span data-icon="download"></span>下载本地版</a>
+          <button id="search-server"><span data-icon="search"></span>搜索服务</button>
         </div>
       </details>
       <button class="icon-button" id="undo" aria-label="撤销" title="撤销" data-icon="undo"></button>
@@ -81,6 +81,19 @@
     <dl id="key-list"></dl>
     <button id="reset-keys" class="form-button">恢复默认</button>
     <p id="key-status" role="status" hidden></p>
+  </dialog>
+
+  <dialog id="server-dialog">
+    <form method="dialog" class="dialog-heading"><h1>搜索服务</h1><button class="icon-button" aria-label="关闭" data-icon="close"></button></form>
+    <p class="server-hint">在线版通过代理访问 Bing。默认使用内置服务地址，也可以换成你自己搭建的地址。</p>
+    <form id="server-form" class="inline-form">
+      <input id="server-input" aria-label="搜索代理地址" spellcheck="false" autocomplete="off" placeholder="https://example.com/api/search">
+      <button class="form-button" type="submit">保存</button>
+    </form>
+    <div class="server-actions">
+      <button id="reset-server" class="form-button" type="button" hidden>恢复默认</button>
+      <p id="server-status" role="status" hidden></p>
+    </div>
   </dialog>
 </body>
 </html>

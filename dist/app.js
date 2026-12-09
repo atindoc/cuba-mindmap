@@ -35,6 +35,7 @@ const icons = {
   download: '<path d="M12 3v12m-4-4 4 4 4-4M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/>',
   plus: '<path d="M5 12h14m-7-7v14"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  external: '<path d="M14 4h6v6m0-6-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
   branch: '<path d="M5 4v10a3 3 0 0 0 3 3h11m-4-4h8m-4-4v8"/>',
 };
 function icon(name) {
@@ -2361,7 +2362,20 @@ board.addEventListener('wheel', event => {
 
 function shortcut(event) {
   if (['Control', 'Meta', 'Alt', 'Shift'].includes(event.key)) return '';
-  const key = event.key === ' ' ? 'Space' : event.key.length === 1 ? event.key.toUpperCase() : event.key;
+  let raw = event.key;
+  // While a Chinese IME is composing, some browsers report "Process" or even a
+  // committed CJK character instead of the letter. The physical key is still in
+  // event.code, so use it for capture and for shortcuts in general.
+  const missing = !raw || raw === 'Process' || raw === 'Unidentified';
+  const nonAscii = raw.length === 1 && raw.charCodeAt(0) > 0x7e;
+  if (missing || nonAscii) {
+    const letter = /^Key([A-Z])$/.exec(event.code || '');
+    const digit = /^Digit(\d)$/.exec(event.code || '');
+    if (letter) raw = letter[1].toLowerCase();
+    else if (digit) raw = digit[1];
+    else if (missing) return '';
+  }
+  const key = raw === ' ' ? 'Space' : raw.length === 1 ? raw.toUpperCase() : raw;
   return [event.ctrlKey && 'Ctrl', event.metaKey && 'Meta', event.altKey && 'Alt', event.shiftKey && 'Shift', key].filter(Boolean).join('+');
 }
 function keyFor(action) { return workspace.shortcuts[action] ?? keys[action].bind; }
@@ -2563,12 +2577,15 @@ document.addEventListener('keydown', event => {
     event.preventDefault();
     return;
   }
+  // Shortcut capture runs before the input-method guards: with a Chinese IME
+  // active, pressing d arrives as a composing key (keyCode 229), and it still
+  // has to land in the dialog.
+  if ($('key-dialog').open && capturingKey) { applyShortcut(event); return; }
   if (event.isComposing) return;
   const emptyInput = edit?.input === event.target && !edit.input.value.trim();
   const emptyEnter = emptyInput && (event.key === 'Enter' || event.code === 'Enter' || event.code === 'NumpadEnter');
   const emptyBackspace = emptyInput && (event.key === 'Backspace' || event.code === 'Backspace');
   if (event.keyCode === 229 && !emptyEnter && !emptyBackspace) return;
-  if ($('key-dialog').open && capturingKey) { applyShortcut(event); return; }
   if (document.querySelector('dialog[open]')) return;
   const combination = emptyEnter ? 'Enter' : emptyBackspace ? 'Backspace' : shortcut(event);
   if (event.ctrlKey || event.metaKey) {
@@ -3026,6 +3043,52 @@ $('reset-keys').addEventListener('click', () => {
   persist();
   drawShortcuts();
 });
+$('search-server').addEventListener('click', () => {
+  menu.open = false;
+  drawServerDialog();
+  openDialog('server-dialog');
+});
+$('server-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const status = $('server-status');
+  const value = $('server-input').value.trim();
+  let endpoint = '';
+  if (value) {
+    try {
+      const raw = /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : 'https://' + value;
+      const url = new URL(raw);
+      if (!['http:', 'https:'].includes(url.protocol)) throw new Error('protocol');
+      // The reader endpoint is derived from /api/search, so normalize to it.
+      if (!/\/api\/search\/?$/.test(url.pathname)) {
+        url.pathname = url.pathname.replace(/\/+$/, '') + '/api/search';
+      }
+      endpoint = url.href;
+    } catch {
+      status.textContent = '请填写 http(s) 开头的完整地址';
+      status.hidden = false;
+      return;
+    }
+  }
+  try {
+    if (endpoint) localStorage.setItem(SEARCH_API_KEY, endpoint);
+    else localStorage.removeItem(SEARCH_API_KEY);
+  } catch {
+    status.textContent = '本机保存失败';
+    status.hidden = false;
+    return;
+  }
+  $('server-dialog').close();
+  workspaceError(endpoint ? '搜索服务已更新' : '已恢复默认搜索服务');
+  const term = search.value.trim();
+  if (term && panelMode === 'web-search') searchWeb(term);
+});
+$('reset-server').addEventListener('click', () => {
+  try { localStorage.removeItem(SEARCH_API_KEY); } catch { /* ignore */ }
+  $('server-dialog').close();
+  workspaceError('已恢复默认搜索服务');
+  const term = search.value.trim();
+  if (term && panelMode === 'web-search') searchWeb(term);
+});
 function importOutline(article) {
   const origin = byId(selected);
   const next = blank(article.title);
@@ -3315,7 +3378,6 @@ const nativeBrowser = window.webkit?.messageHandlers?.cuba;
 let sentTheme = null;
 if (nativeBrowser) $('search-form').hidden = true;
 const onlineEdition = !nativeBrowser && ['http:', 'https:'].includes(location.protocol);
-$('desktop-download').hidden = !onlineEdition;
 search.title = searchEngines[searchEngine()];
 let panelMode = null;
 let sourceNode = null;
@@ -3823,32 +3885,176 @@ async function addWikipediaPreviewImage(body, before, source) {
   }
 }
 
+// Reader mode: most news sites refuse to be embedded (X-Frame-Options), so the
+// proxy fetches the page and returns a cleaned article. Links inside are kept
+// and clicked links load into this same panel, which makes browsing continuous
+// instead of ending at the first page.
+const READER_TAGS = new Set([
+  'a', 'abbr', 'article', 'aside', 'b', 'blockquote', 'br', 'caption', 'cite', 'code',
+  'col', 'colgroup', 'dd', 'del', 'details', 'dfn', 'div', 'dl', 'dt', 'em', 'figcaption',
+  'figure', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'img', 'ins', 'kbd', 'li',
+  'main', 'mark', 'ol', 'p', 'pre', 'q', 'rp', 'rt', 'ruby', 's', 'samp', 'section',
+  'small', 'span', 'strong', 'sub', 'summary', 'sup', 'table', 'tbody', 'td', 'tfoot',
+  'th', 'thead', 'time', 'tr', 'u', 'ul', 'var', 'wbr',
+]);
+const READER_ATTRS = new Set(['href', 'src', 'alt', 'title', 'colspan', 'rowspan', 'lang', 'dir', 'datetime', 'cite', 'start', 'value']);
+const READER_REMOVE = new Set(['script', 'style', 'iframe', 'object', 'embed', 'svg', 'math', 'link', 'meta', 'form', 'input', 'textarea', 'select', 'button', 'noscript', 'template', 'canvas', 'video', 'audio']);
+
+function readerFragment(html) {
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  for (const element of [...template.content.querySelectorAll('*')]) {
+    const name = element.localName;
+    if (!READER_TAGS.has(name)) {
+      if (READER_REMOVE.has(name)) element.remove();
+      else element.replaceWith(...element.childNodes);
+      continue;
+    }
+    for (const attribute of [...element.attributes]) {
+      const key = attribute.name.toLowerCase();
+      if (!READER_ATTRS.has(key) || (key === 'href' && name !== 'a') ||
+          ((key === 'href' || key === 'src') && !safeURL(attribute.value))) {
+        element.removeAttribute(attribute.name);
+      }
+    }
+    if (name === 'a') element.rel = 'noopener noreferrer';
+    if (name === 'img') { element.loading = 'lazy'; element.alt ||= ''; }
+  }
+  return template.content;
+}
+
+function readerEndpoint() {
+  try {
+    const url = new URL(searchEndpoint(), location.href);
+    if (!/\/api\/search\/?$/.test(url.pathname)) return '';
+    url.pathname = url.pathname.replace(/\/api\/search\/?$/, '/api/page');
+    url.search = '';
+    url.hash = '';
+    return url.href;
+  } catch { return ''; }
+}
+
 function openWebPreview(url, back) {
   if (!safeURL(url)) return;
   if (openNativeBrowser(url)) return;
   imageSearch?.abort();
   const body = sidebarContent('browser');
   previewSourceURL = url;
+
   const tools = document.createElement('form');
   tools.className = 'browser-tools';
   const address = document.createElement('input');
   address.setAttribute('aria-label', '网页地址');
   address.value = url;
   address.spellcheck = false;
-  const page = document.createElement('iframe');
-  page.title = '网页';
-  page.referrerPolicy = 'no-referrer';
-  page.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox');
-  page.src = url;
-  if (back) tools.append(actionButton('返回结果', back, 'left'));
-  tools.append(address, actionButton('重新加载', () => { page.src = page.src; }, 'redo'));
+  const page = document.createElement('div');
+  page.className = 'web-reader';
+  page.hidden = true;
+  const status = document.createElement('p');
+  status.className = 'web-reader-status';
+  const frame = document.createElement('iframe');
+  frame.title = '网页';
+  frame.referrerPolicy = 'no-referrer';
+  frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox');
+  frame.hidden = true;
+
+  const previous = actionButton('后退', () => session.go(-1), 'left');
+  const forward = actionButton('前进', () => session.go(1), 'right');
+  const reload = actionButton('重新加载', () => session.reload(), 'redo');
+  const original = actionButton('打开原网页', () => openOriginal(session.current()), 'external');
+  original.classList.add('browser-external');
+
+  const session = {
+    entries: [url], index: 0, token: 0,
+    current() { return this.entries[this.index] || url; },
+    go(step) {
+      const target = this.entries[this.index + step];
+      if (target) { this.index += step; this.load(target, 'none'); }
+    },
+    reload() { this.load(this.current(), 'none'); },
+    embed(target, note) {
+      address.value = target;
+      previewSourceURL = target;
+      page.hidden = true;
+      page.replaceChildren();
+      if (note) { status.hidden = false; status.textContent = note; }
+      else status.hidden = true;
+      frame.src = target;
+      frame.hidden = false;
+      if (/wikipedia\.org$/i.test(new URL(target).hostname)) addWikipediaPreviewImage(body, frame, target);
+    },
+    async load(target, mode = 'push') {
+      if (mode === 'push') {
+        this.entries = this.entries.slice(0, this.index + 1);
+        this.entries.push(target);
+        this.index = this.entries.length - 1;
+      }
+      const token = ++this.token;
+      address.value = target;
+      previewSourceURL = target;
+      page.hidden = true;
+      page.replaceChildren();
+      frame.hidden = true;
+      frame.removeAttribute('src');
+      status.hidden = false;
+      status.textContent = '正在打开 ' + new URL(target).hostname + '…';
+      const endpoint = readerEndpoint();
+      if (!endpoint) { this.embed(target, '未配置网页阅读服务，已直接嵌入原网页'); return; }
+      try {
+        const response = await fetch(endpoint + '?' + new URLSearchParams({ url: target }), { credentials: 'omit' });
+        if (!response.ok) throw new Error('reader ' + response.status);
+        const data = await response.json();
+        if (token !== this.token || !page.isConnected) return;
+        const html = typeof data?.html === 'string' ? data.html : '';
+        if (!html.trim()) throw new Error('empty reader document');
+        page.replaceChildren(readerFragment(html));
+        page.hidden = false;
+        status.hidden = true;
+        const final = safeURL(data.url);
+        if (final) {
+          this.entries[this.index] = final;
+          address.value = final;
+          previewSourceURL = final;
+        }
+        page.scrollTop = 0;
+        sidebar.scrollTop = 0;
+      } catch {
+        if (token !== this.token || !page.isConnected) return;
+        this.embed(target, '该站点不支持阅读模式，已直接嵌入原网页');
+      }
+    },
+  };
+
+  if (back) tools.append(actionButton('返回结果', back));
+  tools.append(previous, forward, address, reload, original);
   tools.addEventListener('submit', event => {
     event.preventDefault();
-    const next = safeURL(address.value.trim());
-    if (next) openWebPreview(next, back);
+    const target = safeURL(address.value.trim());
+    if (!target) return;
+    if (target === session.current()) session.reload();
+    else session.load(target);
   });
-  body.append(tools, page);
-  addWikipediaPreviewImage(body, page, url);
+  page.addEventListener('click', event => {
+    const anchor = event.target.closest?.('a[href]');
+    if (!anchor) return;
+    const href = safeURL(anchor.getAttribute('href'));
+    if (!href) return;
+    event.preventDefault();
+    session.load(href);
+  });
+  body.append(tools, status, page, frame);
+
+  const syncHistory = () => {
+    previous.disabled = session.index <= 0;
+    forward.disabled = session.index >= session.entries.length - 1;
+  };
+  const updateHistory = session.load.bind(session);
+  session.load = async (target, mode) => {
+    await updateHistory(target, mode);
+    if (page.isConnected) syncHistory();
+  };
+  syncHistory();
+  session.load(url, 'none');
 }
 
 function providerSearchURL(engine, term) {
@@ -3879,10 +4085,33 @@ function openNativeBrowser(url, term) {
 
 // The static online build has no /api/search of its own; dist/config.js can
 // point at a standalone search proxy (see search-proxy.mjs).
+const SEARCH_API_KEY = 'cuba.search.api';
+
 function searchEndpoint() {
+  let custom = '';
+  try { custom = String(localStorage.getItem(SEARCH_API_KEY) || '').trim(); } catch { /* storage may be blocked */ }
+  if (custom) return custom;
   const configured = String(window.CUBA_SEARCH_API || '').trim();
   if (configured) return configured;
   return location.protocol === 'file:' ? 'http://127.0.0.1:8736/api/search' : './api/search';
+}
+
+function defaultSearchEndpoint() {
+  const configured = String(window.CUBA_SEARCH_API || '').trim();
+  return configured || (location.protocol === 'file:' ? 'http://127.0.0.1:8736/api/search' : './api/search');
+}
+
+// The static build cannot reach Bing directly (CORS), so it needs a proxy. By
+// default it points at the hosted one, but anyone running search-proxy.mjs on
+// their own machine can override it here. The value is kept on this device.
+function drawServerDialog() {
+  let custom = '';
+  try { custom = String(localStorage.getItem(SEARCH_API_KEY) || '').trim(); } catch { /* ignore */ }
+  const input = $('server-input');
+  input.value = custom;
+  input.placeholder = defaultSearchEndpoint();
+  $('reset-server').hidden = !custom;
+  $('server-status').hidden = true;
 }
 
 async function searchWeb(term, chosenEngine = searchEngine()) {
@@ -4617,13 +4846,22 @@ function droppedImageSize(width, height, minimumWidth = 160) {
 }
 
 // The drag payload often reports the visible thumbnail box, which can be a
-// crop of the real image. Prefer the preview's natural aspect so the frame
-// matches the picture instead of leaving tinted margins to crop away.
+// crop of the real image. Keep the size the picture had where it was dragged
+// from, but take the frame's aspect from the natural image so the photo is not
+// cropped or letterboxed.
 function imageDropSize(payload, preview, minimumWidth = 160) {
-  if (preview?.naturalWidth && preview?.naturalHeight) {
-    return droppedImageSize(preview.naturalWidth, preview.naturalHeight, minimumWidth);
-  }
-  return droppedImageSize(payload?.width, payload?.height, minimumWidth);
+  const shownWidth = Number(payload?.width);
+  const shownHeight = Number(payload?.height);
+  const shownRatio = shownWidth > 0 && shownHeight > 0 ? shownWidth / shownHeight : 0;
+  const naturalRatio = preview?.naturalWidth && preview?.naturalHeight
+    ? preview.naturalWidth / preview.naturalHeight : 0;
+  const ratio = naturalRatio || shownRatio;
+  let width = Number.isFinite(shownWidth) && shownWidth > 0 ? shownWidth : 0;
+  if (!width && preview?.naturalWidth) width = Math.min(preview.naturalWidth, 320);
+  if (!Number.isFinite(width) || width <= 0) width = minimumWidth;
+  const size = Math.max(minimumWidth, width);
+  const worldWidth = size / view.scale;
+  return { width: worldWidth, height: ratio ? worldWidth / ratio : worldWidth, sizedToImage: Boolean(ratio), dragSize: true };
 }
 
 function videoEmbed(value) {

@@ -160,7 +160,6 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 }
 #selection-choices { top: 76px; width: max-content; }
 #export-formats { top: auto; bottom: 35px; width: max-content; }
-body:has(#desktop-download:not([hidden])) #export-formats { bottom: 68px; }
 #export-formats button { display: block; width: 100%; text-align: left; padding: 7px 9px; border-radius: 5px; }
 #export-formats button:hover, #export-menu[aria-expanded="true"] { background: #f0e7df; }
 #map-tags { position: absolute; z-index: 5; display: flex; flex-wrap: wrap; gap: 4px; max-width: min(400px, 78vw); justify-content: center; width: max-content; transform: translateX(-50%); }
@@ -376,10 +375,41 @@ body:has(#desktop-download:not([hidden])) #export-formats { bottom: 68px; }
 }
 #branch-direction button svg { width: 16px; height: 16px; stroke-width: 1.95; }
 #sidebar-body[data-mode="browser"] { padding: 0; }
-#sidebar-body[data-mode="browser"] iframe { display: block; width: 100%; height: min(74dvh, 690px); border: 0; }
+#sidebar-body[data-mode="browser"] iframe { display: block; width: 100%; height: min(74dvh, 690px); border: 0; background: white; }
 .browser-tools { display: flex; align-items: center; gap: 4px; padding: 6px 7px; border-bottom: 1px solid #dee0e4; background: #f3f4f7; }
 .browser-tools input { flex: 1; min-width: 0; padding: 5px 9px; border: 1px solid #dce0e7; border-radius: 12px; background: white; font: 13px system-ui, sans-serif; }
-.browser-tools .icon-button { width: 29px; height: 27px; }
+.browser-tools .icon-button { width: 29px; height: 27px; flex: 0 0 auto; }
+.browser-tools button:not(.icon-button) { flex: 0 0 auto; padding: 4px 7px; border: 1px solid #dce0e7; border-radius: 9px; background: white; color: #3c4149; font: 12px system-ui, sans-serif; white-space: nowrap; }
+.browser-tools button:disabled { opacity: .38; }
+
+/* Reader mode keeps link-following inside the panel even when the site cannot
+   be embedded. Mirrors a quiet article page rather than the site's chrome. */
+.web-reader {
+  height: min(74dvh, 690px); overflow: auto; padding: 18px 20px 56px;
+  background: white; color: #25282d; overflow-wrap: anywhere;
+  font: 15px/1.8 "Noto Serif SC", "Songti SC", Georgia, serif;
+}
+.web-reader[hidden], .web-reader-status[hidden] { display: none; }
+.web-reader img { max-width: 100%; height: auto; border-radius: 3px; }
+.web-reader a { color: #194ab3; text-decoration: underline; text-underline-offset: 2px; }
+.web-reader h1, .web-reader h2, .web-reader h3, .web-reader h4, .web-reader h5, .web-reader h6 {
+  margin: .9em 0 .45em; line-height: 1.4; font-weight: 650;
+}
+.web-reader h1 { margin-top: .1em; font-size: 1.5em; }
+.web-reader h2 { font-size: 1.24em; }
+.web-reader h3 { font-size: 1.1em; }
+.web-reader p { margin: .85em 0; }
+.web-reader ul, .web-reader ol { margin: .85em 0; padding-left: 1.5em; }
+.web-reader li { margin: .25em 0; }
+.web-reader blockquote { margin: 1em 0; padding: .2em 0 .2em 1em; border-left: 3px solid #d9dce2; color: #555b64; }
+.web-reader pre { overflow-x: auto; padding: 11px 13px; border-radius: 8px; background: #f4f5f8; font: 13px/1.55 ui-monospace, monospace; }
+.web-reader code { padding: 0 3px; border-radius: 4px; background: #f2f3f6; font: .92em ui-monospace, monospace; }
+.web-reader table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+.web-reader td, .web-reader th { padding: 5px 9px; border: 1px solid #e2e4e9; }
+.web-reader figure { margin: 1em 0; }
+.web-reader figcaption { color: #6c727b; font: 12px system-ui, sans-serif; }
+.web-reader hr { margin: 1.4em 0; border: 0; border-top: 1px solid #e4e6ea; }
+.web-reader-status { margin: 0; padding: 11px 14px; color: #6b7078; font: 13px system-ui, sans-serif; }
 .search-fallback { color: #5f6368; font-size: 12px; white-space: nowrap; }
 .search-fallback:hover { color: #194ab3; }
 
@@ -475,11 +505,10 @@ body:has(#desktop-download:not([hidden])) #export-formats { bottom: 68px; }
   display: block; width: 100%; padding: 0; resize: none; border: 0; outline: none;
   background: transparent; color: inherit; font: inherit;
 }
-.menu-items .desktop-download {
-  display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 5px;
-  color: inherit; text-decoration: none;
-}
-.menu-items .desktop-download:hover, .menu-items .desktop-download:focus-visible { background: #f0e7df; }
+#server-form { margin: 9px 0; }
+.server-actions { display: flex; align-items: center; gap: 9px; }
+#server-status { margin: 0; font-size: 13px; color: #85463c; }
+.server-hint { margin: 0; font-size: 13px; color: #6f5f55; }
 
 .toolbar { z-index: 12; }
 .style-panel .paper-options { position: static; width: 100%; padding: 4px 0 0; border: 0; box-shadow: none; background: transparent; }
@@ -550,10 +579,9 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   body.sidebar-open .board { width: calc(100% - var(--sidebar-width, 456px) - 56px); }
 }
 
-#node-resize-frame {
-  position: absolute; z-index: 4; pointer-events: none;
-  outline: 1px dashed var(--theme-selection, var(--focus)); outline-offset: 1px;
-}
+/* Edge and corner zones stay clickable but invisible: the node itself is the
+   only thing drawn, so selecting no longer adds a dashed box around it. */
+#node-resize-frame { position: absolute; z-index: 4; pointer-events: none; }
 #node-resize-frame i { position: absolute; pointer-events: auto; touch-action: none; }
 #node-resize-frame :is([data-side="n"],[data-side="s"]) {
   left: 5px; right: 5px; height: 10px; cursor: ns-resize;
@@ -566,13 +594,9 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
 #node-resize-frame [data-side*="w"] { left: -5px; }
 #node-resize-frame [data-side*="e"] { right: -5px; }
 #node-resize-frame :is([data-side="nw"],[data-side="se"],[data-side="ne"],[data-side="sw"]) {
-  width: 10px; height: 10px; display: grid; place-items: center; cursor: nwse-resize;
+  width: 10px; height: 10px; cursor: nwse-resize;
 }
 #node-resize-frame :is([data-side="ne"],[data-side="sw"]) { cursor: nesw-resize; }
-#node-resize-frame :is([data-side="nw"],[data-side="se"],[data-side="ne"],[data-side="sw"])::after {
-  content: ''; width: 5px; height: 5px; border-radius: 1px;
-  background: var(--surface); border: 1px solid var(--theme-selection, var(--focus));
-}
 .map-node.media.collected-photo, .collected-photo .media-frame { border: 0; background: transparent; box-shadow: none; }
 
 .map-node.media.collected-photo .media-frame { border: 1px solid #fffaf0a6; box-shadow: 0 1px 1px #2c241f44, 1px 3px 6px #211a174a; }
