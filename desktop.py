@@ -4,6 +4,7 @@ import base64
 import io
 import json
 import mimetypes
+import os
 import subprocess
 import threading
 import time
@@ -15,6 +16,13 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
+
+# WebKitGTK's zero-copy DMA-BUF renderer leaves ghost frames of moving
+# elements on Wayland with HiDPI/fractional-scaled outputs (seen here on
+# amdgpu at 1.25x). The shared-memory renderer repaints correctly. A normal
+# browser, like the online edition runs in, never takes this path. Override
+# with WEBKIT_DISABLE_DMABUF_RENDERER=0 to try the accelerated renderer again.
+os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
 
 try:
     import gi
