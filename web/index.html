@@ -9,8 +9,9 @@
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./theme/scenes.css">
   <style>
-    /* 在线版：搜索框下面那条线用淡墨，不要纯黑那么重（桌面版保持原样）。 */
-    .search-form { border-bottom-color: color-mix(in srgb, var(--ink) 38%, transparent); }
+    /* 在线版：搜索框下面那条线用淡墨，不要纯黑那么重（桌面版保持原样）。
+       色值必须与工具栏禁用图标（.toolbar button:disabled）完全一致。 */
+    .search-form { border-bottom-color: color-mix(in srgb, var(--ink) 38%, var(--paper)); }
   </style>
   <script src="./theme/presets.js" defer></script>
   <script src="./theme/custom.js" defer></script>

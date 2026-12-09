@@ -176,7 +176,8 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 .toolbar { gap: 3px; align-items: center; }
 .toolbar .icon-button, .menu summary { background: transparent; border: 0; box-shadow: none; }
 .toolbar .icon-button:hover, .menu summary:hover { color: #9a6143; }
-.toolbar button:disabled { opacity: .38; cursor: default; }
+/* 禁用图标与搜索框横线用同一种淡墨，两者色值必须完全一致。 */
+.toolbar button:disabled { color: color-mix(in srgb, var(--ink) 38%, var(--paper)); opacity: 1; cursor: default; }
 .menu-items { display: grid; gap: 0; min-width: 205px; max-width: min(310px, 82vw); padding: 5px; }
 .menu-items > button, #project-list button, #selection-choices > button {
   display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 8px; border-radius: 5px; text-align: left;
@@ -644,7 +645,7 @@ body[data-theme]:not([data-theme="cuba"]) :is(.menu-items,#project-list,#selecti
   color: var(--ink); background: var(--surface); border-color: var(--line);
   box-shadow: 0 3px 10px #1714201a;
 }
-body[data-theme]:not([data-theme="cuba"]) :is(.icon-button, .search-form) { color: var(--ink); }
+body[data-theme]:not([data-theme="cuba"]) :is(.icon-button:not(:disabled), .search-form) { color: var(--ink); }
 body[data-theme]:not([data-theme="cuba"]) :is(.menu-items,.toolbar,#sidebar) :is(button,summary,a):is(:hover,[aria-pressed="true"],[aria-current="true"],[aria-expanded="true"],[aria-checked="true"]) {
   color: var(--ink); background: var(--menu-hover);
 }
