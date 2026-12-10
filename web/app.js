@@ -58,6 +58,7 @@ const onlineEdition = !window.webkit?.messageHandlers?.cuba && ['http:', 'https:
 const board = $('board');
 const codePreview = $('code-preview');
 const codePreviewContent = $('code-preview-content');
+const codePreviewReader = $('code-preview-reader');
 const layer = $('node-layer');
 const photoLayer = $('collected-photo-layer');
 const ink = $('ink');
@@ -1786,7 +1787,7 @@ function layoutPhotos() {
     const detaching = drag?.moved && drag.node === item.node && !drag.groupMove;
     const collected = Boolean(owner && !detaching);
     const code = Boolean(item.node.content?.code);
-    const open = collected && (code ? edit?.id === item.node.id : pulledPhoto === item.node.id);
+    const open = collected && (code ? edit?.id === item.node.id && !edit.inPreview : pulledPhoto === item.node.id);
     const previewed = collected && code && !open && pulledPhoto === item.node.id;
     if (previewed) preview = item.node;
     const destination = collected && !open ? photoLayer : layer;
@@ -2155,59 +2156,80 @@ function childDirection(node, children) {
   return root && node.x < root.x - 24 ? -1 : 1;
 }
 
-function descendantsOf(root) {
-  const result = new Map();
-  const pending = [root];
-  while (pending.length) {
-    const node = pending.pop();
-    if (!node || result.has(node.id)) continue;
-    result.set(node.id, node);
-    for (const edge of map.edges) if (edge.branch && edge.from === node.id) pending.push(byId(edge.to));
-  }
-  return result;
+function layoutNode(node) {
+  const { width, height } = nodes.get(node.id) ?? measure(node);
+  return { x: node.x, y: node.y, width, height, caption: captionSpace(node) };
 }
 
-function arrangeSiblingLane(node) {
-  const parent = branchParent(node);
-  if (!parent) return;
-  const side = Math.sign(node.x - parent.x) || childDirection(parent, []);
-  const siblings = map.edges.filter(edge => edge.from === parent.id && edge.branch && !edge.pack)
-    .map(edge => byId(edge.to)).filter(child => child && !photoOwner(child) && (child.x - parent.x) * side > 0)
-    .sort((a, b) => a.y - b.y);
-  if (!siblings.includes(node)) return;
-  const groups = siblings.map(child => {
-    const members = [...descendantsOf(child).values()].filter(member => !photoOwner(member)).map(member => ({ member, ...measure(member) }));
-    const top = Math.min(...members.map(({ member, height }) => member.y - height / 2));
-    const bottom = Math.max(...members.map(({ member, height }) => member.y + height / 2 + captionSpace(member)));
-    return { child, members, top, bottom };
-  });
-  const gap = 32;
-  const span = groups.reduce((sum, { top, bottom }) => sum + bottom - top, 0) + gap * (groups.length - 1);
-  const distance = Math.max(190, Math.min(...siblings.map(child => Math.abs(child.x - parent.x))),
-    (measure(parent).width + Math.max(...siblings.map(child => measure(child).width))) / 2 + 66);
-  const laneX = parent.x + side * distance;
-  let top = parent.y - span / 2;
-  const positions = new Map();
-  for (const group of groups) {
-    for (const { member, width, height } of group.members) if (!positions.has(member.id) && member !== parent) {
-      positions.set(member.id, { member, width, height, x: member.x + laneX - group.child.x, y: member.y + top - group.top });
+function nodeObstacles(excluded = null) {
+  const boxes = [];
+  for (const node of map.nodes) {
+    if (node === excluded) continue;
+    const item = nodes.get(node.id);
+    if (photoOwner(node)) {
+      if (item?.photoBounds) boxes.push(item.photoBounds);
+      continue;
     }
-    top += group.bottom - group.top + gap;
+    const { x, y, width, height, caption } = layoutNode(node);
+    boxes.push({ left: x - width / 2, right: x + width / 2,
+      top: y - height / 2, bottom: y + height / 2 + caption });
   }
-  const obstacles = map.nodes.filter(other => !positions.has(other.id) && !photoOwner(other)).map(other => ({ other, ...measure(other) }));
-  const blocks = [];
-  for (const { member, width, height, x, y } of positions.values()) for (const obstacle of obstacles) {
-    const padding = (height + obstacle.height) / 2 + 12;
-    if (Math.abs(obstacle.other.y - y) >= padding + captionSpace(y > obstacle.other.y ? obstacle.other : member)) continue;
-    const edge = (obstacle.other.x - x) * side, radius = (width + obstacle.width) / 2 + 14;
-    blocks.push([edge - radius, edge + radius]);
+  return boxes;
+}
+
+// Project rectangles onto a candidate column and find the gap nearest the
+// preferred row. Existing nodes are fixed, including nodes in other branches.
+function openNodeSlot(preferred, size, boxes, { side = 0, limit = 0, columns = [], centerY = preferred.y } = {}) {
+  const horizontal = size.width / 2 + 18;
+  const vertical = size.height / 2 + 18;
+  const reach = Math.max(180, size.width);
+  const constrain = x => side < 0 ? Math.min(x, limit) : side > 0 ? Math.max(x, limit) : x;
+  const preferredX = constrain(preferred.x);
+  const lanes = new Set([preferredX, ...columns.map(constrain)]);
+  for (const box of boxes) {
+    if (box.bottom < preferred.y - reach || box.top > preferred.y + reach) continue;
+    for (const x of [box.left - horizontal, box.right + horizontal]) {
+      if (Math.abs(x - preferredX) <= reach) lanes.add(constrain(x));
+    }
   }
-  let offset = 0;
-  for (const [start, end] of blocks.sort((a, b) => a[0] - b[0])) {
-    if (start >= offset) break;
-    offset = Math.max(offset, end);
+  const sorted = [...boxes].sort((a, b) => a.top - b.top);
+  let best = null, bestCost = Infinity;
+  for (const x of lanes) {
+    let top = Infinity, bottom = -Infinity;
+    for (const box of sorted) {
+      if (x <= box.left - horizontal || x >= box.right + horizontal) continue;
+      const start = box.top - vertical, end = box.bottom + vertical;
+      if (start >= bottom) {
+        if (top < preferred.y && preferred.y < bottom) break;
+        if (start >= preferred.y) break;
+        top = start;
+      }
+      bottom = Math.max(bottom, end);
+    }
+    const blocked = top < preferred.y && preferred.y < bottom;
+    for (const y of blocked ? [bottom, top] : [preferred.y]) {
+      const cost = Math.abs(x - preferredX) * 1.3 + Math.abs(y - preferred.y) + Math.abs(y - centerY) * .22;
+      if (cost < bestCost) { best = { x, y }; bestCost = cost; }
+    }
   }
-  for (const { member, x, y } of positions.values()) Object.assign(member, { x: x + side * offset, y });
+  return best;
+}
+
+function childNodeSlot(parent, siblings, size, boxes, side) {
+  const radius = (parent.width + size.width) / 2;
+  const limit = parent.x + side * (radius + 42);
+  const baseX = parent.x + side * (radius + 68);
+  const localHeight = Math.max(160, parent.height + size.height * 1.6);
+  const localWidth = Math.max(120, size.width * .8);
+  const nearby = siblings.filter(node => (node.x - limit) * side >= 0 &&
+    Math.abs(node.x - baseX) <= localWidth && Math.abs(node.y - parent.y) <= localHeight);
+  const distance = node => Math.abs(node.x - baseX) + .45 * Math.abs(node.y - parent.y);
+  nearby.sort((a, b) => distance(a) - distance(b));
+  const x = nearby[0]?.x ?? baseX;
+  const sameColumn = nearby.filter(node => Math.abs(node.x - x) <= Math.max(28, size.width * .2));
+  const lastBottom = Math.max(-Infinity, ...sameColumn.map(node => node.y + node.height / 2 + node.caption));
+  const y = Math.max(parent.y, lastBottom + size.height / 2 + 32);
+  return openNodeSlot({ x, y }, size, boxes, { side, limit, columns: [baseX], centerY: parent.y });
 }
 
 function addRelative(child) {
@@ -2216,27 +2238,33 @@ function addRelative(child) {
     createNode((viewport.width / 2 - view.x) / view.scale, (viewport.height / 2 - view.y) / view.scale);
     return;
   }
-  const parent = child ? previous : byId(map.edges.find(edge => edge.branch && edge.to === previous.id)?.from);
-  const siblings = parent ? childNodes(parent) : [previous];
-  const origin = parent ?? previous;
-  const direction = child ? childDirection(previous, siblings) : Math.sign(previous.x - origin.x) || 1;
-  const laneSiblings = siblings.filter(node => (node.x - origin.x) * direction > 24);
-  const measurements = measure(origin);
-  const minimumInset = measurements.width / 2 + 58;
-  const existing = laneSiblings.filter(node => (node.x - origin.x) * direction >= minimumInset)
-    .map(node => node.x).sort((a, b) => a - b);
-  const x = child ? existing[Math.floor(existing.length / 2)] ??
-    previous.x + direction * Math.max(190, minimumInset + 58) : previous.x;
-  const peers = child ? laneSiblings : laneSiblings.length ? laneSiblings : siblings;
-  const branchNodes = new Map();
-  for (const peer of peers) for (const [id, node] of descendantsOf(peer)) branchNodes.set(id, node);
-  let y = branchNodes.size ? Math.max(...[...branchNodes.values()].map(node => node.y + measure(node).height / 2)) + 53 : previous.y;
-  if (!child) y = Math.max(y, previous.y + 68);
+  const parent = child ? previous : branchParent(previous);
   const frameSize = siblingFrame(parent, child ? null : previous);
   const size = measure({ frameSize }, '');
-  while (map.nodes.some(node => Math.abs(node.x - x) < (measure(node).width + size.width) / 2 + 12 &&
-    Math.abs(node.y - y) < (measure(node).height + size.height) / 2 + 8)) y += 72;
-  createNode(x, y, parent, previous.id, null, frameSize);
+  const boxes = nodeObstacles();
+  let position;
+  if (child) {
+    const siblings = childNodes(previous).filter(node => !photoOwner(node));
+    position = childNodeSlot(layoutNode(previous), siblings.map(layoutNode), size, boxes, childDirection(previous, siblings));
+  } else {
+    const anchor = layoutNode(previous);
+    const preferred = { x: anchor.x, y: anchor.y + (anchor.height + size.height) / 2 + anchor.caption + 32 };
+    position = openNodeSlot(preferred, size, boxes);
+  }
+  createNode(position.x, position.y, parent, previous.id, null, frameSize);
+}
+
+function settleNewNode(node) {
+  const parent = branchParent(node);
+  if (!parent) return;
+  const size = measure(node);
+  const boxes = nodeObstacles(node);
+  const halfWidth = size.width / 2, halfHeight = size.height / 2;
+  if (!boxes.some(box => node.x + halfWidth > box.left && node.x - halfWidth < box.right &&
+      node.y + halfHeight > box.top && node.y - halfHeight < box.bottom)) return;
+  const side = Math.sign(node.x - parent.x) || childDirection(parent, []);
+  const limit = parent.x + side * ((measure(parent).width + size.width) / 2 + 36);
+  Object.assign(node, openNodeSlot(node, size, boxes, { side, limit }));
 }
 
 function captionSpace(node) {
@@ -2264,28 +2292,42 @@ function startAttachmentTitle(item) {
   draw();
 }
 
-function startCode(node) {
+function startCode(node, caretOffset) {
   const item = nodes.get(node.id);
   if (!item || edit || !node.content?.code) return;
+  const inPreview = Boolean(photoOwner(node));
   const input = document.createElement('textarea');
-  input.className = 'node-input code-input';
   input.setAttribute('aria-label', '代码');
   input.value = codeText(node);
   input.spellcheck = false;
-  input.wrap = 'soft';
-  edit = { id: node.id, type: 'code', input };
-  item.element.classList.add('editing');
-  item.element.replaceChildren(input);
-  const fitInput = () => {
-    if (Number.isFinite(node.frameSize?.height)) {
+  input.setAttribute('autocapitalize', 'off');
+  input.wrap = inPreview ? 'off' : 'soft';
+  edit = { id: node.id, type: 'code', input, inPreview };
+  let scrollTop = 0, scrollLeft = 0;
+  if (inPreview) {
+    pulledPhoto = node.id;
+    draw();
+    ({ scrollTop, scrollLeft } = codePreviewReader);
+    codePreviewReader.hidden = true;
+    codePreview.append(input);
+  } else {
+    input.className = 'node-input code-input';
+    item.element.classList.add('editing');
+    item.element.replaceChildren(input);
+  }
+  const resize = () => {
+    if (!inPreview && Number.isFinite(node.frameSize?.height)) {
       input.style.height = '100%';
+    } else {
+      const { scrollTop, scrollLeft } = input;
+      input.style.height = 'auto';
+      input.style.height = input.scrollHeight + 'px';
+      input.scrollTo(scrollLeft, scrollTop);
+    }
+    if (inPreview) {
+      if (codePreviewPosition) positionCodePreview(codePreviewPosition);
       return;
     }
-    input.style.height = 'auto';
-    input.style.height = input.scrollHeight + 'px';
-  };
-  const resize = () => {
-    fitInput();
     positionNode(item, input.value);
     draw();
     ensureVisible(node, true);
@@ -2301,9 +2343,12 @@ function startCode(node) {
     resize();
   });
   input.addEventListener('blur', () => { if (edit?.input === input) finishEdit(); });
-  fitInput();
   resize();
   input.focus({ preventScroll: true });
+  if (inPreview) {
+    input.setSelectionRange(caretOffset ?? 0, caretOffset ?? 0);
+    input.scrollTo(scrollLeft, scrollTop);
+  }
 }
 
 function startTitle(node, draft = false, renameOnly = false, returnId) {
@@ -2372,9 +2417,14 @@ function removeEdge(id) {
 
 function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
   if (!edit) return false;
-  const { id, input, draft, type, returnId, manuallyPlaced } = edit;
+  const { id, input, draft, type, returnId, manuallyPlaced, inPreview } = edit;
   const value = input.value.trim();
+  const scroll = inPreview ? [input.scrollLeft, input.scrollTop] : null;
   edit = null;
+  if (inPreview) {
+    input.remove();
+    codePreviewReader.hidden = false;
+  }
   const item = byId(id);
   if (!item) return false;
   nodes.get(id)?.element.classList.remove('editing');
@@ -2396,14 +2446,15 @@ function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
     return !cancel;
   }
   if (type === 'code') {
-    if (!cancel && item.content?.code) {
+    if (!cancel && item.content?.code && item.content.code.text !== input.value) {
       // Keep the code verbatim: indentation and blank lines are part of it.
       item.content.code.text = input.value;
       delete item.draft;
       persist();
     }
     render();
-    if (!cancel && selected === id) ensureVisible(item, true);
+    if (inPreview) codePreviewReader.scrollTo(...scroll);
+    else if (!cancel && selected === id) ensureVisible(item, true);
     return !cancel;
   }
   if ((draft && (cancel || !value)) || (removeEmpty && !cancel && !value)) {
@@ -2427,7 +2478,7 @@ function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
     const changed = item.title !== value;
     item.title = value;
     if (item.main) map.title = value.split('\n')[0];
-    else if (changed && !manuallyPlaced && !item.pack && !item.content?.web) arrangeSiblingLane(item);
+    else if (draft && changed && !manuallyPlaced && !item.pack && !item.content?.web) settleNewNode(item);
   }
   if (!cancel) persist();
   render();
@@ -2443,6 +2494,10 @@ function openDialog(id) {
 
 const controls = '#node-resize-frame, .toolbar, #map-tags, .comment-card, .crop-inline-stage, textarea, input, video, iframe, button';
 
+function isEmptyDraft(id) {
+  return id && edit?.id === id && edit.draft && !edit.input.value.trim();
+}
+
 function toggleSelection(id) {
   selectionTarget = null;
   if (!multiple.size && selected && selected !== id) multiple.add(selected);
@@ -2457,6 +2512,7 @@ board.addEventListener('click', event => {
   if (menuSelection) closeSubmenu('selection-choices', 'selection-menu');
   menu.open = false;
   const id = event.target.closest('[data-node]')?.dataset.node;
+  if (isEmptyDraft(id)) return;
   const edge = event.target.closest('[data-edge]')?.dataset.edge ?? (!id && !selectionMode ? edgeAt(event) : null);
   if (branchLink) {
     finishBranchLink(id, worldPoint(event));
@@ -2466,8 +2522,10 @@ board.addEventListener('click', event => {
   // the whole paste instead of starting a rename.
   shownComment = id && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey ? id : null;
   if (id) {
-    const isPhoto = photoOwner(byId(id));
-    if (isPhoto && !event.shiftKey && !event.ctrlKey && !event.metaKey && !selectionMode && event.detail < 2) {
+    const node = byId(id);
+    const isPhoto = photoOwner(node);
+    const canToggle = node?.content?.code ? event.detail !== 2 || pulledPhoto !== id : event.detail < 2;
+    if (isPhoto && !event.shiftKey && !event.ctrlKey && !event.metaKey && !selectionMode && canToggle) {
       pulledPhoto = pulledPhoto === id ? null : id;
     } else if (!isPhoto) pulledPhoto = null;
     if (multiple.size > 1 && !multiple.has(id) && !event.shiftKey && !event.ctrlKey && !event.metaKey && event.detail < 2) {
@@ -2514,6 +2572,7 @@ board.addEventListener('click', event => {
 board.addEventListener('dblclick', event => {
   if (preventClick || branchLink || event.target.closest(controls)) return;
   const id = event.target.closest('[data-node]')?.dataset.node;
+  if (isEmptyDraft(id)) return;
   if (id) {
     finishEdit(false, false, true);
     const node = byId(id);
@@ -2694,9 +2753,9 @@ board.addEventListener('pointerdown', event => {
     return;
   }
   const id = event.target.closest('[data-node]')?.dataset.node;
-  const draftTitle = id && edit?.id === id && edit.draft && !edit.input.value.trim();
+  const draftTitle = isEmptyDraft(id);
   if (event.target.closest(controls) && !(draftTitle && event.target === edit.input)) return;
-  if (event.button === 0 && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+  if (!draftTitle && event.button === 0 && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
     const edge = edgeById(event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event));
     const geometry = edge && edgeGeometry(edge);
     if (geometry) {
@@ -2722,7 +2781,8 @@ board.addEventListener('pointerdown', event => {
     }
   }
   cameraMotion = null;
-  if (!draftTitle) {
+  if (draftTitle) event.preventDefault();
+  else {
     finishEdit(false, false, true);
     focusBoard();
   }
@@ -2805,7 +2865,8 @@ function moveDrag(event) {
     return;
   }
   if (!drag.moved) {
-    if (Math.hypot(dx, dy) < 5) return;
+    const threshold = drag.owner && drag.node?.content?.code ? 9 : 5;
+    if (Math.hypot(dx, dy) < threshold) return;
     drag.moved = true;
     board.setPointerCapture(event.pointerId);
     board.classList.add('grabbing');
@@ -5111,13 +5172,14 @@ function updateCodePreview(node) {
   codePreview.hidden = !node;
   if (!node) {
     displayedCode = null;
+    clearCodePreviewDrag();
     return;
   }
   const text = codeText(node);
   if (displayedCode?.id === node.id && displayedCode.text === text) return;
   displayedCode = { id: node.id, text };
   renderCodeText(codePreviewContent, text);
-  codePreviewContent.parentElement.scrollTo(0, 0);
+  codePreviewReader.scrollTo(0, 0);
   if (codePreviewPosition) positionCodePreview(codePreviewPosition);
 }
 
@@ -5138,26 +5200,91 @@ function positionCodePreview({ left, top }) {
   codePreview.style.top = codePreviewPosition.top + 'px';
 }
 
-codePreview.querySelector('.code-preview-grip').addEventListener('pointerdown', event => {
-  if (event.button !== 0 || codePreviewDrag) return;
+function codeCaretAt(x, y) {
+  const caret = document.caretPositionFromPoint?.(x, y);
+  const fallback = !caret && document.caretRangeFromPoint?.(x, y);
+  const node = caret?.offsetNode ?? fallback?.startContainer;
+  const offset = caret?.offset ?? fallback?.startOffset;
+  return node?.nodeType === Node.TEXT_NODE && codePreviewContent.contains(node) ? { node, offset } : null;
+}
+
+function codeTextAt(x, y) {
+  const caret = codeCaretAt(x, y);
+  if (!caret) return false;
+  const { node, offset } = caret;
+  const range = document.createRange();
+  for (const index of [offset - 1, offset]) {
+    if (!node.data[index] || /\s/.test(node.data[index])) continue;
+    range.setStart(node, index);
+    range.setEnd(node, index + 1);
+    const rect = range.getBoundingClientRect();
+    if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) return true;
+  }
+  return false;
+}
+
+codePreview.addEventListener('dblclick', event => {
+  if (codePreviewReader.hidden || codePreviewDrag?.moved) return;
+  const node = byId(displayedCode?.id);
+  if (!node) return;
+  const caret = codeCaretAt(event.clientX, event.clientY);
+  let offset = 0;
+  if (caret) {
+    const range = document.createRange();
+    range.selectNodeContents(codePreviewContent);
+    range.setEnd(caret.node, caret.offset);
+    offset = range.toString().length;
+  }
   event.preventDefault();
-  const { width, left, top } = codePreview.getBoundingClientRect();
-  codePreviewDrag = { id: event.pointerId, x: event.clientX - left, y: event.clientY - top };
-  codePreview.style.setProperty('--preview-width', width + 'px');
-  codePreview.classList.add('positioned');
-  positionCodePreview({ left, top });
-  event.currentTarget.setPointerCapture(event.pointerId);
+  startCode(node, offset);
 });
+codePreviewReader.addEventListener('keydown', event => {
+  if (event.key !== 'Enter' || event.isComposing) return;
+  const node = byId(displayedCode?.id);
+  if (!node) return;
+  event.preventDefault();
+  startCode(node);
+});
+
+codePreview.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || codePreviewDrag || codePreviewReader.hidden) return;
+  const { clientX: x, clientY: y } = event;
+  const reader = codePreviewReader.getBoundingClientRect();
+  if (event.pointerType === 'touch' && !event.target.closest('.code-preview-grip')) return;
+  if (event.target === codePreviewReader && (x >= reader.left + codePreviewReader.clientWidth ||
+      y >= reader.top + codePreviewReader.clientHeight)) return;
+  if (codeTextAt(x, y)) return;
+  event.preventDefault();
+  const { left, top } = codePreview.getBoundingClientRect();
+  codePreviewDrag = { id: event.pointerId, x, y, left, top, moved: false };
+});
+codePreviewReader.addEventListener('pointermove', event => {
+  codePreview.classList.toggle('over-code-text', !codePreviewDrag && codeTextAt(event.clientX, event.clientY));
+});
+codePreviewReader.addEventListener('pointerleave', () => codePreview.classList.remove('over-code-text'));
 window.addEventListener('pointermove', event => {
-  if (event.pointerId !== codePreviewDrag?.id) return;
+  const state = codePreviewDrag;
+  if (event.pointerId !== state?.id) return;
   if (event.pointerType === 'mouse' && !(event.buttons & 1)) {
-    codePreviewDrag = null;
+    clearCodePreviewDrag();
     return;
   }
-  positionCodePreview({ left: event.clientX - codePreviewDrag.x, top: event.clientY - codePreviewDrag.y });
+  const dx = event.clientX - state.x, dy = event.clientY - state.y;
+  if (!state.moved) {
+    if (Math.hypot(dx, dy) < 4) return;
+    state.moved = true;
+    codePreview.classList.add('dragging-code');
+    codePreview.setPointerCapture(event.pointerId);
+  }
+  positionCodePreview({ left: state.left + dx, top: state.top + dy });
 });
+function clearCodePreviewDrag() {
+  if (!codePreviewDrag) return;
+  codePreviewDrag = null;
+  codePreview.classList.remove('dragging-code');
+}
 function endCodePreviewDrag(event) {
-  if (event.pointerId === codePreviewDrag?.id) codePreviewDrag = null;
+  if (event.pointerId === codePreviewDrag?.id) clearCodePreviewDrag();
 }
 window.addEventListener('pointerup', endCodePreviewDrag);
 window.addEventListener('pointercancel', endCodePreviewDrag);

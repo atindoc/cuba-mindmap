@@ -801,27 +801,33 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
 :is(.map-node.code-card, #code-preview) .code-comment { color: var(--code-muted); font-style: normal; }
 
 #code-preview {
-  position: relative;
-  align-self: flex-end; flex: none; display: flex; flex-direction: column;
-  width: max(100%, min(360px, calc(100vw - 22px))); max-height: min(48dvh, 420px); margin-top: 8px;
+  position: fixed; z-index: 11; top: 64px; left: 22px; display: flex; flex-direction: column;
+  width: min(570px, calc(100vw - 44px)); max-height: min(66dvh, 466px);
   border: var(--code-border-width) solid var(--code-border); border-radius: var(--code-radius);
   background: var(--code-bg); color: var(--code-ink); box-shadow: var(--code-shadow);
 }
-#code-preview.positioned {
-  position: fixed; width: min(var(--preview-width), calc(100vw - 22px)); margin-top: 0;
+@media (max-width: 650px) {
+  #code-preview { left: 11px; top: 55px; width: calc(100vw - 22px); }
 }
-.code-preview-grip {
-  position: absolute; inset: 0 0 auto; height: 15px;
-  cursor: grab; touch-action: none; z-index: 1;
-}
-.code-preview-grip:active { cursor: grabbing; }
-#code-preview pre {
+#code-preview :is(pre, textarea) {
+  width: 100%;
   min-height: 0; margin: 0; padding: var(--code-padding); overflow: auto; overscroll-behavior: contain;
   padding-top: max(16px, 1em);
   font: var(--code-weight) var(--code-size)/var(--code-leading) var(--code-font); tab-size: 4;
 }
+#code-preview pre { cursor: grab; }
+.code-preview-grip {
+  position: absolute; inset: 0 0 auto; height: 15px; cursor: grab; touch-action: none;
+}
+#code-preview:has(textarea) .code-preview-grip { display: none; }
+#code-preview.over-code-text pre { cursor: text; }
+#code-preview.dragging-code, #code-preview.dragging-code pre { cursor: grabbing; user-select: none; }
 #code-preview pre > code { font: inherit; }
-#code-preview pre:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+#code-preview textarea {
+  display: block; border: 0; background: transparent; color: inherit; resize: none;
+  white-space: pre; overflow-wrap: normal;
+}
+#code-preview :is(pre, textarea):focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 
 /* Blog-pop code fence: cream sheet and one 3px black frame. */
 body[data-theme="brutalist"] :is(.map-node.code-card, #code-preview) {

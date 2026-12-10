@@ -72,18 +72,19 @@
     <button class="icon-button" id="recenter" aria-label="回到编辑中心" title="回到编辑中心" data-icon="locate"></button>
   </main>
 
-  <aside id="sidebar" aria-label="搜索与预览">
+  <aside id="sidebar" aria-label="搜索">
     <form id="search-form" class="search-form">
       <input id="search" aria-label="搜索网页" type="search" autocomplete="off">
       <button class="icon-button" id="search-close" aria-label="关闭侧栏" title="关闭侧栏" data-icon="close" type="button" hidden></button>
       <button class="icon-button" aria-label="搜索网页" title="搜索网页" data-icon="search" type="submit"></button>
     </form>
-    <section id="code-preview" aria-label="代码预览" hidden>
-      <div class="code-preview-grip" title="拖动代码视框" aria-hidden="true"></div>
-      <pre tabindex="0" aria-label="代码内容"><code id="code-preview-content"></code></pre>
-    </section>
     <div id="sidebar-body" hidden></div>
   </aside>
+
+  <section id="code-preview" aria-label="代码视框" hidden>
+    <div class="code-preview-grip" aria-hidden="true"></div>
+    <pre id="code-preview-reader" tabindex="0" aria-label="代码内容，按 Enter 编辑"><code id="code-preview-content"></code></pre>
+  </section>
 
   <dialog id="rename-project-dialog" aria-labelledby="rename-project-title">
     <form method="dialog" class="dialog-heading">
