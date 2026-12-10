@@ -41,8 +41,6 @@ const icons = {
   keyboard: '<rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M6.5 9h.1m3.5 0h.1m3.6 0h.1m3.6 0h.1M6.5 12.5h.1m3.5 0h.1m3.6 0h.1m3.6 0h.1M8 15.5h8"/>',
   download: '<path d="M12 3v12m-4-4 4 4 4-4M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/>',
   upload: '<path d="M12 21V9m-4 4 4-4 4 4M5 5V4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v1"/>',
-  projectImport: '<path d="M10 3h5l4 4v13a1 1 0 0 1-1 1h-7M15 3v4h4M3 13h11m-4-4 4 4-4 4"/>',
-  projectExport: '<path d="M10 3h5l4 4v13a1 1 0 0 1-1 1h-7M15 3v4h4M14 13H3m4-4-4 4 4 4"/>',
   plus: '<path d="M5 12h14m-7-7v14"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   external: '<path d="M14 4h6v6m0-6-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
@@ -73,6 +71,9 @@ const STORAGE = 'cuba.workspace.v2';
 const LEGACY = 'cuba.map.v1';
 const colors = ['#a36937', '#547e72', '#845c91', '#ae6658', '#57758f'];
 const pigments = ['#e4bb6c', '#acd1b6', '#d9b8e3', '#ecb3a0', '#adc9de'];
+const videoExtension = /\.(?:mp4|m4v|webm|ogv|mov)(?:$|[?#])/i;
+const hlsExtension = /\.m3u8(?:$|[?#])/i;
+const videoStream = url => videoExtension.test(url) || hlsExtension.test(url);
 const keys = {
   newMap: { label: '新建脑图', bind: 'Ctrl+N' },
   importProject: { label: '导入项目', bind: 'Ctrl+O' },
@@ -172,6 +173,8 @@ let branchLink = null;
 let returningBranch = null;
 let pulledPhoto = null;
 let displayedCode = null;
+let codePreviewPosition = null;
+let codePreviewDrag = null;
 let activeTag = null;
 let selectionTarget = null;
 const multiple = new Set();
@@ -384,15 +387,20 @@ function codeCommentRanges(text) {
 }
 // Code cards pick their type and padding from the theme, so measuring uses the
 // same numbers as the stylesheet and a bold blog-pop fence never clips.
-function codeCardMetrics() {
+function codeCardMetrics(compact) {
   const id = mapAppearance().theme;
   if (id === 'brutalist') return {
-    fontSize: '15px', fontWeight: '700', lineHeight: 25, padX: 38, padY: 38,
+    fontSize: 15, fontWeight: '700', lineHeight: 25, padX: compact ? 26 : 38, padY: compact ? 22 : 38,
   };
   if (id === 'macintosh') return {
-    fontSize: '13px', fontWeight: '400', lineHeight: 21, padX: 30, padY: 22,
+    fontSize: 13, fontWeight: '400', lineHeight: 21, padX: compact ? 23 : 31, padY: compact ? 19 : 23,
+    fontFamily: '"Courier New", ui-monospace, monospace',
   };
-  return { fontSize: '13px', fontWeight: '400', lineHeight: 20, padX: 30, padY: 24 };
+  return { fontSize: 13, fontWeight: '400', lineHeight: 20, padX: compact ? 22 : 30, padY: compact ? 18 : 24 };
+}
+
+function compactCodeCard(node, text) {
+  return !Number.isFinite(node.frameSize?.width) && !Number.isFinite(node.frameSize?.height) && !text.includes('\n');
 }
 function focusBoard() { board.focus({ preventScroll: true }); }
 function clamp(value, low, high) { return Math.max(low, Math.min(high, value)); }
@@ -435,16 +443,18 @@ function measure(node, value = node?.content?.code ? codeText(node) : node?.draf
   if (node.content?.code) {
     const text = typeof value === 'string' ? value : codeText(node);
     const lines = text.split('\n');
-    const metrics = codeCardMetrics();
+    const compact = compactCodeCard(node, text);
+    const metrics = codeCardMetrics(compact);
+    const scale = nodeScale(node);
     const longest = lines.reduce((width, line) => Math.max(width,
-      measuredTextWidth(line, {
-        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-        fontSize: metrics.fontSize, fontWeight: metrics.fontWeight,
+      measuredTextWidth(line.replaceAll('\t', '    '), {
+        fontFamily: metrics.fontFamily ?? 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+        fontSize: (metrics.fontSize + Number(compact)) * scale + 'px', fontWeight: metrics.fontWeight,
       })), 0);
     const width = Number.isFinite(node.frameSize?.width) ? clamp(node.frameSize.width, 120, 2400)
-      : clamp(Math.ceil(longest) + metrics.padX, 240, 560);
+      : clamp(Math.ceil(longest) + metrics.padX + 1, compact ? 88 : 240, 560);
     const height = Number.isFinite(node.frameSize?.height) ? clamp(node.frameSize.height, 48, 2400)
-      : clamp(lines.length * metrics.lineHeight + metrics.padY, 64, 480);
+      : clamp(lines.length * (metrics.lineHeight + (compact ? 2 : 0)) * scale + metrics.padY, compact ? 36 : 64, 480);
     return { width, height, textWidth: width - 24 };
   }
   if (node.content?.web) {
@@ -520,6 +530,10 @@ function lineBlocked(a, b, boxes) {
 
 function pointDistance(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function clearPath(points, boxes) {
+  return points.every((point, i) => !i || !lineBlocked(points[i - 1], point, boxes));
 }
 
 function port(item, nx, ny, toward, arrow = false, offset) {
@@ -602,13 +616,14 @@ function gridRoute(start, goal, boxes) {
   const railBottom = Math.max(start.y, goal.y, ...nearby.map(box => box.bottom)) + 26;
   for (const padding of [16, 10, 4]) {
     const path = gridSearch(start, goal, nearby, padding, { left: railLeft, right: railRight, top: railTop, bottom: railBottom }, 3200);
-    if (path) return path;
+    if (path && clearPath(path, boxes)) return path;
   }
   return null;
 }
 
 function gridSearch(start, goal, nearby, padding, rails, budget) {
-  const values = (pairs) => [...new Set(pairs.flat().map(value => Math.round(value * 100) / 100))].sort((x, y) => x - y);
+  // The start and goal often contain fractional coordinates after a drag.
+  const values = pairs => [...new Set(pairs.flat())].sort((x, y) => x - y);
   const xs = values([[start.x, goal.x, rails.left, rails.right], nearby.flatMap(box => [box.left - padding, box.right + padding])]);
   const ys = values([[start.y, goal.y, rails.top, rails.bottom], nearby.flatMap(box => [box.top - padding, box.bottom + padding])]);
   const rows = ys.length;
@@ -644,6 +659,7 @@ function gridSearch(start, goal, nearby, padding, rails, budget) {
   push({ i: xs.indexOf(start.x), j: ys.indexOf(start.y), direction: 2, cost: 0, estimate: h(start.x, start.y) });
   for (let steps = 0; heap.length && steps < budget; steps++) {
     const current = pop();
+    if (current.cost > (best.get(key(current.i, current.j, current.direction)) ?? Infinity)) continue;
     const point = { x: xs[current.i], y: ys[current.j] };
     if (point.x === goal.x && point.y === goal.y) {
       const result = [];
@@ -690,8 +706,8 @@ function obstacleBoxes(from, to) {
     if (Math.abs(node.x - centerX) > spanX + item.width / 2) continue;
     if (Math.abs(node.y - centerY) > spanY + item.height / 2) continue;
     boxes.push({
-      left: node.x - item.width / 2 + 2, right: node.x + item.width / 2 - 2,
-      top: node.y - item.height / 2 + 2, bottom: node.y + item.height / 2 - 2,
+      left: node.x - item.width / 2 - 4, right: node.x + item.width / 2 + 4,
+      top: node.y - item.height / 2 - 4, bottom: node.y + item.height / 2 + 4,
     });
   }
   return boxes;
@@ -711,38 +727,36 @@ function chooseRoute(edge, from, to, obstacles) {
   const horiz = horizontalRoom !== verticalRoom ? horizontalRoom : Math.abs(dx) >= Math.abs(dy) * .85;
   const manual = edge.startPort;
   const useManual = manual && (edge.startPortPinned || dx * manual[0] + dy * manual[1] > 0);
-  const draggedEnd = drag?.endPorts?.get(edge.id);
-  const fixedEnd = edge.endPort ?? (draggedEnd === null ? null : draggedEnd ?? edge.autoEndPort);
-  const baseAp = useManual ? manual : horiz ? [sx, 0] : [0, sy];
-  const baseBp = fixedEnd ?? (horiz ? [-sx, 0] : [0, -sy]);
   const endpoints = [from, to].map(({ node, width, height }) => ({
     left: node.x - width / 2 + 2, right: node.x + width / 2 - 2,
     top: node.y - height / 2 + 2, bottom: node.y + height / 2 - 2,
   }));
-  const blockers = [...endpoints, ...(obstacles ?? obstacleBoxes(from, to))];
+  const blockers = [...endpoints, ...obstacles];
   const corner = edgeDrag?.edge === edge ? edgeDrag.corner : null;
   const startCorner = corner && edgeDrag.portKey === 'startPort' ? corner : null;
   const endCorner = corner && edgeDrag.portKey === 'endPort' ? corner : null;
-  // Overlapping or tightly packed nodes can leave the default pair facing away from each other.
-  // Try a few alternate port pairs and keep the shortest clear direct curve before detouring.
-  const pairs = startCorner || endCorner || useManual || fixedEnd ? [[baseAp, baseBp]]
-    : horiz ? [
-      [[sx, 0], [-sx, 0]],
-      [[sx, 0], [0, -sy]],
-      [[0, sy], [-sx, 0]],
-      [[0, sy], [0, -sy]],
-    ] : [
-      [[0, sy], [0, -sy]],
-      [[0, sy], [-sx, 0]],
-      [[sx, 0], [0, -sy]],
-      [[sx, 0], [-sx, 0]],
-    ];
-  const clear = path => path.every((point, i) => !i || !lineBlocked(path[i - 1], point, blockers));
-  const build = ([ap, bp]) => {
+  const sides = (x, y) => horiz ? [[x, 0], [0, y], [0, -y], [-x, 0]] : [[0, y], [x, 0], [-x, 0], [0, -y]];
+  const starts = useManual ? [manual] : sides(sx, sy);
+  const ends = edge.endPort ? [edge.endPort] : sides(-sx, -sy);
+  const pairs = starts.flatMap((ap, i) => ends.map((bp, j) => ({ ap, bp, rank: i + j })))
+    .sort((a, b) => a.rank - b.rank);
+  const escape = (port, peer) => {
+    const nearby = [peer, ...obstacles];
+    for (const fraction of [1, .5, .25]) {
+      const point = { x: port.x + (port.escape.x - port.x) * fraction, y: port.y + (port.escape.y - port.y) * fraction };
+      if (!lineBlocked(point, point, blockers) && !lineBlocked(port, point, nearby)) return point;
+    }
+    return null;
+  };
+  const detours = [];
+  let clearCurve = null;
+  for (const { ap, bp } of pairs) {
     const a = startCorner ?? port(from, ap[0], ap[1], to.node, false, useManual ? edge.startOffset ?? 0 : 0);
-    const b = endCorner ?? port(to, bp[0], bp[1], from.node, true, edge.endOffset ?? 0);
+    const b = endCorner ?? port(to, bp[0], bp[1], from.node, true, edge.endPort ? edge.endOffset ?? 0 : 0);
     const facing = (b.x - a.x) * a.nx + (b.y - a.y) * a.ny;
     const approaching = (a.x - b.x) * b.nx + (a.y - b.y) * b.ny;
+    detours.push({ a, b });
+    if (facing <= 7 || approaching <= 7 || clearCurve) continue;
     const tail = clamp(facing * .18, 0, 4);
     const head = clamp(approaching * .28, 0, 14);
     const start = { x: a.x + a.nx * tail, y: a.y + a.ny * tail };
@@ -753,24 +767,28 @@ function chooseRoute(edge, from, to, obstacles) {
     const c1 = { x: start.x + a.nx * startHandle, y: start.y + a.ny * startHandle };
     const c2 = { x: end.x + b.nx * endHandle, y: end.y + b.ny * endHandle };
     const samples = [a, ...cubicSamples(start, c1, c2, end), b];
-    return {
-      a, b, facing, approaching, samples, span,
-      direct: { a, b, samples, commands: [
-        ['lineTo', start.x, start.y],
-        ['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, end.x, end.y],
-        ['lineTo', b.x, b.y],
-      ] },
-    };
-  };
-  const routes = pairs.map(build);
-  const angular = selectedTheme()?.angular;
-  const angularOk = route => !angular || Math.abs(route.a.x - route.b.x) < 3 || Math.abs(route.a.y - route.b.y) < 3;
-  const chosen = routes.find(route => route.facing > 7 && route.approaching > 7 && angularOk(route) && clear(route.samples));
-  if (chosen) return chosen.direct;
-
-  const first = routes[0];
-  const path = gridRoute(first.a.escape, first.b.escape, blockers);
-  return path ? { a: first.a, b: first.b, ...roundedRoute([first.a, ...path, first.b]) } : first.direct;
+    if (!clearPath(samples, blockers)) continue;
+    clearCurve = { a, b, samples, commands: [
+      ['lineTo', start.x, start.y],
+      ['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, end.x, end.y],
+      ['lineTo', b.x, b.y],
+    ] };
+    if (!selectedTheme()?.angular || Math.abs(a.x - b.x) < 3 || Math.abs(a.y - b.y) < 3) return clearCurve;
+  }
+  for (const { a, b } of detours) {
+    const start = escape(a, endpoints[1]), end = escape(b, endpoints[0]);
+    if (!start || !end) continue;
+    const path = gridRoute(start, end, blockers);
+    if (!path) continue;
+    const rounded = roundedRoute(path);
+    const smooth = clearPath(rounded.samples, blockers);
+    return { a, b, samples: [a, ...(smooth ? rounded.samples : path), b], commands: [
+      ['lineTo', start.x, start.y],
+      ...(smooth ? rounded.commands : path.slice(1).map(point => ['lineTo', point.x, point.y])),
+      ['lineTo', b.x, b.y],
+    ] };
+  }
+  return clearCurve;
 }
 
 function edgeGeometry(edge) {
@@ -780,7 +798,7 @@ function edgeGeometry(edge) {
   const obstacles = from && to ? obstacleBoxes(from, to) : [];
   const corner = edgeDrag?.edge === edge ? edgeDrag.corner : null;
   const key = [edge.from, edge.to, from?.routeKey, to?.routeKey, edge.startPort, edge.startOffset, edge.startPortPinned,
-    edge.endPort, edge.endOffset, edge.autoEndPort, Boolean(drag?.endPorts?.has(edge.id)), mapAppearance().theme,
+    edge.endPort, edge.endOffset, mapAppearance().theme,
     obstacleSignature(obstacles), Boolean(focusMode), focusModeNode,
     corner?.x, corner?.y, corner?.nx, corner?.ny].join('/');
   const cached = routeCache.get(edge.id);
@@ -790,7 +808,8 @@ function edgeGeometry(edge) {
   if (route) {
     const { a, b, samples, commands } = route;
     const middle = samples[Math.floor(samples.length / 2)];
-    geometry = { x: a.x, y: a.y, nx: a.nx, ny: a.ny, endX: b.x, endY: b.y, tx: -b.nx, ty: -b.ny, midX: middle.x, midY: middle.y, commands, samples };
+    geometry = { x: a.x, y: a.y, nx: a.nx, ny: a.ny, endX: b.x, endY: b.y, tx: -b.nx, ty: -b.ny,
+      endLead: pointDistance(samples.at(-2), b), midX: middle.x, midY: middle.y, commands, samples };
   }
   routeCache.set(edge.id, { key, geometry });
   return geometry;
@@ -848,8 +867,21 @@ function branchColorIndex(node) {
 
 function nodeColorIndex(node) {
   const stored = node?.color ?? 0;
-  if (!selectedTheme()?.varyColor || stored !== 0 || node?.main) return stored;
-  return branchColorIndex(node);
+  const theme = selectedTheme();
+  if (!theme?.varyColor || node?.main || !node) return stored;
+  if (stored === 0) return branchColorIndex(node);
+  if (branchColorMemo.has(node.id)) return branchColorMemo.get(node.id);
+  const parent = branchParent(node);
+  if (!parent || parent.color !== stored) return stored;
+  // Older projects gave every child the parent's stored color. Spread those
+  // siblings across the palette without changing the saved project data.
+  const palette = theme.fill.map((_, index) => index).filter(index => index !== stored);
+  const siblings = childNodes(parent).filter(child => child.color === stored);
+  const offset = Math.floor((roughness(parent.id) + 1) * 50);
+  for (const [index, child] of siblings.entries()) {
+    branchColorMemo.set(child.id, palette[(offset + index) % palette.length]);
+  }
+  return branchColorMemo.get(node.id) ?? stored;
 }
 
 function nodePaint(node, includeLocalColor = true) {
@@ -996,7 +1028,7 @@ function drawEdge(edge, g) {
   ctx.globalAlpha = 1;
 }
 
-function drawArrow(edge, endX, endY, tx, ty) {
+function drawArrow(edge, { endX, endY, tx, ty, endLead }) {
   const paint = linePaint(edge);
   ctx.strokeStyle = paint.color;
   const theme = selectedTheme();
@@ -1021,12 +1053,13 @@ function drawArrow(edge, endX, endY, tx, ty) {
     ctx.stroke();
     return;
   }
-  const tip = 7 + paint.width;
+  const tip = Math.min(7 + paint.width, endLead);
+  const wing = Math.min(3.6, tip * .42);
   ctx.lineWidth = Math.max(1.25, paint.width * .89);
   ctx.beginPath();
-  ctx.moveTo(endX - tx * tip - ty * 3.6, endY - ty * tip + tx * 3.6);
+  ctx.moveTo(endX - tx * tip - ty * wing, endY - ty * tip + tx * wing);
   ctx.lineTo(endX, endY);
-  ctx.lineTo(endX - tx * tip + ty * 3.6, endY - ty * tip - tx * 3.6);
+  ctx.lineTo(endX - tx * tip + ty * wing, endY - ty * tip - tx * wing);
   ctx.stroke();
 }
 
@@ -1314,7 +1347,7 @@ function draw() {
   for (const edge of map.edges) {
     const route = edgeGeometry(edge);
     if (!route) continue;
-    drawArrow(edge, route.endX, route.endY, route.tx, route.ty);
+    drawArrow(edge, route);
   }
   if (branchLink || returningBranch) drawBranchGuide(branchLink ?? returningBranch);
   if (drag?.points?.length > 1) {
@@ -1637,6 +1670,7 @@ function drawBranchDirection() {
 function positionNode(item, text) {
   Object.assign(item, measure(item.node, text));
   const { element, node } = item;
+  if (node.content?.code) element.classList.toggle('compact-code', compactCodeCard(node, text ?? codeText(node)));
   if (cropEdit?.item === item) updateCropArea();
   element.style.setProperty('--content-scale', nodeScale(node));
   if (item.webContent) item.webContent.style.zoom = webScale(node.content?.web) * nodeScale(node);
@@ -1996,20 +2030,32 @@ function sameWebTitle(left, right) {
   const size = Math.min(40, a.length, b.length);
   return a.slice(0, size) === b.slice(0, size);
 }
-function nextNodeColor(parent) {
-  const theme = selectedTheme();
-  const palette = Math.max(2, theme?.fill?.length || colors.length);
-  if (!theme?.varyColor) return parent?.color ?? (map.nodes.length % colors.length);
-  if (!parent) return 0;
-  if (!parent.main) return parent.color ?? 0;
-  const used = map.edges.filter(edge => edge.from === parent.id)
-    .map(edge => byId(edge.to)).filter(node => node && !node.media);
-  return 1 + (used.length % (palette - 1));
+function childNodes(parent) {
+  if (!parent) return [];
+  const children = new Set(map.edges.filter(edge => edge.branch && edge.from === parent.id).map(edge => edge.to));
+  return map.nodes.filter(node => children.has(node.id));
 }
 
-function createNode(x, y, parent = null, returnId = parent?.id, placedSide = null) {
-  const node = { id: uid(), x, y, title: '', color: nextNodeColor(parent),
-    frameSize: { ...newTextFrame } };
+function siblingFrame(parent, preferred = null) {
+  const siblings = childNodes(parent).filter(node => !node.draft && !node.media && !node.content?.web && !node.content?.code);
+  const previous = siblings.includes(preferred) ? preferred : siblings.at(-1);
+  if (!previous) return { ...newTextFrame };
+  const { width, height } = nodes.get(previous.id) ?? measure(previous);
+  return { width, height, scale: nodeScale(previous) };
+}
+
+function nextNodeColor(parent, previous) {
+  const theme = selectedTheme();
+  const fills = theme?.fill ?? pigments;
+  const palette = fills.map((_, index) => index).filter(index => !theme?.varyColor || (index !== 0 && index !== parent?.color));
+  const distinct = palette.filter(index => fills[index] !== fills[nodeColorIndex(previous)]);
+  const choices = distinct.length ? distinct : palette;
+  return choices[Math.floor(Math.random() * choices.length)];
+}
+
+function createNode(x, y, parent = null, returnId = parent?.id, placedSide = null, frameSize = siblingFrame(parent)) {
+  const previous = childNodes(parent).at(-1) ?? parent ?? map.nodes.at(-1);
+  const node = { id: uid(), x, y, title: '', color: nextNodeColor(parent, previous), frameSize };
   map.nodes.push(node);
   if (parent) {
     const edge = connect(parent.id, node.id, true);
@@ -2103,7 +2149,7 @@ function addRelative(child) {
     return;
   }
   const parent = child ? previous : byId(map.edges.find(edge => edge.branch && edge.to === previous.id)?.from);
-  const siblings = parent ? map.edges.filter(edge => edge.branch && edge.from === parent.id).map(edge => byId(edge.to)).filter(Boolean) : [previous];
+  const siblings = parent ? childNodes(parent) : [previous];
   const origin = parent ?? previous;
   const direction = child ? childDirection(previous, siblings) : Math.sign(previous.x - origin.x) || 1;
   const laneSiblings = siblings.filter(node => (node.x - origin.x) * direction > 24);
@@ -2118,8 +2164,11 @@ function addRelative(child) {
   for (const peer of peers) for (const [id, node] of descendantsOf(peer)) branchNodes.set(id, node);
   let y = branchNodes.size ? Math.max(...[...branchNodes.values()].map(node => node.y + measure(node).height / 2)) + 53 : previous.y;
   if (!child) y = Math.max(y, previous.y + 68);
-  while (map.nodes.some(node => Math.abs(node.x - x) < (measure(node).width + 122) / 2 && Math.abs(node.y - y) < (measure(node).height + 70) / 2)) y += 72;
-  createNode(x, y, parent, previous.id);
+  const frameSize = siblingFrame(parent, child ? null : previous);
+  const size = measure({ frameSize }, '');
+  while (map.nodes.some(node => Math.abs(node.x - x) < (measure(node).width + size.width) / 2 + 12 &&
+    Math.abs(node.y - y) < (measure(node).height + size.height) / 2 + 8)) y += 72;
+  createNode(x, y, parent, previous.id, null, frameSize);
 }
 
 function captionSpace(node) {
@@ -2677,14 +2726,6 @@ function moveDrag(event) {
     if (drag.node) {
       const members = drag.groupMove ? [...multiple].map(byId).filter(Boolean) : [drag.node];
       drag.positions = new Map(members.map(node => [node.id, { node, x: node.x, y: node.y }]));
-      drag.endPorts = new Map();
-      for (const edge of map.edges) {
-        const movingStart = drag.positions.has(edge.from), movingEnd = drag.positions.has(edge.to);
-        if (!movingStart && !movingEnd) continue;
-        const geometry = edgeGeometry(edge);
-        if (geometry) drag.endPorts.set(edge.id,
-          movingEnd && !movingStart ? null : [-geometry.tx, -geometry.ty]);
-      }
       if (!drag.groupMove) {
         clearMultiple();
         selectNode(drag.node.id);
@@ -2793,13 +2834,6 @@ function endDrag(event, cancel = false) {
   }
   const { node, moved, lasso, base, positions, groupMove, pan, draftTitle } = drag;
   const target = event.type === 'pointerup' ? drag.target : null;
-  if (node && moved && !cancel && !target) {
-    for (const id of drag.endPorts.keys()) {
-      const edge = edgeById(id);
-      const geometry = edgeGeometry(edge);
-      if (geometry) edge.autoEndPort = [-geometry.tx, -geometry.ty];
-    }
-  }
   drag = null;
   if (!moved) return;
   board.classList.remove('grabbing');
@@ -3344,10 +3378,6 @@ function organizeMap() {
     for (const { item, x, y } of positions) Object.assign(item.node, { x: x + offset * side, y });
   }
 
-  for (const edge of map.edges) {
-    if ((edge.from !== center.id && included.has(edge.from)) ||
-        (edge.to !== center.id && included.has(edge.to))) delete edge.autoEndPort;
-  }
   if (!region) {
     clearMultiple();
     selected = center.id;
@@ -4992,6 +5022,7 @@ function updateCodePreview(node) {
   displayedCode = { id: node.id, text };
   renderCodeText(codePreviewContent, text);
   codePreviewContent.parentElement.scrollTo(0, 0);
+  if (codePreviewPosition) positionCodePreview(codePreviewPosition);
 }
 
 function closeCodePreview() {
@@ -4999,7 +5030,44 @@ function closeCodePreview() {
   draw();
   focusBoard();
 }
-$('code-preview-close').addEventListener('click', closeCodePreview);
+
+function positionCodePreview({ left, top }) {
+  const { width, height } = codePreview.getBoundingClientRect();
+  const margin = 10;
+  codePreviewPosition = {
+    left: clamp(left, margin, Math.max(margin, innerWidth - width - margin)),
+    top: clamp(top, margin, Math.max(margin, innerHeight - height - margin)),
+  };
+  codePreview.style.left = codePreviewPosition.left + 'px';
+  codePreview.style.top = codePreviewPosition.top + 'px';
+}
+
+codePreview.querySelector('.code-preview-grip').addEventListener('pointerdown', event => {
+  if (event.button !== 0 || codePreviewDrag) return;
+  event.preventDefault();
+  const { width, left, top } = codePreview.getBoundingClientRect();
+  codePreviewDrag = { id: event.pointerId, x: event.clientX - left, y: event.clientY - top };
+  codePreview.style.setProperty('--preview-width', width + 'px');
+  codePreview.classList.add('positioned');
+  positionCodePreview({ left, top });
+  event.currentTarget.setPointerCapture(event.pointerId);
+});
+window.addEventListener('pointermove', event => {
+  if (event.pointerId !== codePreviewDrag?.id) return;
+  if (event.pointerType === 'mouse' && !(event.buttons & 1)) {
+    codePreviewDrag = null;
+    return;
+  }
+  positionCodePreview({ left: event.clientX - codePreviewDrag.x, top: event.clientY - codePreviewDrag.y });
+});
+function endCodePreviewDrag(event) {
+  if (event.pointerId === codePreviewDrag?.id) codePreviewDrag = null;
+}
+window.addEventListener('pointerup', endCodePreviewDrag);
+window.addEventListener('pointercancel', endCodePreviewDrag);
+window.addEventListener('resize', () => {
+  if (codePreviewPosition && !codePreview.hidden) positionCodePreview(codePreviewPosition);
+});
 
 function renderCodeCard(item) {
   const text = codeText(item.node);
@@ -5350,7 +5418,11 @@ function normalizeVideoNode(node) {
 }
 
 function videoDetailsHeight(info) {
-  return info ? 44 + (info.lines?.length ?? 0) * 14 : 0;
+  if (!info) return 0;
+  // Match the padding, title line clamp and line heights in .video-result-details.
+  const titleHeight = 2 * (info.titleSize ?? 14) * 1.25;
+  const metadataHeight = (info.lines?.length ?? 0) * (info.metaSize ?? 11) * 1.2;
+  return Math.ceil(8 + titleHeight + 5 + metadataHeight + 4);
 }
 
 function renderMedia(item) {
@@ -5623,9 +5695,6 @@ function dropMedia(mapId, point, assets, ownerId, exact = false) {
   }
 }
 const imageExtension = /\.(?:apng|png|jpe?g|jfif|gif|webp|avifs?|bmp|dib|svgz?|ico|cur|tiff?|heic|heif|jxl|jp2|j2k|jpf|jpx|tga|dds|psd|psb|exr|hdr|pcx|ppm|pgm|pbm|pnm|pam|qoi|jpe|xbm|xpm|icns)(?:$|[?#])/i;
-const videoExtension = /\.(?:mp4|m4v|webm|ogv|mov)(?:$|[?#])/i;
-const hlsExtension = /\.m3u8(?:$|[?#])/i;
-const videoStream = url => videoExtension.test(url) || hlsExtension.test(url);
 const publisherVideoPage = url => /^https:\/\/(?:www\.)?bjnews\.com\.cn\/detail\/\d+\.html(?:$|[?#])/i.test(url);
 const publisherHls = url => /^https:\/\/media\.bjnews\.com\.cn\/video\//i.test(url) && hlsExtension.test(url);
 

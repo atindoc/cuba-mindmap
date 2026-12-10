@@ -38,13 +38,13 @@
             <div id="project-maps"></div>
             <div class="project-actions">
               <div id="project-delete-slot"></div>
-              <button id="import-project" type="button"><span data-icon="projectImport"></span>导入项目</button>
-              <button id="export-menu" type="button" aria-expanded="false" aria-controls="export-formats"><span data-icon="projectExport"></span>导出项目</button>
+              <button id="export-menu" type="button" aria-expanded="false" aria-controls="export-formats"><span data-icon="download"></span>导出</button>
               <div id="export-formats" hidden>
                 <button id="export-md" type="button">Markdown (.md)</button>
                 <button id="export-json" type="button">JSON (.json)</button>
                 <button id="export-cuba" type="button">Cuba 项目 (.cuba)</button>
               </div>
+              <button id="import-project" type="button"><span data-icon="upload"></span>导入</button>
               <button id="rename-project" type="button" aria-haspopup="dialog" aria-controls="rename-project-dialog"><span data-icon="pen"></span>重命名</button>
             </div>
           </div>
@@ -78,11 +78,8 @@
       <button class="icon-button" id="search-close" aria-label="关闭侧栏" title="关闭侧栏" data-icon="close" type="button" hidden></button>
       <button class="icon-button" aria-label="搜索网页" title="搜索网页" data-icon="search" type="submit"></button>
     </form>
-    <section id="code-preview" aria-labelledby="code-preview-title" hidden>
-      <header>
-        <h2 id="code-preview-title">代码预览</h2>
-        <button id="code-preview-close" type="button" class="icon-button" aria-label="收回代码块" title="收回代码块" data-icon="close"></button>
-      </header>
+    <section id="code-preview" aria-label="代码预览" hidden>
+      <div class="code-preview-grip" title="拖动代码视框" aria-hidden="true"></div>
       <pre tabindex="0" aria-label="代码内容"><code id="code-preview-content"></code></pre>
     </section>
     <div id="sidebar-body" hidden></div>
