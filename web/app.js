@@ -67,6 +67,7 @@ const catalog = globalThis.cubaBlogIndex ?? [];
 const themes = globalThis.cubaThemes ?? {};
 const defaultTheme = 'brutalist';
 const newTextFrame = { minWidth: 154, minHeight: 66, scale: 1.45 };
+const codePreviewLift = 10;
 const STORAGE = 'cuba.workspace.v2';
 const LEGACY = 'cuba.map.v1';
 const colors = ['#a36937', '#547e72', '#845c91', '#ae6658', '#57758f'];
@@ -536,6 +537,27 @@ function clearPath(points, boxes) {
   return points.every((point, i) => !i || !lineBlocked(points[i - 1], point, boxes));
 }
 
+function nearestPortSide({ width, height }, x, y, preferred, hysteresis = 0) {
+  const halfWidth = width / 2, halfHeight = height / 2;
+  const distanceToSide = ([nx, ny]) => pointDistance({ x, y }, {
+    x: nx ? nx * halfWidth : clamp(x, -halfWidth, halfWidth),
+    y: ny ? ny * halfHeight : clamp(y, -halfHeight, halfHeight),
+  });
+  let nearest = preferred, distance = distanceToSide(preferred) - hysteresis;
+  for (const side of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+    const candidate = distanceToSide(side);
+    if (candidate >= distance) continue;
+    nearest = side;
+    distance = candidate;
+  }
+  return nearest;
+}
+
+function portOffset({ width, height }, nx, x, y) {
+  const radius = Math.max(1, (nx ? height : width) / 2 - 4);
+  return clamp((nx ? y : x) / radius, -.9, .9);
+}
+
 function port(item, nx, ny, toward, arrow = false, offset) {
   const { node, width, height } = item;
   const clearance = arrow ? 4 : 1;
@@ -598,6 +620,40 @@ function roundedRoute(path) {
   commands.push(['lineTo', end.x, end.y]);
   samples.push(end);
   return { commands, samples };
+}
+
+function smoothDetour(a, path, b, boxes) {
+  const startLead = Math.min(4, pointDistance(a, path[0]));
+  const endLead = Math.min(14, pointDistance(b, path.at(-1)));
+  const start = { x: a.x + a.nx * startLead, y: a.y + a.ny * startLead };
+  const end = { x: b.x + b.nx * endLead, y: b.y + b.ny * endLead };
+  const points = simplifyRoute([start, ...path, end]);
+  if (points.length < 2) return null;
+  const handles = points.map((point, index) => {
+    const previous = points[index - 1], next = points[index + 1];
+    if (!previous) return { x: a.nx, y: a.ny, length: pointDistance(point, next) };
+    if (!next) return { x: -b.nx, y: -b.ny, length: pointDistance(previous, point) };
+    const before = pointDistance(previous, point), after = pointDistance(point, next);
+    const x = (point.x - previous.x) / before + (next.x - point.x) / after;
+    const y = (point.y - previous.y) / before + (next.y - point.y) / after;
+    const magnitude = Math.hypot(x, y) || 1;
+    return { x: x / magnitude, y: y / magnitude, length: Math.min(before, after) };
+  });
+  for (const tension of [.65, .42, .25]) {
+    const commands = [['lineTo', start.x, start.y]];
+    const samples = [a, start];
+    for (let i = 1; i < points.length; i++) {
+      const from = points[i - 1], to = points[i];
+      const first = handles[i - 1], last = handles[i];
+      const c1 = { x: from.x + first.x * first.length * tension, y: from.y + first.y * first.length * tension };
+      const c2 = { x: to.x - last.x * last.length * tension, y: to.y - last.y * last.length * tension };
+      commands.push(['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, to.x, to.y]);
+      samples.push(...cubicSamples(from, c1, c2, to).slice(1));
+    }
+    samples.push(b);
+    if (clearPath(samples, boxes)) return { a, b, samples, commands: [...commands, ['lineTo', b.x, b.y]] };
+  }
+  return null;
 }
 
 function gridRoute(start, goal, boxes) {
@@ -687,7 +743,8 @@ function simplifyRoute(path) {
     const last = compact.at(-1);
     const before = compact.at(-2);
     if (last && pointDistance(point, last) < .1) continue;
-    if (before && ((before.x === last.x && last.x === point.x) || (before.y === last.y && last.y === point.y))) compact.pop();
+    if (before && ((before.x === last.x && last.x === point.x && (last.y - before.y) * (point.y - last.y) > 0) ||
+        (before.y === last.y && last.y === point.y && (last.x - before.x) * (point.x - last.x) > 0))) compact.pop();
     compact.push(point);
   }
   return compact;
@@ -754,6 +811,8 @@ function chooseRoute(edge, from, to) {
     if (!start || !end) continue;
     const path = gridRoute(start, end, endpoints);
     if (!path) continue;
+    const spline = smoothDetour(a, path, b, endpoints);
+    if (spline) return spline;
     const rounded = roundedRoute(path);
     const smooth = clearPath(rounded.samples, endpoints);
     return { a, b, samples: [a, ...(smooth ? rounded.samples : path), b], commands: [
@@ -1490,18 +1549,20 @@ function branchTarget(point) {
 }
 
 function aimBranch(point, item = branchTarget(point)) {
+  const previous = branchLink.target === item?.node.id ? branchLink.edge.endPort : null;
   branchLink.target = item?.node.id;
   if (!item) { branchLink.point = point; return; }
-  // Aim at the approaching side, even when the pointer is already inside.
   const origin = byId(branchLink.from);
-  const dx = (point.x - item.node.x) / item.width;
-  const dy = (point.y - item.node.y) / item.height;
-  const horizontal = Math.abs(dx) >= Math.abs(dy);
-  const nx = horizontal ? Math.sign(dx || origin.x - item.node.x) || 1 : 0;
-  const ny = horizontal ? 0 : Math.sign(dy) || 1;
+  const dx = point.x - item.node.x, dy = point.y - item.node.y;
+  const fromX = origin.x - item.node.x, fromY = origin.y - item.node.y;
+  const approach = Math.abs(fromX / item.width) >= Math.abs(fromY / item.height)
+    ? [Math.sign(fromX) || 1, 0] : [0, Math.sign(fromY) || 1];
+  const [nx, ny] = nearestPortSide(item, dx, dy, previous ?? approach, previous ? 3 / view.scale : 0);
+  const offset = portOffset(item, nx, dx, dy);
   branchLink.edge.to = item.node.id;
   branchLink.edge.endPort = [nx, ny];
-  branchLink.point = port(item, nx, ny, point, true, 0);
+  branchLink.edge.endOffset = offset;
+  branchLink.point = port(item, nx, ny, point, true, offset);
 }
 
 function finishBranchLink(id, point) {
@@ -1533,8 +1594,8 @@ function finishBranchLink(id, point) {
   routeCache.delete(link.edge.id);
   const added = connect(link.from, id);
   if (added) {
-    const { startPort, startPortPinned, endPort } = link.edge;
-    Object.assign(added, { startSide: link.side, startPort, startPortPinned, endPort });
+    const { startPort, startPortPinned, endPort, endOffset } = link.edge;
+    Object.assign(added, { startSide: link.side, startPort, startPortPinned, endPort, endOffset });
     persist();
   }
   selectNode(id);
@@ -1704,6 +1765,10 @@ function canHoldAttachments(node) {
   return node && !node.media && !node.content?.web && !node.content?.code;
 }
 
+function collectedScale(value) {
+  return Number.isFinite(value) ? clamp(value, .4, 2.3) : 1;
+}
+
 function photoOwner(node) {
   const ownerId = node?.media?.kind === 'image' ? node.media.ownerId
     : node?.content?.code ? node.content.code.ownerId : null;
@@ -1731,6 +1796,7 @@ function layoutPhotos() {
       (item.node.media?.kind === 'image' || Boolean(item.node.content?.code)));
     item.element.classList.toggle('pulled-photo', open);
     item.element.classList.toggle('code-previewed', previewed);
+    item.element.style.translate = previewed ? '0 -' + codePreviewLift + 'px' : '';
     if (collected && code) {
       item.element.setAttribute('aria-controls', codePreview.id);
       item.element.setAttribute('aria-expanded', String(previewed));
@@ -1744,7 +1810,7 @@ function layoutPhotos() {
       continue;
     }
     if (!rows.has(owner.id)) rows.set(owner.id, []);
-    rows.get(owner.id).push({ photo: item, open, code });
+    rows.get(owner.id).push({ photo: item, open, code, previewed });
   }
   for (const [id, photos] of rows) {
     const anchor = nodes.get(id);
@@ -1767,9 +1833,10 @@ function layoutPhotos() {
       // Cells keep fixed slots even while one photo is pulled out, so the open
       // photo grows around its own center. The left photo of a row no longer
       // slides sideways (and looks enormous) when the row re-centers.
-      const rowWidth = cellWidth * batch.length + (batch.length - 1) * gap;
+      const slots = batch.map(({ photo }) => cellWidth * Math.max(1, collectedScale(photo.node.attachmentScale)));
+      const rowWidth = slots.reduce((sum, width) => sum + width, 0) + (batch.length - 1) * gap;
       let columnLeft = x - rowWidth / 2;
-      const row = batch.map(({ photo, open, code }) => {
+      const row = batch.map(({ photo, open, code, previewed }, column) => {
         // Pulling a photo out of a row should feel like picking it up: clearly
         // larger than its own cell, while still staying close to the card's
         // width so it does not swamp the node it belongs to.
@@ -1777,7 +1844,8 @@ function layoutPhotos() {
           ? Math.min(anchor.width * 1.1, Math.max(cellWidth * 1.45, stackWidth * 1.3))
           : cellWidth;
         const availableHeight = Math.max(anchor.width * 1.6, anchor.height * 1.2) * (open ? 1.15 : 1);
-        const scale = code ? Math.min(1, availableWidth / photo.width) : Math.min(availableWidth / photo.width, availableHeight / photo.height);
+        const fitted = code ? Math.min(1, availableWidth / photo.width) : Math.min(availableWidth / photo.width, availableHeight / photo.height);
+        const scale = fitted * collectedScale(photo.node.attachmentScale);
         const width = photo.width * scale, height = photo.height * scale;
         // Every photo slips behind the card's top edge so even a wide row
         // reads as collected into the node, but only a shallow sliver is
@@ -1785,19 +1853,20 @@ function layoutPhotos() {
         // touching the card is tucked; rows stacked above keep clear.
         const tuck = !open && index === 0 ? Math.min(height * .16, anchor.height * .32) : 0;
         const caption = open ? visibleCaptionHeight(photo) * scale : 0;
-        const center = columnLeft + cellWidth / 2;
-        columnLeft += cellWidth + gap;
+        const center = columnLeft + slots[column] / 2;
+        columnLeft += slots[column] + gap;
         const imageBottom = bottom - (open ? gap : 0) + tuck;
         const imageTop = imageBottom - height - caption;
-        return { photo, open, center, scale, width, height, tuck, imageTop, imageBottom };
+        return { photo, open, previewed, center, scale, width, height, tuck, imageTop, imageBottom };
       });
       let top = bottom;
-      for (const { photo, open, center, scale, width, height, tuck, imageTop, imageBottom } of row) {
+      for (const { photo, open, previewed, center, scale, width, height, tuck, imageTop, imageBottom } of row) {
         photo.element.style.left = center - photo.width / 2 + 'px';
         photo.element.style.top = imageTop + 'px';
         photo.element.style.transform = 'scale(' + scale + ')';
         photo.element.style.zIndex = open ? '30' : '2';
-        photo.photoBounds = { left: center - width / 2, right: center + width / 2, top: imageTop, bottom: imageBottom - tuck };
+        const lift = previewed ? codePreviewLift : 0;
+        photo.photoBounds = { left: center - width / 2, right: center + width / 2, top: imageTop - lift, bottom: imageBottom - tuck - lift };
         top = Math.min(top, imageTop);
       }
       bottom = top - gap;
@@ -2498,13 +2567,11 @@ function coveredAttachmentOwner(attachment, ignored) {
   for (const item of nodes.values()) {
     if (!canHoldAttachments(item.node) || item.element.hidden || ignored.has(item.node.id)) continue;
     const dx = Math.abs(node.x - item.node.x), dy = Math.abs(node.y - item.node.y);
-    // Require substantial overlap near the middle of the attachment, even
-    // if the pointer is outside the node because the card was grabbed off-center.
-    if (dx > width * .35 || dy > height * .35) continue;
-    const overlapWidth = Math.min(width, item.width, (width + item.width) / 2 - dx);
-    const overlapHeight = Math.min(height, item.height, (height + item.height) / 2 - dy);
-    if (overlapWidth * overlapHeight < item.width * item.height * .7) continue;
-    const distance = Math.hypot(dx / width, dy / height);
+    const overlapWidth = Math.max(0, Math.min(width, item.width, (width + item.width) / 2 - dx));
+    const overlapHeight = Math.max(0, Math.min(height, item.height, (height + item.height) / 2 - dy));
+    // Use the smaller card so a cropped picture can be collected by a wide node.
+    if (overlapWidth * overlapHeight < Math.min(width * height, item.width * item.height) * .3) continue;
+    const distance = Math.hypot(dx / (width + item.width), dy / (height + item.height));
     if (distance < best) { owner = item.node.id; best = distance; }
   }
   return owner;
@@ -2524,13 +2591,18 @@ for (const side of ['n', 's', 'w', 'e', 'nw', 'ne', 'sw', 'se']) {
 }
 
 function drawResizeFrame(item) {
+  const attachment = item?.photoBounds;
+  resizeFrame.classList.toggle('attachment-resize', Boolean(attachment));
   resizeFrame.hidden = !item || item.element.hidden || Boolean(item.element.dataset.imagePending) || Boolean(edit || multiple.size || selectionMode ||
-    branchLink || cropEdit || photoOwner(item.node) || (drag?.moved && !drag.resize));
+    branchLink || cropEdit || (photoOwner(item.node) && !attachment) || (drag?.moved && !drag.resize));
   if (resizeFrame.hidden) return;
+  const left = attachment?.left ?? item.node.x - item.width / 2;
+  const top = attachment?.top ?? item.node.y - item.height / 2;
+  const width = attachment ? attachment.right - left : item.width;
+  const height = attachment ? attachment.bottom - top : item.height;
   Object.assign(resizeFrame.style, {
-    left: view.x + (item.node.x - item.width / 2) * view.scale + 'px',
-    top: view.y + (item.node.y - item.height / 2) * view.scale + 'px',
-    width: item.width * view.scale + 'px', height: item.height * view.scale + 'px',
+    left: view.x + left * view.scale + 'px', top: view.y + top * view.scale + 'px',
+    width: width * view.scale + 'px', height: height * view.scale + 'px',
   });
 }
 
@@ -2566,6 +2638,15 @@ function resizeFromBorder(state, dx, dy) {
   const horizontal = side.includes('w') ? -1 : Number(side.includes('e'));
   const vertical = side.includes('n') ? -1 : Number(side.includes('s'));
   const node = item.node;
+  if (state.attachment) {
+    const { bounds, previousScale } = state.attachment;
+    const right = (bounds.right - bounds.left) / 2;
+    const up = bounds.top - bounds.bottom;
+    const change = (right * dx + up * dy) / (right * right + up * up);
+    node.attachmentScale = collectedScale(collectedScale(previousScale) * (1 + change));
+    draw();
+    return;
+  }
   if (node.media) {
     const ratio = (height - videoDetailsHeight(node.media.info)) / width;
     const change = horizontal && vertical ? (horizontal * dx + vertical * dy * ratio) / (1 + ratio * ratio)
@@ -2604,6 +2685,10 @@ board.addEventListener('pointerdown', event => {
     drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY, scale: view.scale,
       resize: { item, side, width, height, x: node.x, y: node.y,
         previous: node.media ? { width: node.media.width, height: node.media.height, captionWidth: node.media.captionWidth } : node.frameSize } };
+    if (item.photoBounds) {
+      drag.resize.attachment = { bounds: item.photoBounds, previousScale: node.attachmentScale };
+      board.classList.add('grabbing');
+    }
     board.setPointerCapture(event.pointerId);
     focusBoard();
     return;
@@ -2683,24 +2768,10 @@ function moveEdgePort(state, point) {
   const { node, width, height } = state.item;
   const x = state.endpoint.x + point.x - state.point.x - node.x;
   const y = state.endpoint.y + point.y - state.point.y - node.y;
-  const halfWidth = width / 2, halfHeight = height / 2;
-  const distanceToSide = ([nx, ny]) => pointDistance({ x, y }, {
-    x: nx ? nx * halfWidth : clamp(x, -halfWidth, halfWidth),
-    y: ny ? ny * halfHeight : clamp(y, -halfHeight, halfHeight),
-  });
   const hysteresis = Math.min(5 / view.scale, Math.min(width, height) * .14);
-  let nearest = state.port, distance = distanceToSide(nearest) - hysteresis;
-  for (const side of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-    const candidate = distanceToSide(side);
-    if (candidate >= distance) continue;
-    nearest = side;
-    distance = candidate;
-  }
-  state.port = nearest;
-  const horizontal = Boolean(nearest[0]);
-  const radius = Math.max(1, (horizontal ? halfHeight : halfWidth) - 4);
-  state.edge[state.portKey] = nearest;
-  state.edge[state.offsetKey] = clamp((horizontal ? y : x) / radius, -.9, .9);
+  state.port = nearestPortSide(state.item, x, y, state.port, hysteresis);
+  state.edge[state.portKey] = state.port;
+  state.edge[state.offsetKey] = portOffset(state.item, state.port[0], x, y);
   state.corner = previewCornerPort(state.item, x, y, state.portKey === 'endPort');
   if (state.portKey === 'startPort') state.edge.startPortPinned = true;
 }
@@ -2800,7 +2871,8 @@ function moveDrag(event) {
         const item = nodes.get(node.id);
         drag.target = event.shiftKey
           ? photoDropOwner(cursor, drag.positions) ?? photoDropOwner(node, drag.positions, item)
-          : photoDropOwner(cursor, drag.positions, null, 0) ?? coveredAttachmentOwner(item, drag.positions);
+          : photoDropOwner(cursor, drag.positions, null, 0) ?? coveredAttachmentOwner(item, drag.positions) ??
+            photoDropOwner(cursor, drag.positions, null, 10 / view.scale);
       } else if (event.shiftKey && !map.edges.some(edge => edge.pack && (edge.to === node.id || edge.from === node.id))) {
         const target = hitNode(cursor.x, cursor.y, drag.positions);
         if (target && !edgeBetween(node.id, target)) drag.target = target;
@@ -2834,16 +2906,22 @@ function endDrag(event, cancel = false) {
   }
   if (drag?.id !== event.pointerId) return;
   if (drag.resize) {
-    const { item, previous, x, y } = drag.resize;
+    const { item, previous, x, y, attachment } = drag.resize;
     const node = item.node;
     const moved = drag.moved;
     drag = null;
+    if (attachment) board.classList.remove('grabbing');
     if (board.hasPointerCapture(event.pointerId)) board.releasePointerCapture(event.pointerId);
     if (cancel && moved) {
-      if (node.media) Object.assign(node.media, previous);
-      else if (previous) node.frameSize = previous;
-      else delete node.frameSize;
-      Object.assign(node, { x, y });
+      if (attachment) {
+        if (attachment.previousScale === undefined) delete node.attachmentScale;
+        else node.attachmentScale = attachment.previousScale;
+      } else {
+        if (node.media) Object.assign(node.media, previous);
+        else if (previous) node.frameSize = previous;
+        else delete node.frameSize;
+        Object.assign(node, { x, y });
+      }
     } else if (moved) persist();
     preventClick = true;
     setTimeout(() => { preventClick = false; }, 0);
@@ -2899,7 +2977,7 @@ function endDrag(event, cancel = false) {
   render();
 }
 window.addEventListener('pointermove', event => {
-  if (drag?.id === event.pointerId && drag.node && event.pointerType === 'mouse' && !(event.buttons & 1)) {
+  if (drag?.id === event.pointerId && (drag.node || drag.resize?.attachment) && event.pointerType === 'mouse' && !(event.buttons & 1)) {
     // The mouse may return to the window after being released elsewhere.
     endDrag(event);
   } else moveDrag(event);
@@ -2911,7 +2989,7 @@ window.addEventListener('pointerup', event => {
 window.addEventListener('pointercancel', event => endDrag(event, true));
 board.addEventListener('lostpointercapture', event => {
   if (event.target !== board) return;
-  if (drag?.id === event.pointerId && drag.node && drag.moved) {
+  if (drag?.id === event.pointerId && ((drag.node && drag.moved) || drag.resize?.attachment)) {
     // Window-level listeners can still finish a card drag after capture is lost.
     if (!event.buttons) endDrag(event);
   } else endDrag(event, true);

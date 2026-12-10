@@ -543,7 +543,6 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
   transform-origin: 50% 0;
   transition: transform .18s ease, top .18s ease, translate .18s ease-out;
 }
-.map-node.code-previewed { translate: 0 -10px; }
 @media (prefers-reduced-motion: reduce) {
   .map-node.code-card.collected-photo { transition: none; }
 }
@@ -685,6 +684,15 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   width: 10px; height: 10px; cursor: nwse-resize;
 }
 #node-resize-frame :is([data-side="ne"],[data-side="sw"]) { cursor: nesw-resize; }
+#node-resize-frame.attachment-resize > :not([data-side="ne"]) { display: none; }
+#node-resize-frame.attachment-resize > [data-side="ne"] {
+  width: 14px; height: 14px; top: -7px; right: -7px;
+  border: 1px solid var(--canvas-tool); border-radius: 3px; background: var(--canvas-paper);
+}
+#node-resize-frame.attachment-resize > [data-side="ne"]::after {
+  content: ''; position: absolute; inset: 3px; border-top: 1.5px solid var(--canvas-tool);
+  border-right: 1.5px solid var(--canvas-tool);
+}
 .map-node.media.collected-photo, .collected-photo .media-frame { border: 0; background: transparent; box-shadow: none; }
 
 .map-node.media.collected-photo .media-frame { border: 1px solid #fffaf0a6; box-shadow: 0 1px 1px #2c241f44, 1px 3px 6px #211a174a; }
