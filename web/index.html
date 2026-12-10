@@ -8,11 +8,6 @@
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./theme/scenes.css">
-  <style>
-    /* 在线版：搜索框下面那条线用淡墨，不要纯黑那么重（桌面版保持原样）。
-       色值与工具栏禁用图标完全一致：图标墨色以 38% 不透明度画在当前纸面上。 */
-    .search-form { border-bottom-color: color-mix(in srgb, var(--canvas-tool, var(--theme-ink, #625143)) 38%, var(--paper)); }
-  </style>
   <script src="./theme/presets.js" defer></script>
   <script src="./theme/custom.js" defer></script>
   <script src="./theme/fractals.js" defer></script>
@@ -43,13 +38,14 @@
             <div id="project-maps"></div>
             <div class="project-actions">
               <div id="project-delete-slot"></div>
-              <button id="import-project" type="button"><span data-icon="upload"></span>导入项目</button>
-              <button id="export-menu" type="button" aria-expanded="false" aria-controls="export-formats"><span data-icon="download"></span>导出</button>
+              <button id="import-project" type="button"><span data-icon="projectImport"></span>导入项目</button>
+              <button id="export-menu" type="button" aria-expanded="false" aria-controls="export-formats"><span data-icon="projectExport"></span>导出项目</button>
               <div id="export-formats" hidden>
                 <button id="export-md" type="button">Markdown (.md)</button>
                 <button id="export-json" type="button">JSON (.json)</button>
                 <button id="export-cuba" type="button">Cuba 项目 (.cuba)</button>
               </div>
+              <button id="rename-project" type="button" aria-haspopup="dialog" aria-controls="rename-project-dialog"><span data-icon="pen"></span>重命名</button>
             </div>
           </div>
           <input id="workspace-file" type="file" accept=".cuba,.json,application/json" hidden>
@@ -76,14 +72,32 @@
     <button class="icon-button" id="recenter" aria-label="回到编辑中心" title="回到编辑中心" data-icon="locate"></button>
   </main>
 
-  <aside id="sidebar" aria-label="搜索">
+  <aside id="sidebar" aria-label="搜索与预览">
     <form id="search-form" class="search-form">
       <input id="search" aria-label="搜索网页" type="search" autocomplete="off">
       <button class="icon-button" id="search-close" aria-label="关闭侧栏" title="关闭侧栏" data-icon="close" type="button" hidden></button>
       <button class="icon-button" aria-label="搜索网页" title="搜索网页" data-icon="search" type="submit"></button>
     </form>
+    <section id="code-preview" aria-labelledby="code-preview-title" hidden>
+      <header>
+        <h2 id="code-preview-title">代码预览</h2>
+        <button id="code-preview-close" type="button" class="icon-button" aria-label="收回代码块" title="收回代码块" data-icon="close"></button>
+      </header>
+      <pre tabindex="0" aria-label="代码内容"><code id="code-preview-content"></code></pre>
+    </section>
     <div id="sidebar-body" hidden></div>
   </aside>
+
+  <dialog id="rename-project-dialog" aria-labelledby="rename-project-title">
+    <form method="dialog" class="dialog-heading">
+      <h1 id="rename-project-title">重命名项目</h1>
+      <button type="submit" class="icon-button" aria-label="取消重命名" title="取消" data-icon="close"></button>
+    </form>
+    <form id="rename-project-form" class="inline-form">
+      <input id="project-title-input" aria-label="项目名称" maxlength="220" pattern=".*\S.*" required autofocus>
+      <button class="form-button" type="submit">保存</button>
+    </form>
+  </dialog>
 
   <dialog id="key-dialog" class="shortcut-dialog">
     <form method="dialog" class="dialog-heading"><h1>快捷键</h1><button class="icon-button" aria-label="关闭" data-icon="close"></button></form>

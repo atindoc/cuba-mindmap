@@ -41,6 +41,8 @@ const icons = {
   keyboard: '<rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M6.5 9h.1m3.5 0h.1m3.6 0h.1m3.6 0h.1M6.5 12.5h.1m3.5 0h.1m3.6 0h.1m3.6 0h.1M8 15.5h8"/>',
   download: '<path d="M12 3v12m-4-4 4 4 4-4M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/>',
   upload: '<path d="M12 21V9m-4 4 4-4 4 4M5 5V4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v1"/>',
+  projectImport: '<path d="M10 3h5l4 4v13a1 1 0 0 1-1 1h-7M15 3v4h4M3 13h11m-4-4 4 4-4 4"/>',
+  projectExport: '<path d="M10 3h5l4 4v13a1 1 0 0 1-1 1h-7M15 3v4h4M14 13H3m4-4-4 4 4 4"/>',
   plus: '<path d="M5 12h14m-7-7v14"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   external: '<path d="M14 4h6v6m0-6-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
@@ -56,6 +58,8 @@ document.querySelectorAll('[data-icon]').forEach(element => {
 const $ = id => document.getElementById(id);
 const onlineEdition = !window.webkit?.messageHandlers?.cuba && ['http:', 'https:'].includes(location.protocol);
 const board = $('board');
+const codePreview = $('code-preview');
+const codePreviewContent = $('code-preview-content');
 const layer = $('node-layer');
 const photoLayer = $('collected-photo-layer');
 const ink = $('ink');
@@ -167,6 +171,7 @@ let hoveredBranchNode = null;
 let branchLink = null;
 let returningBranch = null;
 let pulledPhoto = null;
+let displayedCode = null;
 let activeTag = null;
 let selectionTarget = null;
 const multiple = new Set();
@@ -184,6 +189,7 @@ const undoStack = [];
 const redoStack = [];
 let edit = null;
 let historyBaseline = projectState();
+let pastePointer = null;
 let pendingDelete = null;
 let clipboard = null;
 let capturingKey = null;
@@ -1257,24 +1263,24 @@ function edgeAt(event) {
   return found;
 }
 
-const photoFeedback = new Map();
+const dropFeedback = new Map();
 let feedbackFrame = 0;
-function photoTargetScale(item) {
+function dropTargetScale(item) {
   const id = item.node.id;
-  const hovered = drag?.node?.media?.kind === 'image' && drag.target === id;
-  let state = photoFeedback.get(id);
+  const hovered = drag?.target === id;
+  let state = dropFeedback.get(id);
   if (!hovered && !state) return 1;
   const now = performance.now();
   if (!state) {
     state = { from: 1, to: 1, start: now, scale: 1 };
-    photoFeedback.set(id, state);
+    dropFeedback.set(id, state);
   }
   const target = hovered ? 1.065 : 1;
   if (target !== state.to) Object.assign(state, { from: state.scale, to: target, start: now });
   const t = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : Math.min(1, (now - state.start) / 150);
   state.scale = state.to + (state.from - state.to) * (1 - t) ** 3;
   if (t < 1 && !feedbackFrame) feedbackFrame = requestAnimationFrame(() => { feedbackFrame = 0; draw(); });
-  if (t === 1 && !hovered) photoFeedback.delete(id);
+  if (t === 1 && !hovered) dropFeedback.delete(id);
   return state.scale;
 }
 
@@ -1294,7 +1300,7 @@ function draw() {
   }
   for (const item of nodes.values()) {
     if (!isVisible(item.node.id) || photoOwner(item.node) || item.element.dataset.imagePending) continue;
-    const scale = photoTargetScale(item);
+    const scale = dropTargetScale(item);
     item.element.style.scale = scale === 1 ? '' : String(scale);
     ctx.save();
     if (scale !== 1) {
@@ -1552,8 +1558,7 @@ function drawBranchGuide(link) {
   const anchor = port(start, side, 0, point, false, 0);
   const reach = Math.min(175, pointDistance(anchor, point) * .46);
   const tip = 7 / view.scale, wing = 4.5 / view.scale;
-  const theme = selectedTheme();
-  ctx.strokeStyle = theme ? theme.ink[side === -1 ? 1 : 0] : side === -1 ? '#7561bd' : '#128477';
+  ctx.strokeStyle = selectedTheme()?.text ?? (canvasPaper() === 'dark' ? '#e7dccd' : '#625143');
   ctx.globalAlpha = link.opacity ?? .88;
   ctx.lineWidth = 1.9 / view.scale;
   ctx.beginPath();
@@ -1571,6 +1576,7 @@ function drawBranchGuide(link) {
   ctx.globalAlpha = 1;
 }
 board.addEventListener('pointermove', event => {
+  if (event.pointerType !== 'touch') pastePointer = { clientX: event.clientX, clientY: event.clientY };
   if (!branchLink) {
     if (drag || edit || event.pointerType === 'touch' || event.target.closest('#branch-direction')) return;
     let next = event.target.closest('[data-node]')?.dataset.node ?? null;
@@ -1594,6 +1600,7 @@ board.addEventListener('pointermove', event => {
 });
 
 board.addEventListener('pointerleave', () => {
+  pastePointer = null;
   hoveredBranchNode = null;
   drawBranchDirection();
 });
@@ -1675,24 +1682,36 @@ function photoOwner(node) {
 
 function layoutPhotos() {
   const rows = new Map();
+  let preview = null;
   for (const item of nodes.values()) {
     item.photoBounds = null;
     if (!isVisible(item.node.id)) continue;
     const owner = photoOwner(item.node);
     const detaching = drag?.moved && drag.node === item.node && !drag.groupMove;
     const collected = Boolean(owner && !detaching);
-    const open = collected && pulledPhoto === item.node.id;
+    const code = Boolean(item.node.content?.code);
+    const open = collected && (code ? edit?.id === item.node.id : pulledPhoto === item.node.id);
+    const previewed = collected && code && !open && pulledPhoto === item.node.id;
+    if (previewed) preview = item.node;
     const destination = collected && !open ? photoLayer : layer;
     if (item.element.parentNode !== destination) destination.append(item.element);
     item.element.classList.toggle('collected-photo', collected);
     item.element.classList.toggle('pulled-photo', open);
+    item.element.classList.toggle('code-previewed', previewed);
+    if (collected && code) {
+      item.element.setAttribute('aria-controls', codePreview.id);
+      item.element.setAttribute('aria-expanded', String(previewed));
+    } else if (item.element.hasAttribute('aria-controls')) {
+      item.element.removeAttribute('aria-controls');
+      item.element.removeAttribute('aria-expanded');
+    }
     if (!collected) {
       item.element.style.transform = '';
       item.element.style.zIndex = item.node.id === selected ? '4' : '3';
       continue;
     }
     if (!rows.has(owner.id)) rows.set(owner.id, []);
-    rows.get(owner.id).push(item);
+    rows.get(owner.id).push({ photo: item, open, code });
   }
   for (const [id, photos] of rows) {
     const anchor = nodes.get(id);
@@ -1717,9 +1736,7 @@ function layoutPhotos() {
       // slides sideways (and looks enormous) when the row re-centers.
       const rowWidth = cellWidth * batch.length + (batch.length - 1) * gap;
       let columnLeft = x - rowWidth / 2;
-      const row = batch.map(photo => {
-        const open = pulledPhoto === photo.node.id;
-        const code = Boolean(photo.node.content?.code);
+      const row = batch.map(({ photo, open, code }) => {
         // Pulling a photo out of a row should feel like picking it up: clearly
         // larger than its own cell, while still staying close to the card's
         // width so it does not swamp the node it belongs to.
@@ -1753,6 +1770,7 @@ function layoutPhotos() {
       bottom = top - gap;
     }
   }
+  updateCodePreview(preview);
 }
 
 function isVisible(id) {
@@ -1760,7 +1778,8 @@ function isVisible(id) {
 }
 
 function updateFocusView() {
-  const root = focusMode && (byId(selected) ?? byId(focusModeNode) ?? editFocus());
+  const selection = byId(selected);
+  const root = focusMode && (photoOwner(selection) ?? selection ?? byId(focusModeNode) ?? editFocus());
   focusModeNode = root?.id ?? null;
   let next = null;
   if (root) {
@@ -2356,6 +2375,7 @@ board.addEventListener('click', event => {
       render();
     }
   } else if (edge) {
+    pulledPhoto = null;
     clearMultiple();
     clickAnchor = null;
     finishEdit();
@@ -2381,7 +2401,7 @@ board.addEventListener('dblclick', event => {
     finishEdit(false, false, true);
     const node = byId(id);
     if (!node) return;
-    if (photoOwner(node)) pulledPhoto = id;
+    if (photoOwner(node) && !node.content?.code) pulledPhoto = id;
     selectNode(id);
     // Double-click commits a pasted draft with its whole content; a second
     // double-click then edits it like any other node.
@@ -2505,6 +2525,7 @@ function resizeFromBorder(state, dx, dy) {
 }
 
 board.addEventListener('pointerdown', event => {
+  if (event.pointerType !== 'touch') pastePointer = { clientX: event.clientX, clientY: event.clientY };
   if (event.button !== 0 && event.button !== 1) return;
   if (branchLink || drag || edgeDrag) return;
   const side = event.target.closest('#node-resize-frame [data-side]')?.dataset.side ||
@@ -2716,11 +2737,16 @@ function moveDrag(event) {
     }
     const image = node.media?.kind === 'image';
     const collectable = image || Boolean(node.content?.code);
-    const packed = !collectable && map.edges.some(edge => edge.pack && (edge.to === node.id || edge.from === node.id));
-    const target = drag.groupMove || drag.draftTitle || packed ? null : collectable
-      ? photoDropOwner(cursor, drag.positions) ?? photoDropOwner(node, drag.positions, nodes.get(node.id))
-      : hitNode(cursor.x, cursor.y, drag.positions);
-    drag.target = !collectable && edgeBetween(node.id, target) ? null : target;
+    // Moving a card is independent of linking or collecting it on another node.
+    drag.target = null;
+    if (event.shiftKey && !drag.groupMove && !drag.draftTitle) {
+      if (collectable) {
+        drag.target = photoDropOwner(cursor, drag.positions) ?? photoDropOwner(node, drag.positions, nodes.get(node.id));
+      } else if (!map.edges.some(edge => edge.pack && (edge.to === node.id || edge.from === node.id))) {
+        const target = hitNode(cursor.x, cursor.y, drag.positions);
+        if (target && !edgeBetween(node.id, target)) drag.target = target;
+      }
+    }
   } else {
     const time = performance.now();
     const last = drag.pan;
@@ -2765,7 +2791,8 @@ function endDrag(event, cancel = false) {
     render();
     return;
   }
-  const { node, target, moved, lasso, base, positions, groupMove, pan, draftTitle } = drag;
+  const { node, moved, lasso, base, positions, groupMove, pan, draftTitle } = drag;
+  const target = event.type === 'pointerup' ? drag.target : null;
   if (node && moved && !cancel && !target) {
     for (const id of drag.endPorts.keys()) {
       const edge = edgeById(id);
@@ -2819,14 +2846,23 @@ function endDrag(event, cancel = false) {
   }
   render();
 }
-window.addEventListener('pointermove', moveDrag);
+window.addEventListener('pointermove', event => {
+  if (drag?.id === event.pointerId && drag.node && event.pointerType === 'mouse' && !(event.buttons & 1)) {
+    // The mouse may return to the window after being released elsewhere.
+    endDrag(event);
+  } else moveDrag(event);
+});
 window.addEventListener('pointerup', event => {
   if (drag?.moved || edgeDrag?.moved) moveDrag(event);
   endDrag(event);
 });
 window.addEventListener('pointercancel', event => endDrag(event, true));
 board.addEventListener('lostpointercapture', event => {
-  if (event.target === board) endDrag(event, true);
+  if (event.target !== board) return;
+  if (drag?.id === event.pointerId && drag.node && drag.moved) {
+    // Window-level listeners can still finish a card drag after capture is lost.
+    if (!event.buttons) endDrag(event);
+  } else endDrag(event, true);
 });
 board.addEventListener('wheel', event => {
   if (event.target.closest(controls)) return;
@@ -2987,14 +3023,13 @@ const actions = {
       syncSearchBar(true);
       return;
     }
-    search.value = term;
     searchWeb(term);
   },
   findNode() {
     if (byId(selected)) {
       if (panelMode !== 'node-search') {
         hideSidebar(false);
-        search.value = '';
+        setSearchValue('');
         nativeBrowser?.postMessage(JSON.stringify({ closeBrowser: true }));
         sidebarContent('node-search');
         search.setAttribute('aria-label', '搜索脑图节点');
@@ -3002,7 +3037,7 @@ const actions = {
       }
     } else if (panelMode !== 'node-search') {
       hideSidebar(false);
-      search.value = '';
+      setSearchValue('');
       nativeBrowser?.postMessage(JSON.stringify({ closeBrowser: true }));
       sidebarContent('node-search');
       search.setAttribute('aria-label', '搜索脑图节点');
@@ -3126,6 +3161,18 @@ document.addEventListener('keydown', event => {
     }
     return;
   }
+  if (combination === 'Escape' && !codePreview.hidden) {
+    event.preventDefault();
+    closeCodePreview();
+    return;
+  }
+  if (codePreview.contains(event.target)) return;
+  if (combination === 'Escape' && branchLink) {
+    event.preventDefault();
+    cancelBranchLink();
+    focusBoard();
+    return;
+  }
   if ((panelMode === 'content' || panelMode === 'node-search') && combination === 'Escape') {
     event.preventDefault();
     hideSidebar(false);
@@ -3149,7 +3196,6 @@ document.addEventListener('keydown', event => {
   if (combination === 'Escape') {
     if (drag) endDrag({ pointerId: drag.id }, true);
     if (edgeDrag) endDrag({ pointerId: edgeDrag.pointer }, true);
-    if (branchLink) { event.preventDefault(); cancelBranchLink(); return; }
     clickAnchor = null;
     clearMultiple();
     setSelectionMode(false);
@@ -3496,6 +3542,25 @@ $('export-menu').addEventListener('click', () => {
   closeSubmenu('selection-choices', 'selection-menu');
   formats.hidden = false;
   $('export-menu').setAttribute('aria-expanded', 'true');
+});
+const renameProjectDialog = $('rename-project-dialog');
+const projectTitleInput = $('project-title-input');
+$('rename-project').addEventListener('click', () => {
+  finishEdit();
+  projectTitleInput.value = map.title;
+  renameProjectDialog.showModal();
+  projectTitleInput.select();
+});
+$('rename-project-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const title = projectTitleInput.value.trim();
+  if (title && title !== map.title) {
+    map.title = title;
+    persist();
+    render();
+    renderProjects();
+  }
+  renameProjectDialog.close();
 });
 $('other-menu')?.addEventListener('click', () => {
   menu.open = false;
@@ -4025,10 +4090,11 @@ function packSelection() {
 }
 
 const sidebar = $('sidebar-body');
+const searchForm = $('search-form');
 const search = $('search');
 const nativeBrowser = window.webkit?.messageHandlers?.cuba;
 let sentTheme = null;
-if (nativeBrowser) $('search-form').hidden = true;
+if (nativeBrowser) searchForm.hidden = true;
 search.title = searchEngines[searchEngine()];
 let panelMode = null;
 let sourceNode = null;
@@ -4045,6 +4111,15 @@ function syncSearchBar(focus = false) {
   if (nativeBrowser) {
     nativeBrowser.postMessage(JSON.stringify({ searchControls: { mode: panelMode, term: search.value, inherit: Boolean(inheritBlog), focus } }));
   } else if (focus) search.focus();
+}
+
+function updateSearchLine() {
+  searchForm.classList.toggle('has-query', Boolean(search.value.trim()));
+}
+
+function setSearchValue(value) {
+  search.value = value;
+  updateSearchLine();
 }
 
 $('inherit-blog')?.addEventListener('click', () => inheritBlog?.());
@@ -4078,7 +4153,7 @@ function sidebarContent(mode) {
   if (mode !== 'content') sourceNode = null;
   panelMode = mode;
   trackExcerpt = null;
-  $('search-form').dataset.mode = mode;
+  searchForm.dataset.mode = mode;
   search.removeAttribute('placeholder');
   search.setAttribute('aria-label', '搜索网页');
   sidebar.replaceChildren();
@@ -4099,10 +4174,10 @@ function hideSidebar(clearSearch = true) {
   document.body.classList.remove('sidebar-open');
   sidebar.replaceChildren();
   $('search-close').hidden = true;
-  delete $('search-form').dataset.mode;
+  delete searchForm.dataset.mode;
   search.removeAttribute('placeholder');
   search.setAttribute('aria-label', '搜索网页');
-  if (clearSearch) search.value = '';
+  if (clearSearch) setSearchValue('');
   syncSearchBar();
 }
 function actionButton(label, action, iconName) {
@@ -4464,7 +4539,7 @@ function chooseSource(id = selected) {
   selectNode(id);
   hideSidebar(false);
   nativeBrowser?.postMessage(JSON.stringify({ closeBrowser: true }));
-  search.value = '';
+  setSearchValue('');
   const body = sidebarContent('content');
   sourceNode = id;
   renderBlogSection(body, node);
@@ -4714,7 +4789,7 @@ async function searchWeb(term, chosenEngine = searchEngine()) {
   const status = document.createElement('p');
   status.textContent = '正在搜索…';
   body.append(status);
-  search.value = term;
+  setSearchValue(term);
   syncSearchBar();
   const engine = chosenEngine;
   const images = appendSearchImages(term, body, request.signal);
@@ -4886,6 +4961,46 @@ function webTitleRuns(runs) {
   return inheritRunColors(cleaned);
 }
 
+function renderCodeText(element, text) {
+  const ranges = codeCommentRanges(text);
+  if (!ranges.length) {
+    element.textContent = text;
+    return;
+  }
+  const fragment = document.createDocumentFragment();
+  let at = 0;
+  for (const [start, end] of ranges) {
+    if (start > at) fragment.append(text.slice(at, start));
+    const comment = document.createElement('span');
+    comment.className = 'code-comment';
+    comment.textContent = text.slice(start, end);
+    fragment.append(comment);
+    at = end;
+  }
+  if (at < text.length) fragment.append(text.slice(at));
+  element.replaceChildren(fragment);
+}
+
+function updateCodePreview(node) {
+  codePreview.hidden = !node;
+  if (!node) {
+    displayedCode = null;
+    return;
+  }
+  const text = codeText(node);
+  if (displayedCode?.id === node.id && displayedCode.text === text) return;
+  displayedCode = { id: node.id, text };
+  renderCodeText(codePreviewContent, text);
+  codePreviewContent.parentElement.scrollTo(0, 0);
+}
+
+function closeCodePreview() {
+  pulledPhoto = null;
+  draw();
+  focusBoard();
+}
+$('code-preview-close').addEventListener('click', closeCodePreview);
+
 function renderCodeCard(item) {
   const text = codeText(item.node);
   if (!item.codeContent) {
@@ -4894,22 +5009,7 @@ function renderCodeCard(item) {
   }
   if (item.codeText !== text) {
     item.codeText = text;
-    const ranges = codeCommentRanges(text);
-    if (!ranges.length) item.codeContent.textContent = text;
-    else {
-      const fragment = document.createDocumentFragment();
-      let at = 0;
-      for (const [start, end] of ranges) {
-        if (start > at) fragment.append(text.slice(at, start));
-        const comment = document.createElement('span');
-        comment.className = 'code-comment';
-        comment.textContent = text.slice(start, end);
-        fragment.append(comment);
-        at = end;
-      }
-      if (at < text.length) fragment.append(text.slice(at));
-      item.codeContent.replaceChildren(fragment);
-    }
+    renderCodeText(item.codeContent, text);
   }
   if (item.codeContent.parentElement !== item.element) item.element.replaceChildren(item.codeContent);
 }
@@ -5079,10 +5179,14 @@ function updateSearch() {
   imageSearch?.abort();
   if (panelMode === 'web-search') hideSidebar(false);
 }
-search.addEventListener('input', updateSearch);
+search.addEventListener('input', () => {
+  updateSearchLine();
+  updateSearch();
+});
+window.addEventListener('pageshow', updateSearchLine);
 
 function submitSearch(value, commit = true) {
-  search.value = value;
+  setSearchValue(value);
   if (!commit) { updateSearch(); return; }
   const term = value.trim();
   if (!term) return;
@@ -5096,7 +5200,7 @@ function submitSearch(value, commit = true) {
   else searchWeb(term);
 }
 if (nativeBrowser) window.cubaDesktopSearch = submitSearch;
-$('search-form').addEventListener('submit', event => {
+searchForm.addEventListener('submit', event => {
   event.preventDefault();
   if (search.value.trim()) submitSearch(search.value);
   else search.focus();
@@ -5262,6 +5366,8 @@ function renderMedia(item) {
   item.hls = null;
   item.mediaKey = signature;
   const embed = asset.kind === 'video' && videoEmbed(asset.url);
+  const playerURL = embed ? new URL(embed) : null;
+  const bilibili = playerURL?.hostname === 'player.bilibili.com' ? playerURL.searchParams : null;
   const nativeStream = asset.kind === 'video' && nativeBrowser && publisherHls(asset.url) && safeURL(asset.url);
   const providerPlayer = embed || nativeStream || (asset.page && safeURL(asset.url));
   const player = document.createElement(providerPlayer ? 'div' : asset.kind === 'video' ? 'video' : 'img');
@@ -5293,7 +5399,8 @@ function renderMedia(item) {
       if (openNativeBrowser(embed)) return;
       const iframe = document.createElement('iframe');
       iframe.title = labelOf(item.node);
-      iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation');
+      iframe.sandbox.add('allow-scripts', 'allow-same-origin', 'allow-presentation');
+      if (bilibili) iframe.sandbox.add('allow-popups', 'allow-popups-to-escape-sandbox');
       iframe.allow = 'autoplay; fullscreen; picture-in-picture; encrypted-media';
       iframe.referrerPolicy = 'strict-origin-when-cross-origin';
       iframe.src = embed;
@@ -5373,7 +5480,14 @@ function renderMedia(item) {
   toolbar.className = 'media-tools';
   item.mediaTools = toolbar;
   if (asset.kind === 'image') toolbar.append(actionButton('裁切图片', () => openCrop(item), 'crop'));
-  if (asset.kind === 'video' && original) toolbar.append(actionButton('打开原链接', () => openOriginal(original), 'link'));
+  if (bilibili) {
+    const id = bilibili.get('bvid') ?? 'av' + bilibili.get('aid');
+    const watch = new URL('/video/' + id, 'https://www.bilibili.com');
+    if (bilibili.has('p')) watch.searchParams.set('p', bilibili.get('p'));
+    toolbar.append(actionButton('在哔哩哔哩打开，登录后选择清晰度', () => openExternal(watch.href), 'link'));
+  } else if (asset.kind === 'video' && original) {
+    toolbar.append(actionButton('打开原链接', () => openOriginal(original), 'link'));
+  }
   toolbar.hidden = !toolbar.childElementCount;
   const caption = document.createElement('div');
   caption.className = 'media-caption';
@@ -6099,7 +6213,7 @@ function pasteTransfer(transfer, prevent = () => {}, { mapId, point } = pasteDes
     }
   } else if (transfer.getData('text/plain').trim()) {
     prevent();
-    addTextNode(transfer.getData('text/plain'), mapId, point);
+    addTextNode(transfer.getData('text/plain'), mapId, pastePointer ? worldPoint(pastePointer) : point);
   } else if (clipboard && !transfer.getData('text/plain')) {
     prevent();
     actions.paste();
