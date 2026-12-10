@@ -39,13 +39,13 @@
             <div class="project-actions">
               <div id="project-delete-slot"></div>
               <button id="export-menu" type="button" aria-expanded="false" aria-controls="export-formats"><span data-icon="download"></span>导出</button>
+              <button id="import-project" type="button"><span data-icon="upload"></span>导入</button>
+              <button id="rename-project" type="button" aria-haspopup="dialog" aria-controls="rename-project-dialog"><span data-icon="pen"></span>重命名</button>
               <div id="export-formats" hidden>
                 <button id="export-md" type="button">Markdown (.md)</button>
                 <button id="export-json" type="button">JSON (.json)</button>
                 <button id="export-cuba" type="button">Cuba 项目 (.cuba)</button>
               </div>
-              <button id="import-project" type="button"><span data-icon="upload"></span>导入</button>
-              <button id="rename-project" type="button" aria-haspopup="dialog" aria-controls="rename-project-dialog"><span data-icon="pen"></span>重命名</button>
             </div>
           </div>
           <input id="workspace-file" type="file" accept=".cuba,.json,application/json" hidden>

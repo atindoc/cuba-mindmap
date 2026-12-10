@@ -252,7 +252,18 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 #export-formats { top: auto; bottom: 35px; width: max-content; }
 #export-formats button { display: block; width: 100%; text-align: left; padding: 7px 9px; border-radius: 5px; }
 #export-formats button:hover, #export-menu[aria-expanded="true"] { background: #f0e7df; }
-.project-actions { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); display: grid; gap: 1px; }
+.project-actions {
+  margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); display: grid; gap: 1px;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(max-content, 1fr);
+}
+.project-actions > div { grid-column: 1 / -1; }
+#project-list .project-actions > button {
+  justify-content: center; gap: 4px; padding-inline: 4px; font-size: 14px; white-space: nowrap;
+}
+#project-list .project-actions > button svg { width: 16px; height: 16px; }
+@media (max-width: 480px) {
+  #project-list { left: 0; top: 100%; width: min(242px, calc(100vw - 22px)); }
+}
 #project-list #export-formats {
   position: static; width: auto; margin: 1px 0 2px; padding: 1px 0;
   background: transparent; border: 0; box-shadow: none;
@@ -557,6 +568,7 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 #sidebar-body .clip-button { width: 22px; height: 22px; padding: 3px; background: #fdf6e3; border: 1px solid #25221c; border-radius: 3px; }
 #sidebar-body .clip-button svg, .blog-tabs .icon-button svg, .blog-reader .icon-button svg { width: 13px; height: 13px; }
 .board.grabbing .map-node[aria-pressed="true"]:not(.collected-photo) { filter: drop-shadow(0 3px 4px #46331a28); }
+.map-node.collecting-attachment { opacity: .72; }
 .media-tools button { color: #59483e; opacity: 1; }
 .media-tools button svg { stroke-width: 1.95; }
 
@@ -783,7 +795,7 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
 #code-preview {
   position: relative;
   align-self: flex-end; flex: none; display: flex; flex-direction: column;
-  width: max(100%, min(360px, calc(100vw - 22px))); max-height: min(54dvh, 480px); margin-top: 8px;
+  width: max(100%, min(360px, calc(100vw - 22px))); max-height: min(48dvh, 420px); margin-top: 8px;
   border: var(--code-border-width) solid var(--code-border); border-radius: var(--code-radius);
   background: var(--code-bg); color: var(--code-ink); box-shadow: var(--code-shadow);
 }
@@ -791,11 +803,8 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   position: fixed; width: min(var(--preview-width), calc(100vw - 22px)); margin-top: 0;
 }
 .code-preview-grip {
-  position: absolute; inset: 0 0 auto; height: 15px; display: grid; place-items: center;
+  position: absolute; inset: 0 0 auto; height: 15px;
   cursor: grab; touch-action: none; z-index: 1;
-}
-.code-preview-grip::before {
-  content: ''; width: 24px; height: 2px; border-radius: 2px; background: currentColor; opacity: .3;
 }
 .code-preview-grip:active { cursor: grabbing; }
 #code-preview pre {

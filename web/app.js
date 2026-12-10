@@ -693,31 +693,7 @@ function simplifyRoute(path) {
   return compact;
 }
 
-function obstacleBoxes(from, to) {
-  const margin = 200;
-  const centerX = (from.node.x + to.node.x) / 2, centerY = (from.node.y + to.node.y) / 2;
-  const spanX = Math.abs(from.node.x - to.node.x) / 2 + margin + (from.width + to.width) / 2;
-  const spanY = Math.abs(from.node.y - to.node.y) / 2 + margin + (from.height + to.height) / 2;
-  const boxes = [];
-  for (const item of nodes.values()) {
-    const node = item?.node;
-    if (!node || node.id === from.node.id || node.id === to.node.id) continue;
-    if (!isVisible(node.id) || photoOwner(node)) continue;
-    if (Math.abs(node.x - centerX) > spanX + item.width / 2) continue;
-    if (Math.abs(node.y - centerY) > spanY + item.height / 2) continue;
-    boxes.push({
-      left: node.x - item.width / 2 - 4, right: node.x + item.width / 2 + 4,
-      top: node.y - item.height / 2 - 4, bottom: node.y + item.height / 2 + 4,
-    });
-  }
-  return boxes;
-}
-
-function obstacleSignature(boxes) {
-  return boxes.map(box => [box.left, box.right, box.top, box.bottom].join(',')).join(';');
-}
-
-function chooseRoute(edge, from, to, obstacles) {
+function chooseRoute(edge, from, to) {
   const dx = to.node.x - from.node.x, dy = to.node.y - from.node.y;
   if (Math.hypot(dx, dy) < 12) return null;
   const sx = Math.sign(dx) || 1, sy = Math.sign(dy) || 1;
@@ -731,7 +707,6 @@ function chooseRoute(edge, from, to, obstacles) {
     left: node.x - width / 2 + 2, right: node.x + width / 2 - 2,
     top: node.y - height / 2 + 2, bottom: node.y + height / 2 - 2,
   }));
-  const blockers = [...endpoints, ...obstacles];
   const corner = edgeDrag?.edge === edge ? edgeDrag.corner : null;
   const startCorner = corner && edgeDrag.portKey === 'startPort' ? corner : null;
   const endCorner = corner && edgeDrag.portKey === 'endPort' ? corner : null;
@@ -741,10 +716,9 @@ function chooseRoute(edge, from, to, obstacles) {
   const pairs = starts.flatMap((ap, i) => ends.map((bp, j) => ({ ap, bp, rank: i + j })))
     .sort((a, b) => a.rank - b.rank);
   const escape = (port, peer) => {
-    const nearby = [peer, ...obstacles];
     for (const fraction of [1, .5, .25]) {
       const point = { x: port.x + (port.escape.x - port.x) * fraction, y: port.y + (port.escape.y - port.y) * fraction };
-      if (!lineBlocked(point, point, blockers) && !lineBlocked(port, point, nearby)) return point;
+      if (!lineBlocked(point, point, endpoints) && !lineBlocked(port, point, [peer])) return point;
     }
     return null;
   };
@@ -767,7 +741,7 @@ function chooseRoute(edge, from, to, obstacles) {
     const c1 = { x: start.x + a.nx * startHandle, y: start.y + a.ny * startHandle };
     const c2 = { x: end.x + b.nx * endHandle, y: end.y + b.ny * endHandle };
     const samples = [a, ...cubicSamples(start, c1, c2, end), b];
-    if (!clearPath(samples, blockers)) continue;
+    if (!clearPath(samples, endpoints)) continue;
     clearCurve = { a, b, samples, commands: [
       ['lineTo', start.x, start.y],
       ['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, end.x, end.y],
@@ -778,10 +752,10 @@ function chooseRoute(edge, from, to, obstacles) {
   for (const { a, b } of detours) {
     const start = escape(a, endpoints[1]), end = escape(b, endpoints[0]);
     if (!start || !end) continue;
-    const path = gridRoute(start, end, blockers);
+    const path = gridRoute(start, end, endpoints);
     if (!path) continue;
     const rounded = roundedRoute(path);
-    const smooth = clearPath(rounded.samples, blockers);
+    const smooth = clearPath(rounded.samples, endpoints);
     return { a, b, samples: [a, ...(smooth ? rounded.samples : path), b], commands: [
       ['lineTo', start.x, start.y],
       ...(smooth ? rounded.commands : path.slice(1).map(point => ['lineTo', point.x, point.y])),
@@ -791,19 +765,17 @@ function chooseRoute(edge, from, to, obstacles) {
   return clearCurve;
 }
 
-function edgeGeometry(edge) {
-  if (!isVisible(edge.from) || !isVisible(edge.to) || (focusMode && edge.to === focusModeNode)) return null;
+function edgeGeometry(edge, preview = false) {
+  if (!isVisible(edge.from) || !isVisible(edge.to) || (!preview && focusMode && edge.to === focusModeNode)) return null;
   if (photoOwner(byId(edge.from)) || photoOwner(byId(edge.to))) return null;
   const from = nodes.get(edge.from), to = nodes.get(edge.to);
-  const obstacles = from && to ? obstacleBoxes(from, to) : [];
   const corner = edgeDrag?.edge === edge ? edgeDrag.corner : null;
   const key = [edge.from, edge.to, from?.routeKey, to?.routeKey, edge.startPort, edge.startOffset, edge.startPortPinned,
     edge.endPort, edge.endOffset, mapAppearance().theme,
-    obstacleSignature(obstacles), Boolean(focusMode), focusModeNode,
     corner?.x, corner?.y, corner?.nx, corner?.ny].join('/');
   const cached = routeCache.get(edge.id);
   if (cached?.key === key) return cached.geometry;
-  const route = from && to ? chooseRoute(edge, from, to, obstacles) : null;
+  const route = from && to ? chooseRoute(edge, from, to) : null;
   let geometry = null;
   if (route) {
     const { a, b, samples, commands } = route;
@@ -1329,7 +1301,10 @@ function draw() {
   ctx.lineJoin = 'round';
   for (const edge of map.edges) {
     const geometry = edgeGeometry(edge);
-    if (geometry) drawEdge(edge, geometry);
+    if (geometry) {
+      drawEdge(edge, geometry);
+      drawArrow(edge, geometry);
+    }
   }
   for (const item of nodes.values()) {
     if (!isVisible(item.node.id) || photoOwner(item.node) || item.element.dataset.imagePending) continue;
@@ -1343,11 +1318,6 @@ function draw() {
     }
     drawNode(item);
     ctx.restore();
-  }
-  for (const edge of map.edges) {
-    const route = edgeGeometry(edge);
-    if (!route) continue;
-    drawArrow(edge, route);
   }
   if (branchLink || returningBranch) drawBranchGuide(branchLink ?? returningBranch);
   if (drag?.points?.length > 1) {
@@ -1469,7 +1439,9 @@ function setBranchDirection(side, startLink = false) {
   }
   if (startLink && !(branchLink?.from === node.id && branchLink.side === side)) {
     returningBranch = null;
-    branchLink = { from: node.id, side, point: branchArrowPoint(node, side) };
+    if (branchLink) routeCache.delete(branchLink.edge.id);
+    branchLink = { from: node.id, side, point: branchArrowPoint(node, side),
+      edge: { id: uid(), from: node.id, startPort: [side, 0], startPortPinned: true } };
   } else cancelBranchLink();
   draw();
   focusBoard();
@@ -1480,6 +1452,7 @@ function cancelBranchLink() {
   branchLink = null;
   const node = byId(link?.from);
   if (!node) return;
+  routeCache.delete(link.edge.id);
   const end = branchArrowPoint(node, link.side);
   delete link.target;
   const origin = link.point;
@@ -1516,8 +1489,7 @@ function branchTarget(point) {
   return target;
 }
 
-function aimBranch(point) {
-  const item = branchTarget(point);
+function aimBranch(point, item = branchTarget(point)) {
   branchLink.target = item?.node.id;
   if (!item) { branchLink.point = point; return; }
   // Aim at the approaching side, even when the pointer is already inside.
@@ -1527,6 +1499,8 @@ function aimBranch(point) {
   const horizontal = Math.abs(dx) >= Math.abs(dy);
   const nx = horizontal ? Math.sign(dx || origin.x - item.node.x) || 1 : 0;
   const ny = horizontal ? 0 : Math.sign(dy) || 1;
+  branchLink.edge.to = item.node.id;
+  branchLink.edge.endPort = [nx, ny];
   branchLink.point = port(item, nx, ny, point, true, 0);
 }
 
@@ -1534,8 +1508,10 @@ function finishBranchLink(id, point) {
   const link = branchLink;
   const parent = byId(link?.from);
   if (!parent) { branchLink = null; return; }
-  id = branchTarget(point)?.node.id ?? id;
+  const item = branchTarget(point) ?? nodes.get(id);
+  id = item?.node.id;
   if (!id) {
+    routeCache.delete(link.edge.id);
     branchLink = returningBranch = hoveredBranchNode = null;
     createNode(point.x, point.y, parent, parent.id, link.side);
     return;
@@ -1545,10 +1521,20 @@ function finishBranchLink(id, point) {
     draw();
     return;
   }
+  // Commit the same ports and route shown before release.
+  if (link.target !== id) aimBranch(point, item);
+  const geometry = edgeGeometry(link.edge, true);
+  if (!geometry) {
+    cancelBranchLink();
+    draw();
+    return;
+  }
   branchLink = hoveredBranchNode = null;
+  routeCache.delete(link.edge.id);
   const added = connect(link.from, id);
   if (added) {
-    added.startSide = link.side;
+    const { startPort, startPortPinned, endPort } = link.edge;
+    Object.assign(added, { startSide: link.side, startPort, startPortPinned, endPort });
     persist();
   }
   selectNode(id);
@@ -1585,6 +1571,14 @@ for (const [id, side] of [['branch-left', -1], ['branch-right', 1]]) {
 }
 
 function drawBranchGuide(link) {
+  if (link.target) {
+    const route = edgeGeometry(link.edge, true);
+    if (route) {
+      drawEdge(link.edge, route);
+      drawArrow(link.edge, route);
+    }
+    return;
+  }
   const start = nodes.get(link.from);
   if (!start) return;
   const { side, point } = link;
@@ -1596,15 +1590,14 @@ function drawBranchGuide(link) {
   ctx.lineWidth = 1.9 / view.scale;
   ctx.beginPath();
   ctx.moveTo(anchor.x, anchor.y);
-  const tx = link.target ? -point.nx : Math.sign(point.x - anchor.x) || side;
-  const ty = link.target ? -point.ny : 0;
+  const tx = Math.sign(point.x - anchor.x) || side;
   const lead = Math.min(reach * .4, tip + 3 / view.scale);
-  const end = { x: point.x - tx * lead, y: point.y - ty * lead };
-  ctx.bezierCurveTo(anchor.x + reach * side, anchor.y, end.x - tx * reach, end.y - ty * reach, end.x, end.y);
+  const endX = point.x - tx * lead;
+  ctx.bezierCurveTo(anchor.x + reach * side, anchor.y, endX - tx * reach, point.y, endX, point.y);
   ctx.lineTo(point.x, point.y);
-  ctx.moveTo(point.x - tx * tip - ty * wing, point.y - ty * tip + tx * wing);
+  ctx.moveTo(point.x - tx * tip, point.y + tx * wing);
   ctx.lineTo(point.x, point.y);
-  ctx.lineTo(point.x - tx * tip + ty * wing, point.y - ty * tip - tx * wing);
+  ctx.lineTo(point.x - tx * tip, point.y - tx * wing);
   ctx.stroke();
   ctx.globalAlpha = 1;
 }
@@ -1707,11 +1700,15 @@ function positionNode(item, text) {
   }
 }
 
+function canHoldAttachments(node) {
+  return node && !node.media && !node.content?.web && !node.content?.code;
+}
+
 function photoOwner(node) {
   const ownerId = node?.media?.kind === 'image' ? node.media.ownerId
     : node?.content?.code ? node.content.code.ownerId : null;
   const owner = ownerId && byId(ownerId);
-  return owner && !owner.media && !owner.content?.web && !owner.content?.code ? owner : null;
+  return canHoldAttachments(owner) ? owner : null;
 }
 
 function layoutPhotos() {
@@ -1730,6 +1727,8 @@ function layoutPhotos() {
     const destination = collected && !open ? photoLayer : layer;
     if (item.element.parentNode !== destination) destination.append(item.element);
     item.element.classList.toggle('collected-photo', collected);
+    item.element.classList.toggle('collecting-attachment', drag?.node === item.node && Boolean(drag.target) &&
+      (item.node.media?.kind === 'image' || Boolean(item.node.content?.code)));
     item.element.classList.toggle('pulled-photo', open);
     item.element.classList.toggle('code-previewed', previewed);
     if (collected && code) {
@@ -2480,11 +2479,10 @@ board.addEventListener('contextmenu', event => {
   }
 });
 
-function photoDropOwner(point, ignored = new Set(), image) {
+function photoDropOwner(point, ignored = new Set(), image, margin = 26 / view.scale) {
   let target = null, best = Infinity;
-  const margin = 26 / view.scale;
   for (const item of nodes.values()) {
-    if (item.node.media || item.node.content?.web || item.element.hidden || ignored.has(item.node.id)) continue;
+    if (!canHoldAttachments(item.node) || item.element.hidden || ignored.has(item.node.id)) continue;
     const dx = Math.max(0, Math.abs(point.x - item.node.x) - item.width / 2);
     const dy = Math.max(0, Math.abs(point.y - item.node.y) - item.height / 2);
     if (dx > margin + (image?.width ?? 0) * .35 || dy > margin + (image?.height ?? 0) * .35) continue;
@@ -2492,6 +2490,24 @@ function photoDropOwner(point, ignored = new Set(), image) {
     if (distance < best) { target = item.node.id; best = distance; }
   }
   return target;
+}
+
+function coveredAttachmentOwner(attachment, ignored) {
+  const { node, width, height } = attachment;
+  let owner = null, best = Infinity;
+  for (const item of nodes.values()) {
+    if (!canHoldAttachments(item.node) || item.element.hidden || ignored.has(item.node.id)) continue;
+    const dx = Math.abs(node.x - item.node.x), dy = Math.abs(node.y - item.node.y);
+    // Require substantial overlap near the middle of the attachment, even
+    // if the pointer is outside the node because the card was grabbed off-center.
+    if (dx > width * .35 || dy > height * .35) continue;
+    const overlapWidth = Math.min(width, item.width, (width + item.width) / 2 - dx);
+    const overlapHeight = Math.min(height, item.height, (height + item.height) / 2 - dy);
+    if (overlapWidth * overlapHeight < item.width * item.height * .7) continue;
+    const distance = Math.hypot(dx / width, dy / height);
+    if (distance < best) { owner = item.node.id; best = distance; }
+  }
+  return owner;
 }
 
 function hitNode(x, y, ignore, textOnly = false) {
@@ -2776,14 +2792,16 @@ function moveDrag(event) {
       position.node.y = lift ? cursor.y : position.y + dy / drag.scale;
       positionNode(nodes.get(position.node.id), edit?.id === position.node.id ? edit.input.value : undefined);
     }
-    const image = node.media?.kind === 'image';
-    const collectable = image || Boolean(node.content?.code);
-    // Moving a card is independent of linking or collecting it on another node.
+    const attachment = node.media?.kind === 'image' || Boolean(node.content?.code);
     drag.target = null;
-    if (event.shiftKey && !drag.groupMove && !drag.draftTitle) {
-      if (collectable) {
-        drag.target = photoDropOwner(cursor, drag.positions) ?? photoDropOwner(node, drag.positions, nodes.get(node.id));
-      } else if (!map.edges.some(edge => edge.pack && (edge.to === node.id || edge.from === node.id))) {
+    if (!drag.groupMove && !drag.draftTitle) {
+      if (attachment) {
+        // Dropping over a node collects the attachment. Shift adds a wider target.
+        const item = nodes.get(node.id);
+        drag.target = event.shiftKey
+          ? photoDropOwner(cursor, drag.positions) ?? photoDropOwner(node, drag.positions, item)
+          : photoDropOwner(cursor, drag.positions, null, 0) ?? coveredAttachmentOwner(item, drag.positions);
+      } else if (event.shiftKey && !map.edges.some(edge => edge.pack && (edge.to === node.id || edge.from === node.id))) {
         const target = hitNode(cursor.x, cursor.y, drag.positions);
         if (target && !edgeBetween(node.id, target)) drag.target = target;
       }
