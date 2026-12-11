@@ -148,7 +148,10 @@ function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE));
     if (saved?.maps?.length) {
-      for (const project of saved.maps) for (const node of project.nodes ?? []) normalizeVideoNode(node);
+      for (const project of saved.maps) {
+        for (const node of project.nodes ?? []) normalizeVideoNode(node);
+        normalizePackEdges(project);
+      }
       return saved;
     }
   } catch {
@@ -161,6 +164,25 @@ function load() {
   }
   const first = legacy ?? demoMap();
   return { maps: [first], current: first.id, shortcuts: {} };
+}
+
+function resetEdgePorts(edge) {
+  delete edge.startPort;
+  delete edge.startPortPinned;
+  delete edge.startOffset;
+  delete edge.startSide;
+  delete edge.endPort;
+  delete edge.endOffset;
+}
+
+function normalizePackEdges(project) {
+  const packs = new Set(project.nodes?.filter(node => node.pack).map(node => node.id));
+  for (const edge of project.edges ?? []) {
+    if (!edge.pack || edge.branch || !packs.has(edge.to)) continue;
+    [edge.from, edge.to] = [edge.to, edge.from];
+    edge.branch = true;
+    resetEdgePorts(edge);
+  }
 }
 
 let workspace = load();
@@ -599,6 +621,23 @@ function cubicSamples(a, c1, c2, b) {
   return Array.from({ length: count + 1 }, (_, i) => cubicPoint(a, c1, c2, b, i / count));
 }
 
+function curveControl(port, toward) {
+  const dx = toward.x - port.x, dy = toward.y - port.y;
+  const outward = dx * port.nx + dy * port.ny;
+  if (outward <= 0) return null;
+  const sideways = dy * port.nx - dx * port.ny;
+  const angle = clamp(Math.atan2(sideways, outward) * .65, -Math.PI / 3, Math.PI / 3);
+  const x = port.nx * Math.cos(angle) - port.ny * Math.sin(angle);
+  const y = port.ny * Math.cos(angle) + port.nx * Math.sin(angle);
+  if (x * dx < 0 || y * dy < 0) return null;
+  // Keep each control point in its own half of the span on both axes.
+  const length = Math.min(Math.hypot(dx, dy) * .44, 175,
+    x ? Math.abs(dx / x) * .49 : Infinity,
+    y ? Math.abs(dy / y) * .49 : Infinity);
+  if (!length) return null;
+  return { x: port.x + x * length, y: port.y + y * length, tx: -x, ty: -y, length };
+}
+
 function roundedRoute(path) {
   const clean = path.filter((point, i) => !i || pointDistance(point, path[i - 1]) > .1);
   const commands = [];
@@ -758,7 +797,8 @@ function chooseRoute(edge, from, to) {
   const xRoom = Math.abs(dx) - (from.width + to.width) / 2;
   const yRoom = Math.abs(dy) - (from.height + to.height) / 2;
   const horizontalRoom = xRoom >= 12, verticalRoom = yRoom >= 14;
-  const horiz = horizontalRoom !== verticalRoom ? horizontalRoom : Math.abs(dx) >= Math.abs(dy) * .85;
+  const horiz = (edge.pack && horizontalRoom) ||
+    (horizontalRoom !== verticalRoom ? horizontalRoom : Math.abs(dx) >= Math.abs(dy) * .85);
   const manual = edge.startPort;
   const useManual = manual && (edge.startPortPinned || dx * manual[0] + dy * manual[1] > 0);
   const endpoints = [from, to].map(({ node, width, height }) => ({
@@ -781,31 +821,20 @@ function chooseRoute(edge, from, to) {
     return null;
   };
   const detours = [];
-  let clearCurve = null;
+  const automaticOffset = ([nx]) => {
+    const across = nx ? dy : dx, along = nx ? dx : dy;
+    return .76 * across / Math.hypot(across, along);
+  };
   for (const { ap, bp } of pairs) {
-    const a = startCorner ?? port(from, ap[0], ap[1], to.node, false, useManual ? edge.startOffset ?? 0 : 0);
-    const b = endCorner ?? port(to, bp[0], bp[1], from.node, true, edge.endPort ? edge.endOffset ?? 0 : 0);
-    const facing = (b.x - a.x) * a.nx + (b.y - a.y) * a.ny;
-    const approaching = (a.x - b.x) * b.nx + (a.y - b.y) * b.ny;
+    const a = startCorner ?? port(from, ap[0], ap[1], to.node, false, useManual ? edge.startOffset ?? 0 : automaticOffset(ap));
+    const b = endCorner ?? port(to, bp[0], bp[1], from.node, true, edge.endPort ? edge.endOffset ?? 0 : -automaticOffset(bp));
     detours.push({ a, b });
-    if (facing <= 7 || approaching <= 7 || clearCurve) continue;
-    const tail = clamp(facing * .18, 0, 4);
-    const head = clamp(approaching * .28, 0, 14);
-    const start = { x: a.x + a.nx * tail, y: a.y + a.ny * tail };
-    const end = { x: b.x + b.nx * head, y: b.y + b.ny * head };
-    const span = pointDistance(start, end);
-    const startHandle = clamp(Math.min(span * .48, (facing - tail) * .48 + span * .12), 8, 175);
-    const endHandle = clamp(Math.min(span * .48, (approaching - head) * .48 + span * .12), 8, 175);
-    const c1 = { x: start.x + a.nx * startHandle, y: start.y + a.ny * startHandle };
-    const c2 = { x: end.x + b.nx * endHandle, y: end.y + b.ny * endHandle };
-    const samples = [a, ...cubicSamples(start, c1, c2, end), b];
+    const c1 = curveControl(a, b), c2 = curveControl(b, a);
+    if (!c1 || !c2) continue;
+    const samples = cubicSamples(a, c1, c2, b);
     if (!clearPath(samples, endpoints)) continue;
-    clearCurve = { a, b, samples, commands: [
-      ['lineTo', start.x, start.y],
-      ['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, end.x, end.y],
-      ['lineTo', b.x, b.y],
-    ] };
-    if (!selectedTheme()?.angular || Math.abs(a.x - b.x) < 3 || Math.abs(a.y - b.y) < 3) return clearCurve;
+    return { a, b, samples, arrival: c2,
+      commands: [['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, b.x, b.y]] };
   }
   for (const { a, b } of detours) {
     const start = escape(a, endpoints[1]), end = escape(b, endpoints[0]);
@@ -822,7 +851,7 @@ function chooseRoute(edge, from, to) {
       ['lineTo', b.x, b.y],
     ] };
   }
-  return clearCurve;
+  return null;
 }
 
 function edgeGeometry(edge, preview = false) {
@@ -838,10 +867,11 @@ function edgeGeometry(edge, preview = false) {
   const route = from && to ? chooseRoute(edge, from, to) : null;
   let geometry = null;
   if (route) {
-    const { a, b, samples, commands } = route;
+    const { a, b, samples, commands, arrival } = route;
     const middle = samples[Math.floor(samples.length / 2)];
-    geometry = { x: a.x, y: a.y, nx: a.nx, ny: a.ny, endX: b.x, endY: b.y, tx: -b.nx, ty: -b.ny,
-      endLead: pointDistance(samples.at(-2), b), midX: middle.x, midY: middle.y, commands, samples };
+    geometry = { x: a.x, y: a.y, nx: a.nx, ny: a.ny, endX: b.x, endY: b.y, endNX: b.nx, endNY: b.ny,
+      tx: arrival?.tx ?? -b.nx, ty: arrival?.ty ?? -b.ny,
+      endLead: arrival?.length ?? pointDistance(samples.at(-2), b), midX: middle.x, midY: middle.y, commands, samples };
   }
   routeCache.set(edge.id, { key, geometry });
   return geometry;
@@ -2768,7 +2798,7 @@ board.addEventListener('pointerdown', event => {
       const item = nodes.get(atTarget ? edge.to : edge.from);
       const endpointHitRadius = Math.min(8 / view.scale, Math.min(item.width, item.height) * .22);
       if (!id || (id === item.node.id && pointDistance(point, endpoint) <= endpointHitRadius)) {
-        const port = atTarget ? [-geometry.tx, -geometry.ty] : [geometry.nx, geometry.ny];
+        const port = atTarget ? [geometry.endNX, geometry.endNY] : [geometry.nx, geometry.ny];
         const portKey = atTarget ? 'endPort' : 'startPort';
         const offsetKey = atTarget ? 'endOffset' : 'startOffset';
         const previous = { [portKey]: edge[portKey], [offsetKey]: edge[offsetKey] };
@@ -3491,32 +3521,37 @@ function organizeMap() {
     included.add(node.id);
   }
 
+  const siblingGap = (a, b) => clamp(20 + Math.sqrt(Math.min(a.height, b.height)), 24, 40);
+  const heightOf = group => group.reduce((sum, item, index) =>
+    sum + item.span + (index ? siblingGap(group[index - 1], item) : 0), 0);
   for (const item of [...tree].reverse()) {
     item.children.sort((a, b) => a.node.y - b.node.y || a.node.x - b.node.x);
-    const stack = item.children.reduce((height, child) => height + child.span, 0) + Math.max(0, item.children.length - 1) * 32;
-    item.span = Math.max(item.height + captionSpace(item.node) + 16, stack);
+    const childHalfSpan = heightOf(item.children) / 2;
+    const soleChild = item.children.length === 1 ? item.children[0] : null;
+    item.above = Math.max(item.height / 2, soleChild?.above ?? childHalfSpan);
+    item.below = Math.max(item.height / 2 + captionSpace(item.node), soleChild?.below ?? childHalfSpan);
+    item.span = item.above + item.below;
   }
 
   const unrelated = map.nodes.filter(node => !included.has(node.id) && !photoOwner(node)).map(node => ({ node, ...measure(node) }));
-  const heightOf = group => group.reduce((sum, item) => sum + item.span, 0) + Math.max(0, group.length - 1) * 32;
   for (const side of [-1, 1]) {
-    const widths = [root.width];
-    for (const item of tree.slice(1)) if (item.side === side) widths[item.depth] = Math.max(widths[item.depth] ?? 0, item.width);
-    const columns = [0];
-    for (let depth = 1; depth < widths.length; depth++) {
-      columns[depth] = columns[depth - 1] + widths[depth - 1] / 2 + widths[depth] / 2 + 94;
-    }
     const positions = [];
-    function place(group, y) {
-      let top = y - heightOf(group) / 2;
-      for (const item of group) {
-        const x = center.x + side * columns[item.depth], positionY = top + item.span / 2;
-        positions.push({ item, x, y: positionY });
-        place(item.children, positionY);
-        top += item.span + 32;
+    const pending = [{ parent: root, group: root.children.filter(child => child.side === side), x: center.x, y: center.y }];
+    for (const { parent, group, x, y } of pending) {
+      const halfSpan = heightOf(group) / 2;
+      let top = y - halfSpan;
+      for (const [index, item] of group.entries()) {
+        if (index) top += siblingGap(group[index - 1], item);
+        const positionY = group.length === 1 ? y : top + item.above;
+        // Bring the outer cards forward so their lines clear their inner siblings.
+        const rise = Math.abs(positionY - y);
+        const gap = 54 + clamp(halfSpan * .28, 10, 135) - clamp(rise * .2, 0, 80);
+        const positionX = x + side * ((parent.width + item.width) / 2 + gap);
+        positions.push({ item, x: positionX, y: positionY });
+        pending.push({ parent: item, group: item.children, x: positionX, y: positionY });
+        top += item.span;
       }
     }
-    place(root.children.filter(child => child.side === side), center.y);
 
     const blockedOffsets = [];
     for (const { item, x, y } of positions) for (const obstacle of unrelated) {
@@ -3533,6 +3568,10 @@ function organizeMap() {
       offset = Math.max(offset, end);
     }
     for (const { item, x, y } of positions) Object.assign(item.node, { x: x + offset * side, y });
+  }
+
+  for (const edge of map.edges) {
+    if (included.has(edge.from) && included.has(edge.to)) resetEdgePorts(edge);
   }
 
   if (!region) {
@@ -4174,6 +4213,7 @@ $('workspace-file').addEventListener('change', async event => {
         if (node.media?.id) node.media.id = assets.get(node.media.id);
         normalizeVideoNode(node);
       }
+      normalizePackEdges(project);
     }
     workspace.shortcuts = { ...archive.workspace.shortcuts, ...workspace.shortcuts };
     workspace.maps.push(...incoming);
@@ -4265,7 +4305,7 @@ function packSelection() {
   }
   map.edges = kept.concat([...rewired.values()].map(({ edge, labels }) => ({ ...edge, label: [...labels].join(' · ') })));
   for (const member of members) {
-    const edge = target ? connect(member.id, center.id) : connect(center.id, member.id, true);
+    const edge = connect(center.id, member.id, true);
     edge.pack = true;
   }
   clearMultiple();
