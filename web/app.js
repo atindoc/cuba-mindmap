@@ -675,8 +675,9 @@ function portHeading(port, toward) {
   const dx = toward.x - port.x, dy = toward.y - port.y;
   const outward = dx * port.nx + dy * port.ny;
   const sideways = dy * port.nx - dx * port.ny;
-  // A back-facing port needs more freedom to turn away from its card.
-  const angle = clamp(Math.atan2(sideways, outward) * (outward < 0 ? .72 : .45), -1.28, 1.28);
+  const back = clamp(-outward / (Math.hypot(dx, dy) || 1), 0, 1);
+  const ease = back * back * (3 - 2 * back);
+  const angle = clamp(Math.atan2(sideways, outward) * (.45 + .27 * ease), -1.28, 1.28);
   return Math.atan2(port.ny, port.nx) + angle;
 }
 
@@ -690,30 +691,38 @@ function aestheticRoute(a, b, profile = curveProfiles.standard) {
   const dx = b.x - a.x, dy = b.y - a.y;
   const span = Math.hypot(dx, dy);
   if (span < 1) return null;
-  if (dx * a.nx + dy * a.ny > 0 && dx * b.nx + dy * b.ny < 0) {
-    const horizontal = -a.nx * b.nx, vertical = -a.ny * b.ny;
-    const along = Math.abs(horizontal >= vertical ? dx : dy);
-    const across = Math.abs(horizontal >= vertical ? dy : dx);
-    const steepness = across / (along + across);
-    const longitudinal = profile.parallelReach - .24 * steepness, transverse = .025 + .335 * steepness ** 2;
-    const hx = dx * (horizontal >= vertical ? longitudinal : transverse);
-    const hy = dy * (horizontal >= vertical ? transverse : longitudinal);
-    // As a corner normal rotates onto a face, ease into the parallel-face handles.
-    const align = clamp((Math.max(horizontal, vertical) - .65) / .35, 0, 1);
-    const parallel = align ** 2 * (3 - 2 * align);
-    const control = (port, toward, sign) => {
-      const angle = portHeading(port, toward);
-      const reach = span * profile.reach;
-      const x = Math.cos(angle) * reach * (1 - parallel) + hx * sign * parallel;
-      const y = Math.sin(angle) * reach * (1 - parallel) + hy * sign * parallel;
-      return { x: port.x + x, y: port.y + y };
-    };
-    const c1 = control(a, b, 1), c2 = control(b, a, -1);
-    const handle = pointDistance(c2, b);
-    return { a, b, samples: cubicSamples(a, c1, c2, b),
-      commands: [['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, b.x, b.y]],
-      arrival: { tx: (b.x - c2.x) / handle, ty: (b.y - c2.y) / handle, length: handle } };
-  }
+  const horizontal = -a.nx * b.nx, vertical = -a.ny * b.ny;
+  const along = Math.abs(horizontal >= vertical ? dx : dy);
+  const across = Math.abs(horizontal >= vertical ? dy : dx);
+  const steepness = across / (along + across);
+  const longitudinal = profile.parallelReach - .24 * steepness, transverse = .025 + .335 * steepness ** 2;
+  const hx = dx * (horizontal >= vertical ? longitudinal : transverse);
+  const hy = dy * (horizontal >= vertical ? transverse : longitudinal);
+  // As a corner normal rotates onto a face, ease into the parallel-face handles.
+  const facing = Math.min(dx * a.nx + dy * a.ny, -dx * b.nx - dy * b.ny) / span;
+  const align = clamp((Math.max(horizontal, vertical) - .65) / .35, 0, 1) * clamp(facing * 5, 0, 1);
+  const parallel = align ** 2 * (3 - 2 * align);
+  const control = (port, toward, sign) => {
+    const angle = portHeading(port, toward);
+    const forward = ((toward.x - port.x) * port.nx + (toward.y - port.y) * port.ny) / span;
+    const cross = Math.abs((toward.y - port.y) * port.nx - (toward.x - port.x) * port.ny);
+    const back = clamp(-forward, 0, 1);
+    const reach = span * profile.reach * (1 - back) + Math.min(span * profile.reach, cross * .76 + 16) * back;
+    const x = Math.cos(angle) * reach * (1 - parallel) + hx * sign * parallel;
+    const y = Math.sin(angle) * reach * (1 - parallel) + hy * sign * parallel;
+    return { x: port.x + x, y: port.y + y };
+  };
+  const c1 = control(a, b, 1), c2 = control(b, a, -1);
+  const handle = pointDistance(c2, b);
+  return { a, b, samples: cubicSamples(a, c1, c2, b),
+    commands: [['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, b.x, b.y]],
+    arrival: { tx: (b.x - c2.x) / handle, ty: (b.y - c2.y) / handle, length: handle } };
+}
+
+function spiralRoute(a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const span = Math.hypot(dx, dy);
+  if (span < 1) return null;
   const chord = Math.atan2(dy, dx);
   const relative = angle => Math.atan2(Math.sin(angle - chord), Math.cos(angle - chord));
   const first = relative(portHeading(a, b)), last = relative(portHeading(b, a) + Math.PI);
@@ -858,9 +867,30 @@ function routingBox({ node, width, height }, inset = 0) {
     top: node.y - height / 2 + inset, bottom: node.y + height / 2 - inset };
 }
 
-const metroDirections = Array.from({ length: 8 }, (_, i) => ({
-  x: Math.cos(i * Math.PI / 4), y: Math.sin(i * Math.PI / 4),
-}));
+function sideReturnCurve(a, b, target) {
+  const side = a.nx, rise = b.y - a.y, run = (b.x - a.x) * side;
+  if (Math.abs(side) !== 1 || b.nx !== side || run <= 0 || !rise) return null;
+  const flow = Math.sign(rise);
+  const room = clamp(16 + run * .06 + Math.abs(rise) * .035, 18, 54);
+  const rim = flow > 0 ? target.top : target.bottom;
+  const join = { x: b.x + side * room, y: rim - flow * room * .28 };
+  const lip = room * .56;
+  const c1 = { x: a.x + side * run * .46, y: a.y + (join.y - a.y) * .16 };
+  const c2 = { x: join.x, y: join.y - flow * lip };
+  const c3 = { x: join.x, y: join.y + flow * lip };
+  const c4 = { x: b.x + side * room * .52, y: b.y - flow * room * .28 };
+  const length = pointDistance(c4, b);
+  return { a, b, samples: [...cubicSamples(a, c1, c2, join), ...cubicSamples(join, c3, c4, b).slice(1)],
+    commands: [['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, join.x, join.y],
+      ['bezierCurveTo', c3.x, c3.y, c4.x, c4.y, b.x, b.y]],
+    arrival: { tx: (b.x - c4.x) / length, ty: (b.y - c4.y) / length, length } };
+}
+
+const metroAngle = Math.PI / 4;
+const metroTurns = [-3, -1, 1, 3];
+const metroAxes = [0, -5, 5, -10, 10, -15, 15, -22.5, 22.5].map(degrees => degrees * Math.PI / 180);
+const trackDirection = angle => ({ x: Math.cos(angle), y: Math.sin(angle) });
+const trackCross = (a, b) => a.x * b.y - a.y * b.x;
 
 function metroTrack(points) {
   const a = points[0], b = points.at(-1), tail = points.at(-2);
@@ -880,33 +910,76 @@ function metroTrack(points) {
 }
 
 function metroDirect(a, b, boxes) {
-  const dx = b.x - a.x, dy = b.y - a.y;
-  const span = Math.hypot(dx, dy);
+  const delta = { x: b.x - a.x, y: b.y - a.y };
+  const span = Math.hypot(delta.x, delta.y);
   if (span < 1) return null;
-  const ux = dx / span, uy = dy / span;
-  const depart = ux * a.nx + uy * a.ny, approach = -ux * b.nx - uy * b.ny;
-  const onRail = metroDirections.some(dir => dir.x * ux + dir.y * uy > Math.cos(Math.PI / 20));
-  if ((onRail || span < 26) && depart >= -.01 && approach >= -.01 && !lineBlocked(a, b, boxes)) {
-    return metroTrack([a, b]);
-  }
-  const minLeg = clamp(span * .10, 8, 22);
+  const minLeg = clamp(span * .065, 3, 16);
+  const returnSide = Math.abs(a.nx) > .8 && a.nx * b.nx > .8 && delta.x * a.nx > 0 &&
+    Math.abs(delta.y) > minLeg * 2;
   let best = null, bestScore = Infinity;
-  for (const start of metroDirections) {
-    const facing = start.x * a.nx + start.y * a.ny;
-    if (facing < -.01) continue;
-    for (const end of metroDirections) {
-      const arriving = end.x * b.nx + end.y * b.ny;
-      const turn = -start.x * end.x - start.y * end.y;
-      const cross = start.x * end.y - start.y * end.x;
-      if (arriving < -.01 || turn < -.01 || Math.abs(cross) < 1e-6) continue;
-      const first = (dx * end.y - dy * end.x) / cross;
-      const last = (dx * start.y - dy * start.x) / cross;
-      if (first < minLeg || last < minLeg) continue;
-      const elbow = { x: a.x + first * start.x, y: a.y + first * start.y };
-      const score = first + last + (1 - turn) * 12 + (1 - facing) * 24 + (1 - arriving) * 16;
-      if (score >= bestScore || !clearPath([a, elbow, b], boxes)) continue;
-      best = metroTrack([a, elbow, b]);
-      bestScore = score;
+
+  function consider(first, last, lengths, rotation, middle) {
+    if (lengths.some(length => length < minLeg || length > span * 1.4)) return;
+    const elbow = { x: a.x + first.x * lengths[0], y: a.y + first.y * lengths[0] };
+    const points = [a, elbow];
+    if (middle) points.push({ x: elbow.x + middle.x * lengths[1], y: elbow.y + middle.y * lengths[1] });
+    const vertical = Math.sign(delta.y);
+    const returning = middle && last.x * b.nx < -.04 && last.y * vertical > .07 &&
+      middle.y * vertical > Math.abs(first.y) + .1 && first.y * vertical >= -.01 &&
+      (points.at(-1).x - b.x) * b.nx > minLeg * .1;
+    points.push(b);
+    const facing = first.x * a.nx + first.y * a.ny;
+    const approaching = -last.x * b.nx - last.y * b.ny;
+    if (facing < -.01 || approaching < -.01) return;
+    const score = routeCost({ a, b, samples: points }) + (points.length - 3) * 14 +
+      (1 - facing) * 23 + (1 - approaching) * 15 + Math.abs(rotation) * 100 +
+      (returnSide ? (returning ? (1 - first.x * a.nx) * 140 + Math.abs(middle.x) * 15 : span * 4) : 0);
+    if (score >= bestScore || !clearPath(points, boxes)) return;
+    best = metroTrack(points);
+    bestScore = score;
+  }
+
+  for (const rotation of metroAxes) {
+    for (let i = 0; i < 8; i++) {
+      const angle = rotation + i * metroAngle;
+      const first = trackDirection(angle);
+      if (first.x * a.nx + first.y * a.ny < -.01) continue;
+      for (const turn of metroTurns) {
+        const middleAngle = angle + turn * metroAngle;
+        const middle = trackDirection(middleAngle);
+        const direct = trackCross(first, middle);
+        consider(first, middle, [trackCross(delta, middle) / direct,
+          trackCross(first, delta) / direct], rotation);
+        for (const bend of metroTurns) {
+          const last = trackDirection(middleAngle + bend * metroAngle);
+          if (last.x * b.nx + last.y * b.ny > .01) continue;
+          const divisor = trackCross(first, last);
+          if (Math.abs(divisor) < 1e-7) {
+            const middleLength = trackCross(first, delta) / direct;
+            const along = (delta.x - middle.x * middleLength) * first.x + (delta.y - middle.y * middleLength) * first.y;
+            const sameDirection = first.x * last.x + first.y * last.y > 0;
+            const head = sameDirection ? along * .54 : Math.max(minLeg, minLeg + along);
+            const tail = sameDirection ? along - head : head - along;
+            consider(first, last, [head, middleLength, tail], rotation, middle);
+            continue;
+          }
+          const firstBase = trackCross(delta, last) / divisor;
+          const lastBase = trackCross(first, delta) / divisor;
+          const firstSlope = -trackCross(middle, last) / divisor;
+          const lastSlope = -trackCross(first, middle) / divisor;
+          let low = minLeg, high = span * 1.4;
+          for (const [value, slope] of [[firstBase, firstSlope], [lastBase, lastSlope]]) {
+            if (slope > 1e-7) low = Math.max(low, (minLeg - value) / slope);
+            else if (slope < -1e-7) high = Math.min(high, (minLeg - value) / slope);
+            else if (value < minLeg) high = 0;
+          }
+          if (low > high) continue;
+          for (const length of [low + 1e-6, (low + high) / 2, high - 1e-6]) {
+            consider(first, last, [firstBase + firstSlope * length, length,
+              lastBase + lastSlope * length], rotation, middle);
+          }
+        }
+      }
     }
   }
   return best;
@@ -915,19 +988,11 @@ function metroDirect(a, b, boxes) {
 function chooseMetroRoute(candidates, boxes) {
   let best = null, score = Infinity;
   for (const { a, b, rank } of candidates) {
+    if (pointDistance(a, b) + rank * 26 >= score) continue;
     const route = metroDirect(a, b, boxes);
     if (!route) continue;
-    const cost = routeCost(route) + rank * 26 + (route.commands.length - 1) * 18;
+    const cost = routeCost(route) + rank * 26 + (route.commands.length - 2) * 18;
     if (cost < score) { best = route; score = cost; }
-  }
-  if (best) return best;
-  for (const { a, b, rank } of candidates.slice(0, 6)) {
-    for (const padding of [24, 40, 12]) {
-      const path = visibleDetour(a, b, boxes, padding);
-      if (!path) continue;
-      const cost = routeCost({ a, b, samples: path }) + (path.length - 2) * 32 + rank * 26;
-      if (cost < score) { best = metroTrack(path); score = cost; }
-    }
   }
   return best;
 }
@@ -961,7 +1026,11 @@ function chooseRoute(edge, from, to) {
     b: endCorner ?? port(to, bp[0], bp[1], from.node, true, edge.endPort ? edge.endOffset ?? 0 : -automaticOffset(bp)),
     rank,
   }));
-  if (routing === 'metro') return chooseMetroRoute(ports, boxes);
+  if (routing === 'metro') {
+    const route = chooseMetroRoute(ports, boxes);
+    if (!route && (useManual || edge.endPort || startCorner || endCorner)) return chooseRoute({}, from, to);
+    return route;
+  }
 
   const candidates = [];
   let best = null, bestCost = Infinity;
@@ -971,14 +1040,15 @@ function chooseRoute(edge, from, to) {
     if (cost < bestCost) { best = route; bestCost = cost; }
   };
   for (const { a, b, rank } of ports) {
+    const returnCurve = sideReturnCurve(a, b, boxes[1]);
+    if (returnCurve && clearPath(returnCurve.samples, boxes)) return returnCurve;
     const route = aestheticRoute(a, b, profile);
-    const span = pointDistance(a, b);
-    if (route && routeCost(route) <= span * 1.18 && clearPath(route.samples, boxes)) return route;
-    consider(route, rank);
+    if (route && clearPath(route.samples, boxes)) return route;
     candidates.push({ a, b, rank });
   }
   for (const { a, b, rank } of candidates.slice(0, 6)) {
     if (pointDistance(a, b) + rank * 16 >= bestCost) continue;
+    consider(spiralRoute(a, b), rank);
     for (const padding of [32, 56, 16]) {
       const path = visibleDetour(a, b, boxes, padding);
       if (path) consider(smoothDetour(path, boxes), rank);
@@ -1874,7 +1944,7 @@ function drawBranchGuide(link) {
   const a = port(start, side, 0, point, false, 0);
   const metro = selectedTheme()?.routing === 'metro';
   const b = { ...point, nx: 0, ny: 0 };
-  const route = metro ? metroDirect(a, b, []) ?? metroTrack([a, b]) : freeBranchRoute(a, b, side);
+  const route = metro ? metroDirect(a, b, []) : freeBranchRoute(a, b, side);
   if (!route) return;
   const { samples, commands, arrival } = route;
   drawEdge(link.edge, { x: a.x, y: a.y, samples, commands });
