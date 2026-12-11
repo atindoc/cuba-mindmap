@@ -2845,19 +2845,19 @@ function positionStickyEditor() {
   }
 }
 
-stickyGrip.addEventListener('pointerdown', event => {
+stickyGrip?.addEventListener('pointerdown', event => {
   if (!stickySession || stickyDrag || event.button !== 0) return;
   event.preventDefault();
   const { left, top } = stickyEditor.getBoundingClientRect();
   stickyDrag = { pointer: event.pointerId, x: event.clientX - left, y: event.clientY - top };
   stickyGrip.setPointerCapture(event.pointerId);
 });
-stickyGrip.addEventListener('pointermove', event => {
+stickyGrip?.addEventListener('pointermove', event => {
   if (!stickySession || event.pointerId !== stickyDrag?.pointer) return;
   stickySession.position = { left: event.clientX - stickyDrag.x, top: event.clientY - stickyDrag.y };
   positionStickyEditor();
 });
-stickyGrip.addEventListener('lostpointercapture', event => {
+stickyGrip?.addEventListener('lostpointercapture', event => {
   if (event.pointerId === stickyDrag?.pointer) stickyDrag = null;
 });
 
