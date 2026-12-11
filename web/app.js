@@ -22,7 +22,7 @@ const icons = {
   pen: '<path d="m16 4 4 4-9 9-5 1 1-5zm-3 3 4 4M5 21h14"/>',
   scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 12 12M8 16 20 4"/>',
   focusView: '<path fill="currentColor" stroke="none" d="M18.8 5.4C15.6 2.9 10.3 3 6.8 5.7 2.9 8.7 2.7 14.4 5.9 18 9 21.6 15.1 21.7 18.7 18.3 21.4 15.7 22 11.5 19.9 8.7 21.3 12.3 19.2 16.2 16.5 18 13.2 20.2 8.9 19.2 6.7 16.2 4.3 12.9 5.2 8.9 8.1 6.6 11.1 4.2 15.4 4 18.8 5.4Z"/>',
-  locate: '<circle cx="12" cy="12" r="6"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3"/><circle cx="12" cy="12" r="1" fill="currentColor"/>',
+  locate: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/>',
   crop: '<path d="M6 3v15h15M3 6h15v15"/>',
   select: '<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M4 12h.01M12 4h.01M20 12h.01M12 20h.01"/>',
   undo: '<path d="m8 5-5 5 5 5m-5-5h11a5 5 0 0 1 0 10h-3"/>',
@@ -621,21 +621,77 @@ function cubicSamples(a, c1, c2, b) {
   return Array.from({ length: count + 1 }, (_, i) => cubicPoint(a, c1, c2, b, i / count));
 }
 
-function curveControl(port, toward) {
+function portHeading(port, toward) {
   const dx = toward.x - port.x, dy = toward.y - port.y;
   const outward = dx * port.nx + dy * port.ny;
-  if (outward <= 0) return null;
   const sideways = dy * port.nx - dx * port.ny;
-  const angle = clamp(Math.atan2(sideways, outward) * .65, -Math.PI / 3, Math.PI / 3);
-  const x = port.nx * Math.cos(angle) - port.ny * Math.sin(angle);
-  const y = port.ny * Math.cos(angle) + port.nx * Math.sin(angle);
-  if (x * dx < 0 || y * dy < 0) return null;
-  // Keep each control point in its own half of the span on both axes.
-  const length = Math.min(Math.hypot(dx, dy) * .44, 175,
-    x ? Math.abs(dx / x) * .49 : Infinity,
-    y ? Math.abs(dy / y) * .49 : Infinity);
-  if (!length) return null;
-  return { x: port.x + x * length, y: port.y + y * length, tx: -x, ty: -y, length };
+  // A back-facing port needs more freedom to turn away from its card.
+  const angle = clamp(Math.atan2(sideways, outward) * (outward < 0 ? .72 : .45), -1.28, 1.28);
+  return Math.atan2(port.ny, port.nx) + angle;
+}
+
+function aestheticRoute(a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const span = Math.hypot(dx, dy);
+  if (span < 1) return null;
+  const chord = Math.atan2(dy, dx);
+  const relative = angle => Math.atan2(Math.sin(angle - chord), Math.cos(angle - chord));
+  const first = relative(portHeading(a, b)), last = relative(portHeading(b, a) + Math.PI);
+  if (Math.max(Math.abs(first), Math.abs(last)) > 1.85) return null;
+  const segments = clamp(Math.ceil(span / 36), 8, 48);
+  let bend = 0;
+  // Quadratic tangent angle in arc length gives affine signed curvature (Euler spiral).
+  const heading = t => first + (last - first) * t + bend * 4 * t * (1 - t);
+  const integrate = index => {
+    const middle = (index + .5) / segments;
+    const offset = Math.sqrt(3 / 5) / (2 * segments);
+    const step = { x: 0, y: 0, slope: 0 };
+    for (const [t, weight] of [[middle - offset, 5], [middle, 8], [middle + offset, 5]]) {
+      const angle = heading(t);
+      const x = weight * Math.cos(angle) / (18 * segments);
+      step.x += x;
+      step.y += weight * Math.sin(angle) / (18 * segments);
+      step.slope += x * 4 * t * (1 - t);
+    }
+    return step;
+  };
+
+  // Fit the transverse displacement to zero, then scale to the chord length.
+  let steps, along;
+  for (let attempt = 0; attempt < 7; attempt++) {
+    steps = Array.from({ length: segments }, (_, i) => integrate(i));
+    const across = steps.reduce((sum, step) => sum + step.y, 0);
+    along = steps.reduce((sum, step) => sum + step.x, 0);
+    if (Math.abs(across) < 1e-7) break;
+    const slope = steps.reduce((sum, step) => sum + step.slope, 0);
+    if (attempt === 6 || slope < .15) return null;
+    bend -= across / slope;
+    if (Math.abs(bend) > 2) return null;
+  }
+  if (along < .54) return null;
+
+  const scale = span / along;
+  const reach = scale / (3 * segments);
+  const commands = [], samples = [a];
+  let x = a.x, y = a.y;
+  let tx = Math.cos(chord + first), ty = Math.sin(chord + first);
+  const ux = dx / span, uy = dy / span;
+  for (const [i, step] of steps.entries()) {
+    const end = i === segments - 1 ? b : {
+      x: x + scale * (step.x * ux - step.y * uy),
+      y: y + scale * (step.x * uy + step.y * ux),
+    };
+    const angle = chord + heading((i + 1) / segments);
+    const nextX = Math.cos(angle), nextY = Math.sin(angle);
+    const c1 = { x: x + reach * tx, y: y + reach * ty };
+    const c2 = { x: end.x - reach * nextX, y: end.y - reach * nextY };
+    commands.push(['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, end.x, end.y]);
+    samples.push(cubicPoint({ x, y }, c1, c2, end, .5), end);
+    ({ x, y } = end);
+    tx = nextX;
+    ty = nextY;
+  }
+  return { a, b, commands, samples, arrival: { tx, ty, length: scale / 4 } };
 }
 
 function roundedRoute(path) {
@@ -663,25 +719,31 @@ function roundedRoute(path) {
 }
 
 function smoothDetour(a, path, b, boxes) {
-  const startLead = Math.min(4, pointDistance(a, path[0]));
-  const endLead = Math.min(14, pointDistance(b, path.at(-1)));
-  const start = { x: a.x + a.nx * startLead, y: a.y + a.ny * startLead };
-  const end = { x: b.x + b.nx * endLead, y: b.y + b.ny * endLead };
-  const points = simplifyRoute([start, ...path, end]);
+  const waypoints = simplifyRoute([a, ...path, b]);
+  const points = [a];
+  for (let i = 0; i < waypoints.length - 1;) {
+    let next = waypoints.length - 1;
+    while (next > i + 1 && lineBlocked(waypoints[i], waypoints[next], boxes)) next--;
+    points.push(waypoints[next]);
+    i = next;
+  }
   if (points.length < 2) return null;
   const handles = points.map((point, index) => {
     const previous = points[index - 1], next = points[index + 1];
-    if (!previous) return { x: a.nx, y: a.ny, length: pointDistance(point, next) };
-    if (!next) return { x: -b.nx, y: -b.ny, length: pointDistance(previous, point) };
+    if (!previous || !next) {
+      const neighbor = previous ?? next;
+      const angle = portHeading(point, neighbor) + (previous ? Math.PI : 0);
+      return { x: Math.cos(angle), y: Math.sin(angle), length: pointDistance(point, neighbor) };
+    }
     const before = pointDistance(previous, point), after = pointDistance(point, next);
     const x = (point.x - previous.x) / before + (next.x - point.x) / after;
     const y = (point.y - previous.y) / before + (next.y - point.y) / after;
     const magnitude = Math.hypot(x, y) || 1;
     return { x: x / magnitude, y: y / magnitude, length: Math.min(before, after) };
   });
-  for (const tension of [.65, .42, .25]) {
-    const commands = [['lineTo', start.x, start.y]];
-    const samples = [a, start];
+  for (const tension of [.48, .32, .2]) {
+    const commands = [];
+    const samples = [a];
     for (let i = 1; i < points.length; i++) {
       const from = points[i - 1], to = points[i];
       const first = handles[i - 1], last = handles[i];
@@ -690,8 +752,10 @@ function smoothDetour(a, path, b, boxes) {
       commands.push(['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, to.x, to.y]);
       samples.push(...cubicSamples(from, c1, c2, to).slice(1));
     }
-    samples.push(b);
-    if (clearPath(samples, boxes)) return { a, b, samples, commands: [...commands, ['lineTo', b.x, b.y]] };
+    if (clearPath(samples, boxes)) {
+      const last = handles.at(-1);
+      return { a, b, samples, commands, arrival: { tx: last.x, ty: last.y, length: last.length * tension } };
+    }
   }
   return null;
 }
@@ -829,12 +893,15 @@ function chooseRoute(edge, from, to) {
     const a = startCorner ?? port(from, ap[0], ap[1], to.node, false, useManual ? edge.startOffset ?? 0 : automaticOffset(ap));
     const b = endCorner ?? port(to, bp[0], bp[1], from.node, true, edge.endPort ? edge.endOffset ?? 0 : -automaticOffset(bp));
     detours.push({ a, b });
-    const c1 = curveControl(a, b), c2 = curveControl(b, a);
-    if (!c1 || !c2) continue;
-    const samples = cubicSamples(a, c1, c2, b);
-    if (!clearPath(samples, endpoints)) continue;
-    return { a, b, samples, arrival: c2,
-      commands: [['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, b.x, b.y]] };
+    const facing = (b.x - a.x) * a.nx + (b.y - a.y) * a.ny;
+    const approaching = (a.x - b.x) * b.nx + (a.y - b.y) * b.ny;
+    if (facing <= 0 || approaching <= 0) continue;
+    const route = aestheticRoute(a, b);
+    if (route && clearPath(route.samples, endpoints)) return route;
+  }
+  for (const { a, b } of detours) {
+    const route = aestheticRoute(a, b);
+    if (route && clearPath(route.samples, endpoints)) return route;
   }
   for (const { a, b } of detours) {
     const start = escape(a, endpoints[1]), end = escape(b, endpoints[0]);
