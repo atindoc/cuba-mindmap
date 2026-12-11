@@ -190,6 +190,7 @@ function resetEdgePorts(edge) {
   delete edge.endPort;
   delete edge.endOffset;
   delete edge.endCorner;
+  delete edge.routeGuide;
 }
 
 function normalizePackEdges(project) {
@@ -783,7 +784,9 @@ function spiralRoute(a, b) {
   return { a, b, commands, samples, arrival: { tx, ty, length: scale / 4 } };
 }
 
-function smoothDetour(points, boxes) {
+function smoothDetour(points, boxes, reachHint) {
+  points = points.filter((point, i) => !i || pointDistance(point, points[i - 1]) > .1);
+  if (points.length < 2) return null;
   const a = points[0], b = points.at(-1);
   const headings = points.map((point, index) => {
     const previous = points[index - 1], next = points[index + 1];
@@ -792,7 +795,7 @@ function smoothDetour(points, boxes) {
     return Math.atan2((point.y - previous.y) / before + (next.y - point.y) / after,
       (point.x - previous.x) / before + (next.x - point.x) / after);
   });
-  for (const reach of [.37, .26]) {
+  for (const reach of reachHint ? [reachHint] : [.37, .26]) {
     const commands = [], samples = [a];
     let endLead = 0;
     for (let i = 1; i < points.length; i++) {
@@ -806,7 +809,7 @@ function smoothDetour(points, boxes) {
     }
     if (clearPath(samples, boxes)) {
       const angle = headings.at(-1);
-      return { a, b, commands, samples, arrival: { tx: Math.cos(angle), ty: Math.sin(angle), length: endLead } };
+      return { a, b, commands, samples, reach, arrival: { tx: Math.cos(angle), ty: Math.sin(angle), length: endLead } };
     }
   }
   return null;
@@ -886,25 +889,15 @@ function sideReturnCurve(a, b, target) {
     arrival: { tx: (b.x - c4.x) / length, ty: (b.y - c4.y) / length, length } };
 }
 
-const metroAngle = Math.PI / 4;
-const metroTurns = [-3, -1, 1, 3];
-const metroAxes = [0, -5, 5, -10, 10, -15, 15, -22.5, 22.5].map(degrees => degrees * Math.PI / 180);
-const trackDirection = angle => ({ x: Math.cos(angle), y: Math.sin(angle) });
+const metroCardinals = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+const metroDiagonals = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
 const trackCross = (a, b) => a.x * b.y - a.y * b.x;
 
 function metroTrack(points) {
   const a = points[0], b = points.at(-1), tail = points.at(-2);
   const length = pointDistance(tail, b);
   if (!length) return null;
-  let tx = (b.x - tail.x) / length, ty = (b.y - tail.y) / length;
-  if (Math.abs(tx * b.nx + ty * b.ny) < .1) {
-    // An arrow on a nearly parallel approach still points into the station.
-    tx -= b.nx * .38;
-    ty -= b.ny * .38;
-    const norm = Math.hypot(tx, ty);
-    tx /= norm;
-    ty /= norm;
-  }
+  const tx = (b.x - tail.x) / length, ty = (b.y - tail.y) / length;
   return { a, b, samples: points, commands: points.slice(1).map(({ x, y }) => ['lineTo', x, y]),
     arrival: { tx, ty, length } };
 }
@@ -913,72 +906,38 @@ function metroDirect(a, b, boxes) {
   const delta = { x: b.x - a.x, y: b.y - a.y };
   const span = Math.hypot(delta.x, delta.y);
   if (span < 1) return null;
-  const minLeg = clamp(span * .065, 3, 16);
-  const returnSide = Math.abs(a.nx) > .8 && a.nx * b.nx > .8 && delta.x * a.nx > 0 &&
-    Math.abs(delta.y) > minLeg * 2;
+  const minLeg = clamp(span * .045, 2, 14);
   let best = null, bestScore = Infinity;
-
-  function consider(first, last, lengths, rotation, middle) {
-    if (lengths.some(length => length < minLeg || length > span * 1.4)) return;
-    const elbow = { x: a.x + first.x * lengths[0], y: a.y + first.y * lengths[0] };
-    const points = [a, elbow];
-    if (middle) points.push({ x: elbow.x + middle.x * lengths[1], y: elbow.y + middle.y * lengths[1] });
-    const vertical = Math.sign(delta.y);
-    const returning = middle && last.x * b.nx < -.04 && last.y * vertical > .07 &&
-      middle.y * vertical > Math.abs(first.y) + .1 && first.y * vertical >= -.01 &&
-      (points.at(-1).x - b.x) * b.nx > minLeg * .1;
-    points.push(b);
-    const facing = first.x * a.nx + first.y * a.ny;
-    const approaching = -last.x * b.nx - last.y * b.ny;
-    if (facing < -.01 || approaching < -.01) return;
-    const score = routeCost({ a, b, samples: points }) + (points.length - 3) * 14 +
-      (1 - facing) * 23 + (1 - approaching) * 15 + Math.abs(rotation) * 100 +
-      (returnSide ? (returning ? (1 - first.x * a.nx) * 140 + Math.abs(middle.x) * 15 : span * 4) : 0);
-    if (score >= bestScore || !clearPath(points, boxes)) return;
-    best = metroTrack(points);
-    bestScore = score;
-  }
-
-  for (const rotation of metroAxes) {
-    for (let i = 0; i < 8; i++) {
-      const angle = rotation + i * metroAngle;
-      const first = trackDirection(angle);
-      if (first.x * a.nx + first.y * a.ny < -.01) continue;
-      for (const turn of metroTurns) {
-        const middleAngle = angle + turn * metroAngle;
-        const middle = trackDirection(middleAngle);
-        const direct = trackCross(first, middle);
-        consider(first, middle, [trackCross(delta, middle) / direct,
-          trackCross(first, delta) / direct], rotation);
-        for (const bend of metroTurns) {
-          const last = trackDirection(middleAngle + bend * metroAngle);
-          if (last.x * b.nx + last.y * b.ny > .01) continue;
-          const divisor = trackCross(first, last);
-          if (Math.abs(divisor) < 1e-7) {
-            const middleLength = trackCross(first, delta) / direct;
-            const along = (delta.x - middle.x * middleLength) * first.x + (delta.y - middle.y * middleLength) * first.y;
-            const sameDirection = first.x * last.x + first.y * last.y > 0;
-            const head = sameDirection ? along * .54 : Math.max(minLeg, minLeg + along);
-            const tail = sameDirection ? along - head : head - along;
-            consider(first, last, [head, middleLength, tail], rotation, middle);
-            continue;
-          }
-          const firstBase = trackCross(delta, last) / divisor;
-          const lastBase = trackCross(first, delta) / divisor;
-          const firstSlope = -trackCross(middle, last) / divisor;
-          const lastSlope = -trackCross(first, middle) / divisor;
-          let low = minLeg, high = span * 1.4;
-          for (const [value, slope] of [[firstBase, firstSlope], [lastBase, lastSlope]]) {
-            if (slope > 1e-7) low = Math.max(low, (minLeg - value) / slope);
-            else if (slope < -1e-7) high = Math.min(high, (minLeg - value) / slope);
-            else if (value < minLeg) high = 0;
-          }
-          if (low > high) continue;
-          for (const length of [low + 1e-6, (low + high) / 2, high - 1e-6]) {
-            consider(first, last, [firstBase + firstSlope * length, length,
-              lastBase + lastSlope * length], rotation, middle);
-          }
+  const arrivalFree = b.nx === 0 && b.ny === 0;
+  for (const [x, y] of metroCardinals) {
+    const first = { x, y };
+    const facing = x * a.nx + y * a.ny;
+    if (facing < .49) continue;
+    for (const [fx, fy] of metroDiagonals) {
+      const last = { x: fx * Math.SQRT1_2, y: fy * Math.SQRT1_2 };
+      const approach = -(last.x * b.nx + last.y * b.ny);
+      if (!arrivalFree && approach < .45) continue;
+      const divisor = trackCross(first, last);
+      const firstBase = trackCross(delta, last) / divisor, lastBase = trackCross(first, delta) / divisor;
+      const candidates = [0];
+      if (x) {
+        // Vary the length of the final diagonal to find a short vertical middle leg.
+        for (const length of [minLeg, minLeg * 2, minLeg * 4, Math.abs(delta.y) * .44, Math.abs(delta.y) * .75]) {
+          candidates.push(delta.y - last.y * length);
         }
+      }
+      for (const vertical of candidates) {
+        if (vertical && (Math.abs(vertical) < minLeg || Math.abs(vertical) > span * 1.5)) continue;
+        const head = firstBase + vertical * last.x / divisor;
+        const tail = lastBase - vertical * first.x / divisor;
+        if (head < minLeg || tail < minLeg || head > span * 1.35 || tail > span * 1.35) continue;
+        const elbow = { x: a.x + head * x, y: a.y + head * y };
+        const points = vertical ? [a, elbow, { x: elbow.x, y: elbow.y + vertical }, b] : [a, elbow, b];
+        const score = routeCost({ a, b, samples: points }) + (vertical ? 15 : 0) +
+          (1 - facing) * 20 + (arrivalFree ? 0 : (1 - approach) * 14);
+        if (score >= bestScore || !clearPath(points, boxes)) continue;
+        best = metroTrack(points);
+        bestScore = score;
       }
     }
   }
@@ -995,6 +954,10 @@ function chooseMetroRoute(candidates, boxes) {
     if (cost < score) { best = route; score = cost; }
   }
   return best;
+}
+
+function guidePoint(from, dx, dy, u, v) {
+  return { x: from.x + dx * u - dy * v, y: from.y + dy * u + dx * v };
 }
 
 function chooseRoute(edge, from, to) {
@@ -1032,6 +995,20 @@ function chooseRoute(edge, from, to) {
     return route;
   }
 
+  const saved = edge.routeGuide;
+  if (Array.isArray(saved?.points) && saved.points.length && saved.points.length <= 12 &&
+      saved.points.every(point => Array.isArray(point) && Number.isFinite(point[0]) && Number.isFinite(point[1]))) {
+    const guide = saved.points.map(([u, v]) => guidePoint(from.node, dx, dy, u, v));
+    const [ax, ay, bx, by] = Array.isArray(saved.normals) && saved.normals.length === 4 &&
+      saved.normals.every(Number.isFinite) ? saved.normals : [0, 0, 0, 0];
+    const match = ({ a, b }) => a.nx * ax + a.ny * ay + b.nx * bx + b.ny * by;
+    const ordered = [...ports].sort((a, b) => match(b) - match(a));
+    for (const { a, b } of ordered) {
+      const route = smoothDetour([a, ...guide, b], boxes, [.26, .37].includes(saved.reach) ? saved.reach : undefined);
+      if (route) return route;
+    }
+  }
+
   const candidates = [];
   let best = null, bestCost = Infinity;
   const consider = (route, rank) => {
@@ -1054,7 +1031,59 @@ function chooseRoute(edge, from, to) {
       if (path) consider(smoothDetour(path, boxes), rank);
     }
   }
+  if (!best && (useManual || edge.endPort || startCorner || endCorner)) return chooseRoute({}, from, to);
   return best;
+}
+
+function planConnectionGuide(edge) {
+  if (selectedTheme()?.routing === 'metro') return;
+  const from = nodes.get(edge.from), to = nodes.get(edge.to);
+  if (!from || !to || photoOwner(from.node) || photoOwner(to.node)) return;
+  edge.routeGuide = null;
+  const route = chooseRoute(edge, from, to);
+  if (!route) return;
+  const { a, b } = route;
+  const endpoints = [routingBox(from, 2), routingBox(to, 2)];
+  const lane = Math.max(80, Math.min(220, pointDistance(a, b) * .25));
+  const local = [...nodes.values()].filter(item => item !== from && item !== to &&
+    isVisible(item.node.id) && !photoOwner(item.node) &&
+    item.node.x + item.width / 2 > Math.min(a.x, b.x) - lane &&
+    item.node.x - item.width / 2 < Math.max(a.x, b.x) + lane &&
+    item.node.y + item.height / 2 > Math.min(a.y, b.y) - lane &&
+    item.node.y - item.height / 2 < Math.max(a.y, b.y) + lane);
+  const nearby = local.map(item => routingBox(item, -8));
+  const boxes = [...endpoints, ...nearby];
+  let siblingWall;
+  if (b.y > a.y && Math.abs(a.nx) === 1 && b.nx === a.nx && (b.x - a.x) * a.nx > 0) {
+    const siblings = new Set(map.edges.filter(other => other.from === edge.from && other.to !== edge.to).map(other => other.to));
+    const above = local.filter(item => siblings.has(item.node.id) && item.node.y < to.node.y)
+      .map(item => routingBox(item, -8))
+      .filter(box => box.bottom < b.y && box.left > Math.min(a.x, b.x) && box.right < Math.max(a.x, b.x))
+      .sort((a, b) => b.bottom - a.bottom)[0];
+    if (above) siblingWall = { ...above, top: Math.min(a.y, above.top) - lane };
+  }
+
+  const dx = to.node.x - from.node.x, dy = to.node.y - from.node.y, span = dx * dx + dy * dy;
+  for (const obstacles of siblingWall ? [[...boxes, siblingWall], boxes] : [boxes]) {
+    if (clearPath(route.samples, obstacles)) return;
+    let guide = null, reach = 0, score = Infinity;
+    for (const padding of [18, 30, 46]) {
+      const path = visibleDetour(a, b, obstacles, padding);
+      if (!path || path.length > 14) continue;
+      const candidate = smoothDetour(path, obstacles);
+      if (!candidate) continue;
+      const cost = routeCost(candidate) + (path.length - 2) * 12;
+      if (cost < score) { guide = path.slice(1, -1); reach = candidate.reach; score = cost; }
+    }
+    if (!guide) continue;
+    // Store a lane relative to the two endpoints. Moving a third card never reshapes an existing edge.
+    const points = guide.map(({ x, y }) => {
+      const rx = x - from.node.x, ry = y - from.node.y;
+      return [(rx * dx + ry * dy) / span, (ry * dx - rx * dy) / span];
+    });
+    edge.routeGuide = { points, normals: [a.nx, a.ny, b.nx, b.ny], reach };
+    return;
+  }
 }
 
 function edgeGeometry(edge, preview = false) {
@@ -1063,7 +1092,7 @@ function edgeGeometry(edge, preview = false) {
   const from = nodes.get(edge.from), to = nodes.get(edge.to);
   if (!from || !to) return null;
   const key = [edge.from, edge.to, from?.routeKey, to?.routeKey, edge.startPort, edge.startOffset, edge.startPortPinned,
-    edge.startCorner, edge.endPort, edge.endOffset, edge.endCorner, mapAppearance().theme].join('/');
+    edge.startCorner, edge.endPort, edge.endOffset, edge.endCorner, JSON.stringify(edge.routeGuide), mapAppearance().theme].join('/');
   const cached = routeCache.get(edge.id);
   if (cached?.key === key) return cached.geometry;
   const route = chooseRoute(edge, from, to);
@@ -1771,8 +1800,9 @@ function branchArrowPoint(node, side) {
 function setBranchDirection(side, startLink = false) {
   const node = startLink ? arrowOwner() : byId(selected) ?? editFocus();
   if (!node) return;
-  if (!startLink && node.branchSide !== side) {
+  if (!startLink) {
     node.branchSide = side;
+    node.branchSideReference = childNodes(node).at(-1)?.id ?? null;
     persist();
   }
   if (startLink && !(branchLink?.from === node.id && branchLink.side === side)) {
@@ -1880,6 +1910,7 @@ function finishBranchLink(id, point) {
   if (added) {
     const { startPort, startPortPinned, endPort, endOffset, endCorner } = link.edge;
     Object.assign(added, { startSide: link.side, startPort, startPortPinned, endPort, endOffset, endCorner });
+    planConnectionGuide(added);
     persist();
   }
   selectNode(id);
@@ -2234,6 +2265,7 @@ function render() {
     element.classList.toggle('draft', Boolean(node.draft));
     element.classList.toggle('code-draft', isCodeDraft(node));
     element.classList.toggle('media', Boolean(node.media));
+    element.classList.toggle('round-media', node.media?.kind === 'image' && node.media.shape === 'circle');
     element.classList.toggle('web-card', Boolean(node.content?.web));
     element.classList.toggle('code-card', Boolean(node.content?.code));
     element.classList.toggle('styled-web-link', Boolean(node.content?.web?.runs?.length));
@@ -2254,6 +2286,7 @@ function render() {
     }
     positionNode(item, edit?.id === node.id ? edit.input.value : undefined);
   }
+  for (const edge of map.edges) if (edge.routeGuide === undefined) planConnectionGuide(edge);
   document.title = map.title + ' · ' + (onlineEdition ? 'Cuba 在线版' : 'Cuba');
   renderTags();
   historyButtons();
@@ -2426,12 +2459,10 @@ function createNode(x, y, parent = null, returnId = parent?.id, placedSide = nul
 }
 
 function childDirection(node, children) {
-  if (node.branchSide === -1 || node.branchSide === 1) return node.branchSide;
-  const offsets = children.map(child => child.x - node.x).filter(dx => Math.abs(dx) >= 24);
-  if (offsets.length) {
-    const votes = offsets.reduce((total, offset) => total + Math.sign(offset), 0);
-    if (votes) return Math.sign(votes);
-  }
+  const latest = children.findLast(child => Math.abs(child.x - node.x) >= 24);
+  if ((node.branchSide === -1 || node.branchSide === 1) &&
+      (!latest || node.branchSideReference === children.at(-1)?.id)) return node.branchSide;
+  if (latest) return Math.sign(latest.x - node.x);
   const seen = new Set([node.id]);
   let current = node;
   while (current) {
@@ -2986,11 +3017,12 @@ function drawResizeFrame() {
 }
 
 function attachmentBorderSide(bounds, point, scale) {
-  const width = (bounds.right - bounds.left) * scale;
-  const height = (bounds.bottom - bounds.top) * scale;
-  const inside = Math.min(9, width / 3, height / 3);
-  const x = (point.x - bounds.right) * scale, y = (point.y - bounds.top) * scale;
-  return x >= -inside && x <= 5 && y >= -5 && y <= inside ? 'ne' : '';
+  const { left, right, top, bottom } = bounds;
+  const gap = 6 / scale;
+  const { x, y } = point;
+  const onTop = x >= (left + right) / 2 && x <= right + gap && Math.abs(y - top) <= gap;
+  const onRight = y >= top - gap && y <= (top + bottom) / 2 && Math.abs(x - right) <= gap;
+  return (onTop ? 'n' : '') + (onRight ? 'e' : '');
 }
 
 function attachmentResizeHit(event) {
@@ -3137,7 +3169,7 @@ board.addEventListener('pointerdown', event => {
         const sideOf = anchor => Math.abs(anchor.nx) >= Math.abs(anchor.ny)
           ? [Math.sign(anchor.nx), 0] : [0, Math.sign(anchor.ny)];
         const previous = Object.fromEntries(['startPort', 'startOffset', 'startCorner', 'startPortPinned',
-          'endPort', 'endOffset', 'endCorner'].map(key => [key, edge[key]]));
+          'endPort', 'endOffset', 'endCorner', 'routeGuide'].map(key => [key, edge[key]]));
         cameraMotion = null;
         edgeDrag = { edge, pointer: event.pointerId, point, endpoint, item, port: sideOf(endpoint), prefix, previous,
           fixed: { [fixedPrefix + 'Port']: sideOf(fixed), [fixedPrefix + 'Offset']: fixed.offset,
@@ -3196,7 +3228,7 @@ function moveDrag(event) {
       activeEdge = state.edge.id;
       focusBoard();
     }
-    Object.assign(state.edge, state.fixed, { startPortPinned: true });
+    Object.assign(state.edge, state.fixed, { startPortPinned: true, routeGuide: null });
     moveEdgePort(state, point);
     draw();
     return;
@@ -3305,7 +3337,10 @@ function endDrag(event, cancel = false) {
     if (!moved) return;
     board.classList.remove('grabbing');
     if (cancel) Object.assign(edge, previous);
-    else persist();
+    else {
+      planConnectionGuide(edge);
+      persist();
+    }
     preventClick = true;
     setTimeout(() => { preventClick = false; }, 0);
     render();
