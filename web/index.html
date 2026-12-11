@@ -69,6 +69,16 @@
       <button class="icon-button" id="redo" aria-label="重做" title="重做" data-icon="redo"></button>
       <span id="status" role="status" hidden></span>
     </div>
+    <div id="workbench" role="group" aria-label="画布工具">
+      <button id="workbench-toggle" type="button" aria-label="展开画布工具" aria-expanded="false" aria-controls="workbench-tools" title="画布工具"></button>
+      <div id="workbench-tools" role="group" aria-label="工具" hidden>
+        <button type="button" data-tool="pen" aria-pressed="false" aria-controls="workbench-panel"><span data-icon="pen"></span>画笔</button>
+        <button type="button" data-tool="shape" aria-pressed="false" aria-controls="workbench-panel"><span data-icon="shape"></span>形状</button>
+        <button type="button" data-tool="color" aria-pressed="false" aria-controls="workbench-panel"><span class="workbench-color-icon" aria-hidden="true"></span>染色</button>
+        <button type="button" data-tool="font" aria-pressed="false" aria-controls="workbench-panel"><span class="workbench-type-icon" aria-hidden="true">Aa</span>字体</button>
+      </div>
+      <div id="workbench-panel" hidden></div>
+    </div>
     <div id="branch-direction" hidden>
       <button id="branch-left" aria-label="从左侧添加分支" title="分支向左 (←)" data-icon="branchLeft"></button>
       <button id="branch-right" aria-label="从右侧添加分支" title="分支向右 (→)" data-icon="branchRight"></button>

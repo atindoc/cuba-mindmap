@@ -168,6 +168,7 @@ function load() {
       for (const project of saved.maps) {
         for (const node of project.nodes ?? []) normalizeVideoNode(node);
         normalizePackEdges(project);
+        normalizeStrokes(project);
       }
       return saved;
     }
@@ -264,6 +265,7 @@ function historyButtons() {
   $('redo').disabled = !redoStack.length;
 }
 function replay(redo = false) {
+  if (liveStroke) endStroke(null, true);
   finishComment();
   finishCrop(false, false);
   branchLink = null;
@@ -314,6 +316,28 @@ function isTextCard(node) {
 }
 
 function isSticky(node) { return typeof node?.content?.sticky?.text === 'string'; }
+
+const stickyColors = ['yellow', 'pink', 'mint', 'blue', 'lilac'];
+
+function stickyColor(node) {
+  const color = node.content.sticky.color;
+  return stickyColors.includes(color) ? color :
+    stickyColors[Math.round((roughness(node.id) + 1) * 50) % stickyColors.length];
+}
+
+function isShapeableNode(node) {
+  return Boolean(node && !node.media && !node.content?.web && !node.content?.code &&
+    !isTextCard(node) && !isSticky(node));
+}
+
+function cssInk(value) {
+  return typeof value === 'string' && /^#[\da-f]{6}$/i.test(value) ? value : '';
+}
+
+function nodeFont(node) {
+  const font = node?.appearance?.font;
+  return Object.hasOwn(workbenchFonts, font) ? workbenchFonts[font][1] : '';
+}
 
 const draftLineLimit = 10, draftCharLimit = 600;
 function draftText(node) {
@@ -462,7 +486,8 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
     const scale = nodeScale(node);
     const longest = lines.reduce((width, line) => Math.max(width,
       measuredTextWidth(line.replaceAll('\t', '    '), {
-        fontFamily: metrics.fontFamily ?? 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+        fontFamily: (isTextCard(node) && nodeFont(node)) || metrics.fontFamily ||
+          'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
         fontSize: (metrics.fontSize + Number(compact)) * scale + 'px', fontWeight: metrics.fontWeight,
       })), 0);
     const width = Number.isFinite(node.frameSize?.width) ? clamp(node.frameSize.width, 120, 2400)
@@ -493,11 +518,13 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
   const manualHeight = Number.isFinite(node.frameSize?.height) ? clamp(node.frameSize.height, 36, 2400) : 0;
   const minWidth = node.frameSize?.minWidth ?? (usesRootStyle(node) ? 184 : 84);
   const minHeight = node.frameSize?.minHeight ?? (usesRootStyle(node) ? 104 : 45);
-  const factor = shape === 'ellipse' ? 1.48 : shape === 'diamond' ? 2 : 1;
-  const key = [mapAppearance().theme, usesRootStyle(node), shape, manualWidth, manualHeight, minWidth, minHeight, scale, value].join('\0');
+  const factor = shapePadding[shape] ?? 1;
+  const font = nodeFont(node);
+  const key = [mapAppearance().theme, usesRootStyle(node), shape, manualWidth, manualHeight, minWidth, minHeight, scale, font, value].join('\0');
   const saved = labelSizes.get(node);
   if (saved?.key === key) return saved.size;
   labelProbe.classList.toggle('main', usesRootStyle(node));
+  setNodeFont(labelProbe, font);
   // A zero-width space also measures the empty final line while typing.
   labelProbe.style.setProperty('--content-scale', scale);
   labelProbe.style.maxWidth = manualWidth ? Math.floor((manualWidth - 26) / factor) + 'px' : '';
@@ -536,7 +563,7 @@ function lineBlocked(a, b, boxes) {
       enter = Math.max(enter, Math.min(first, second));
       exit = Math.min(exit, Math.max(first, second));
     }
-    if (enter < exit) return true;
+    if (enter < exit && (!box.contour || segmentHitsContour(a, b, box.contour))) return true;
   }
   return false;
 }
@@ -547,6 +574,20 @@ function pointDistance(a, b) {
 
 function clearPath(points, boxes) {
   return points.every((point, i) => !i || !lineBlocked(points[i - 1], point, boxes));
+}
+
+function segmentHitsContour(a, b, contour) {
+  if (insidePolygon(a, contour) || insidePolygon(b, contour)) return true;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  return contour.some((start, index) => {
+    const end = contour[(index + 1) % contour.length];
+    const ex = end.x - start.x, ey = end.y - start.y;
+    const cross = dx * ey - dy * ex;
+    if (Math.abs(cross) < 1e-8) return false;
+    const x = start.x - a.x, y = start.y - a.y;
+    const t = (x * ey - y * ex) / cross, u = (x * dy - y * dx) / cross;
+    return t > 0 && t < 1 && u >= 0 && u <= 1;
+  });
 }
 
 function nearestPortSide({ width, height }, x, y, preferred) {
@@ -570,12 +611,47 @@ function portOffset({ width, height }, nx, x, y) {
   return clamp((nx ? y : x) / radius, -.9, .9);
 }
 
+function shapeBoundary(shape, w, h, dx, dy) {
+  if (shape === 'capsule') {
+    const radius = Math.min(w, h);
+    let low = 0, high = 1;
+    for (let i = 0; i < 14; i++) {
+      const t = (low + high) / 2;
+      const x = Math.max(0, Math.abs(dx * t) - w + radius);
+      const y = Math.max(0, Math.abs(dy * t) - h + radius);
+      if (Math.hypot(x, y) <= radius) low = t;
+      else high = t;
+    }
+    return low;
+  }
+  const points = shapePolygons[shape];
+  let distance = Infinity;
+  for (let i = 0; i < points.length; i++) {
+    const [px, py] = points[i], [qx, qy] = points[(i + 1) % points.length];
+    const ex = (qx - px) * w, ey = (qy - py) * h;
+    const cross = dx * ey - dy * ex;
+    if (Math.abs(cross) < 1e-8) continue;
+    const segment = (px * w * dy - py * h * dx) / cross;
+    const ray = (px * w * ey - py * h * ex) / cross;
+    if (segment >= -1e-6 && segment <= 1 + 1e-6 && ray >= 0) distance = Math.min(distance, ray);
+  }
+  return Number.isFinite(distance) ? distance : 1;
+}
+
 function port(item, nx, ny, toward, arrow = false, offset) {
   const { node, width, height } = item;
   const clearance = arrow ? 4 : 1;
   let x, y;
   const shape = nodePaint(node).shape;
-  if (!node.media && !node.content?.web && !node.content?.code && shape === 'ellipse') {
+  if (isShapeableNode(node) && ((Object.hasOwn(shapePolygons, shape) &&
+      (shape !== 'diamond' || node.appearance?.shape === 'diamond')) || shape === 'capsule')) {
+    const w = width / 2 - 2, h = height / 2 - 3;
+    const dx = nx ? nx * w : (offset ?? 0) * w;
+    const dy = ny ? ny * h : (offset ?? 0) * h;
+    const at = shapeBoundary(shape, w, h, dx, dy);
+    x = node.x + dx * at + nx * clearance;
+    y = node.y + dy * at + ny * clearance;
+  } else if (!node.media && !node.content?.web && !node.content?.code && shape === 'ellipse') {
     const rx = width / 2 - 2, ry = height / 2 - 3;
     const aimX = toward.x - node.x, aimY = toward.y - node.y;
     const angle = Number.isFinite(offset) ? Math.asin(offset) : nx
@@ -596,6 +672,9 @@ function port(item, nx, ny, toward, arrow = false, offset) {
 
 function cornerPort(item, corner, arrow) {
   if (!Array.isArray(corner)) return null;
+  const shape = nodePaint(item.node).shape;
+  if (isShapeableNode(item.node) && item.node.appearance?.shape === shape &&
+      (Object.hasOwn(shapePolygons, shape) || shape === 'capsule' || shape === 'ellipse')) return null;
   const [sx, sy, t] = corner;
   if (Math.abs(sx) !== 1 || Math.abs(sy) !== 1 || !Number.isFinite(t) || t < 0 || t > 1) return null;
   const a = port(item, sx, 0, item.node, arrow, sy * .9);
@@ -841,8 +920,33 @@ function routeCost({ a, b, samples }) {
 }
 
 function routingBox({ node, width, height }, inset = 0) {
-  return { left: node.x - width / 2 + inset, right: node.x + width / 2 - inset,
+  const box = { left: node.x - width / 2 + inset, right: node.x + width / 2 - inset,
     top: node.y - height / 2 + inset, bottom: node.y + height / 2 - inset };
+  if (inset !== 2 || !isShapeableNode(node)) return box;
+  const shape = nodePaint(node).shape;
+  if ((shape === 'diamond' || shape === 'ellipse') && node.appearance?.shape !== shape) return box;
+  const w = width / 2 - 2, h = height / 2 - 3;
+  if (Object.hasOwn(shapePolygons, shape)) {
+    box.contour = shapePolygons[shape].map(([x, y]) => ({ x: node.x + x * w, y: node.y + y * h }));
+  } else if (shape === 'ellipse') {
+    const lean = -.045;
+    box.contour = Array.from({ length: 28 }, (_, index) => {
+      const angle = index / 28 * Math.PI * 2;
+      const x = Math.cos(angle) * w, y = Math.sin(angle) * h;
+      return { x: node.x + x * Math.cos(lean) - y * Math.sin(lean),
+        y: node.y + x * Math.sin(lean) + y * Math.cos(lean) };
+    });
+  } else if (shape === 'capsule') {
+    box.contour = Array.from({ length: 24 }, (_, index) => {
+      const angle = index / 24 * Math.PI * 2;
+      const x = Math.cos(angle), y = Math.sin(angle);
+      const scale = Math.max(Math.abs(x), Math.abs(y));
+      const dx = x / scale * w, dy = y / scale * h;
+      const t = shapeBoundary(shape, w, h, dx, dy);
+      return { x: node.x + dx * t, y: node.y + dy * t };
+    });
+  }
+  return box;
 }
 
 function sideReturnCurve(a, b, target) {
@@ -881,9 +985,14 @@ function metroDirect(a, b, boxes) {
   const delta = { x: b.x - a.x, y: b.y - a.y };
   const span = Math.hypot(delta.x, delta.y);
   if (span < 1) return null;
+  const arrivalFree = b.nx === 0 && b.ny === 0;
+  if (Math.abs(delta.x) < 1e-7 || Math.abs(delta.y) < 1e-7) {
+    const tx = delta.x / span, ty = delta.y / span;
+    if (tx * a.nx + ty * a.ny >= .49 && (arrivalFree || -(tx * b.nx + ty * b.ny) >= .45) &&
+        clearPath([a, b], boxes)) return metroTrack([a, b]);
+  }
   const minLeg = clamp(span * .045, 2, 14);
   let best = null, bestScore = Infinity;
-  const arrivalFree = b.nx === 0 && b.ny === 0;
   for (const [x, y] of metroCardinals) {
     const first = { x, y };
     const facing = x * a.nx + y * a.ny;
@@ -929,7 +1038,7 @@ function chooseMetroRoute(candidates, boxes) {
     if (pointDistance(a, b) + rank * 26 >= score) continue;
     const route = metroDirect(a, b, boxes);
     if (!route) continue;
-    const cost = routeCost(route) + rank * 26 + (route.commands.length - 2) * 18;
+    const cost = routeCost(route) + rank * 26 + Math.max(0, route.commands.length - 2) * 18;
     if (cost < score) { best = route; score = cost; }
   }
   return best;
@@ -1078,7 +1187,7 @@ function edgeGeometry(edge, preview = false) {
   let geometry = null;
   if (route) {
     const { a, b, samples, commands, arrival } = route;
-    const middle = samples[Math.floor(samples.length / 2)];
+    const middle = samples.length === 2 ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : samples[Math.floor(samples.length / 2)];
     geometry = { x: a.x, y: a.y, nx: a.nx, ny: a.ny, endX: b.x, endY: b.y, endNX: b.nx, endNY: b.ny,
       tx: arrival?.tx ?? -b.nx, ty: arrival?.ty ?? -b.ny,
       endLead: arrival?.length ?? pointDistance(samples.at(-2), b), midX: middle.x, midY: middle.y, commands, samples, startAnchor: a, endAnchor: b };
@@ -1096,7 +1205,60 @@ const palettes = {
 };
 const paperKinds = new Set(['cream', 'white', 'blue', 'mint', 'dark']);
 const gridKinds = new Set(['dots', 'lines', 'blank', 'grain']);
-const shapeKinds = new Set(['underline', 'rect', 'round', 'diamond', 'ellipse', 'plain']);
+const heartPoints = Array.from({ length: 48 }, (_, index) => {
+  const t = index / 48 * Math.PI * 2;
+  return [Math.sin(t) ** 3, (-2.5 - 13 * Math.cos(t) + 5 * Math.cos(2 * t) +
+    2 * Math.cos(3 * t) + Math.cos(4 * t)) / 14.5];
+});
+const starPoints = Array.from({ length: 10 }, (_, index) => {
+  const t = index * Math.PI / 5;
+  const radius = index % 2 ? .49 : 1;
+  return [Math.sin(t) * radius, -Math.cos(t) * radius];
+});
+const shapePolygons = {
+  diamond: [[0, -1], [1, 0], [0, 1], [-1, 0]],
+  triangle: [[0, -1], [1, 1], [-1, 1]],
+  invertedTriangle: [[-1, -1], [1, -1], [0, 1]],
+  pentagon: [[0, -1], [1, -.25], [.64, 1], [-.64, 1], [-1, -.25]],
+  hexagon: [[-.55, -1], [.55, -1], [1, 0], [.55, 1], [-.55, 1], [-1, 0]],
+  octagon: [[-.5, -1], [.5, -1], [1, -.5], [1, .5], [.5, 1], [-.5, 1], [-1, .5], [-1, -.5]],
+  star: starPoints,
+  heart: heartPoints,
+  parallelogram: [[-.64, -1], [1, -1], [.64, 1], [-1, 1]],
+  trapezoid: [[-.58, -1], [.58, -1], [1, 1], [-1, 1]],
+};
+const workbenchShapes = {
+  rect: '矩形', round: '圆角', capsule: '胶囊', ellipse: '椭圆', diamond: '菱形',
+  triangle: '三角形', invertedTriangle: '倒三角', pentagon: '五边形', hexagon: '六边形',
+  octagon: '八边形', heart: '心形', star: '五角星', parallelogram: '平行四边形',
+  trapezoid: '梯形', underline: '下划线', plain: '无边框',
+};
+const shapeKinds = new Set(Object.keys(workbenchShapes));
+const workbenchFonts = {
+  system: ['无衬线', 'system-ui, sans-serif'],
+  serif: ['衬线', 'Georgia, "Noto Serif CJK SC", serif'],
+  mono: ['等宽', 'ui-monospace, "Noto Sans Mono CJK SC", monospace'],
+  handwritten: ['手写', 'var(--hand)'],
+};
+const workbench = $('workbench'), workbenchToggle = $('workbench-toggle');
+const workbenchTools = $('workbench-tools'), workbenchPanel = $('workbench-panel');
+const workbenchColors = [
+  ['墨黑', '#242527'], ['石灰', '#656c77'], ['纸白', '#ffffff'], ['朱红', '#c63943'],
+  ['橙', '#cd6725'], ['金黄', '#e6ad27'], ['青柠', '#78a035'], ['叶绿', '#21845d'],
+  ['湖蓝', '#1b899c'], ['群青', '#3469c7'], ['葡萄紫', '#7a49ad'], ['玫瑰', '#bd487e'],
+];
+const penKinds = {
+  pen: { label: '细笔', widths: [2, 4, 7, 11], defaultWidth: 4, opacity: 1 },
+  brush: { label: '画刷', widths: [4, 8, 14, 22], defaultWidth: 8, opacity: .82 },
+  marker: { label: '荧光笔', widths: [8, 14, 22, 32], defaultWidth: 14, opacity: .32 },
+};
+const penWidths = Object.fromEntries(Object.entries(penKinds).map(([value, kind]) => [value, kind.defaultWidth]));
+const workbenchChoices = { pen: '#242527', shape: '', color: '', font: '' };
+let penKind = 'pen', workbenchMode = '', liveStroke = null, strokeFrame = 0, strokeBlocksClick = false;
+const strokePaths = new WeakMap();
+const shapePadding = { ellipse: 1.48, diamond: 2, triangle: 2.5, invertedTriangle: 2.5,
+  heart: 1.75, star: 2.9, pentagon: 1.55, hexagon: 1.35, octagon: 1.25,
+  parallelogram: 1.35, trapezoid: 1.35, capsule: 1.25 };
 
 function mapAppearance() {
   const appearance = map.appearance ?? {};
@@ -1162,15 +1324,17 @@ function nodePaint(node, includeLocalColor = true) {
   const theme = selectedTheme();
   const scheme = theme ? { ink: theme.ink, brush: theme.fill } : palettes[global.palette] ?? palettes.original;
   const index = nodeColorIndex(node) % scheme.ink.length;
-  const custom = !theme && ((includeLocalColor && local.color) || global.color);
+  const custom = (includeLocalColor && (cssInk(local.color) || (!theme && local.color))) || (!theme && global.color);
   const dark = !theme && canvasPaper() === 'dark';
-  const shape = theme ? theme.shapes?.[index] ?? theme.shape : local.shape ?? global.shape;
+  const shape = theme ? theme.shapes?.[index] ?? theme.shape : global.shape;
   return {
     color: custom || (dark ? scheme.brush[index] : scheme.ink[index]),
     brush: custom || scheme.brush[index],
     custom: Boolean(custom),
-    shape: usesRootStyle(node) ? theme?.rootShape ?? 'ellipse' : shapeKinds.has(shape) ? shape : 'underline',
-    fill: theme?.pigment ?? local.fill ?? global.fill ?? 'brush',
+    shape: shapeKinds.has(local.shape) ? local.shape :
+      usesRootStyle(node) ? theme?.rootShape ?? 'ellipse' : shapeKinds.has(shape) ? shape : 'underline',
+    fill: (shapeKinds.has(local.shape) && local.shape !== 'underline' && local.shape !== 'plain' ? 'solid' : null) ??
+      theme?.pigment ?? local.fill ?? global.fill ?? 'brush',
   };
 }
 
@@ -1183,7 +1347,7 @@ function linePaint(edge) {
   const width = theme ? (source?.main ? theme.trunkWidth ?? theme.width : theme.width) :
     style.width ?? source?.appearance?.width ?? defaults.width;
   const type = !theme && (style.stroke ?? source?.appearance?.stroke ?? defaults.stroke);
-  const color = theme ? base.color : style.color ?? source?.appearance?.lineColor ?? defaults.color ?? base.color;
+  const color = cssInk(style.color) || (theme ? base.color : style.color ?? source?.appearance?.lineColor ?? defaults.color ?? base.color);
   return { color, width: Number(width) || (source?.main ? 1.65 : 1.25), dash: type === 'dash' ? [7, 5] : type === 'dot' ? [1, 5] : [] };
 }
 
@@ -1376,13 +1540,13 @@ function outlineNode(shape, x, y, width, height, extra = 0, pen = ctx) {
   const h = Math.max(2, height / 2 - 3 + extra);
   pen.beginPath();
   if (shape === 'ellipse') pen.ellipse(x, y, w, h, -.045, 0, 2 * Math.PI);
-  else if (shape === 'diamond') {
-    pen.moveTo(x, y - h);
-    pen.lineTo(x + w, y);
-    pen.lineTo(x, y + h);
-    pen.lineTo(x - w, y);
+  else if (Object.hasOwn(shapePolygons, shape)) {
+    const [[sx, sy], ...points] = shapePolygons[shape];
+    pen.moveTo(x + sx * w, y + sy * h);
+    for (const [px, py] of points) pen.lineTo(x + px * w, y + py * h);
     pen.closePath();
-  } else pen.roundRect(x - w, y - h, w * 2, h * 2, shape === 'rect' ? 1 : [8, 10, 7, 9]);
+  } else pen.roundRect(x - w, y - h, w * 2, h * 2, shape === 'capsule' ? Math.min(w, h) :
+    shape === 'rect' ? 1 : [8, 10, 7, 9]);
 }
 
 function drawThemeMarks(finish, node, paint, width, height) {
@@ -1431,6 +1595,7 @@ function drawThemeMarks(finish, node, paint, width, height) {
 
 function nodeSurface(theme, paint, node, width, height) {
   const { x, y } = node;
+  if (paint.custom) return paint.brush;
   if (theme?.pipe) {
     const metal = ctx.createLinearGradient(x, y - height / 2, x, y + height / 2);
     for (const [stop, color] of [[0, '#151f1e'], [.09, '#54625d'], [.16, '#334440'],
@@ -1645,6 +1810,8 @@ function draw() {
   ctx.scale(view.scale, view.scale);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+  for (const stroke of map.strokes ?? []) drawStroke(stroke);
+  if (liveStroke) drawStroke(liveStroke.stroke);
   for (const edge of map.edges) {
     const geometry = edgeGeometry(edge);
     if (geometry) {
@@ -1779,6 +1946,7 @@ function branchArrowPoint(node, side) {
 }
 
 function setBranchDirection(side, startLink = false) {
+  if (workbenchMode) setWorkbenchMode('');
   const node = startLink ? arrowOwner() : byId(selected) ?? editFocus();
   if (!node) return;
   if (!startLink) {
@@ -2029,6 +2197,16 @@ function positionNode(item, text) {
   if (node.content?.code) element.classList.toggle('compact-code', compactCodeCard(node, text ?? codeText(node)));
   if (cropEdit?.item === item) updateCropArea();
   element.style.setProperty('--content-scale', nodeScale(node));
+  setNodeFont(element, nodeFont(node));
+  const paint = nodePaint(node);
+  const accent = cssInk(node.appearance?.color);
+  element.toggleAttribute('data-workbench-color', Boolean(accent) && !isShapeableNode(node));
+  const textColor = Boolean(accent) && paint.shape === 'plain' && isShapeableNode(node);
+  element.toggleAttribute('data-workbench-text-color', textColor);
+  if (textColor) element.style.setProperty('--workbench-text-color', accent);
+  else element.style.removeProperty('--workbench-text-color');
+  if (accent) element.style.setProperty('--workbench-node-color', accent);
+  else element.style.removeProperty('--workbench-node-color');
   if (item.webContent) item.webContent.style.zoom = webScale(node.content?.web) * nodeScale(node);
   if (!node.media && !node.content?.code) element.style.setProperty('--label-width', item.textWidth + 'px');
   element.style.width = item.width + 'px';
@@ -2055,7 +2233,7 @@ function positionNode(item, text) {
     element.style.height = item.height + 'px';
   }
   const { width, height } = item;
-  const routeKey = [node.x, node.y, width, height, nodePaint(node).shape, Boolean(node.media)].join('/');
+  const routeKey = [node.x, node.y, width, height, paint.shape, node.appearance?.shape, Boolean(node.media)].join('/');
   item.routeKey = routeKey;
   if (!photoOwner(node) || (drag?.moved && drag.node === node && !drag.groupMove)) {
     element.style.left = node.x - width / 2 + 'px';
@@ -2246,7 +2424,28 @@ function render() {
     element.classList.toggle('draft', Boolean(node.draft) && !isTextCard(node));
     element.classList.toggle('note-card', isTextCard(node));
     element.classList.toggle('sticky-card', isSticky(node));
+    if (isSticky(node)) {
+      element.dataset.stickyColor = stickyColor(node);
+      element.removeAttribute('role');
+      if (!item.stickyPin) {
+        const pin = document.createElement('button');
+        pin.className = 'sticky-pin';
+        pin.type = 'button';
+        pin.title = '展开便签';
+        pin.setAttribute('aria-controls', 'sticky-editor');
+        item.stickyPin = pin;
+      }
+      item.stickyPin.setAttribute('aria-label', '展开便签：' + (labelOf(node) || '空便签'));
+      item.stickyPin.setAttribute('aria-expanded', String(stickySession?.node.id === node.id));
+      if (item.stickyPin.parentNode !== element) element.replaceChildren(title, item.stickyPin);
+    } else if (item.stickyPin) {
+      delete element.dataset.stickyColor;
+      item.stickyPin.remove();
+      delete item.stickyPin;
+      element.setAttribute('role', 'button');
+    }
     element.classList.toggle('media', Boolean(node.media));
+    element.classList.toggle('round-media', node.media?.kind === 'image' && node.media.shape === 'circle');
     element.classList.toggle('web-card', Boolean(node.content?.web));
     element.classList.toggle('code-card', Boolean(node.content?.code));
     element.classList.toggle('styled-web-link', Boolean(node.content?.web?.runs?.length));
@@ -2277,13 +2476,14 @@ function render() {
 function fit() {
   cameraMotion = null;
   const { width, height } = viewport;
-  if (!nodes.size) {
+  const all = [...nodes.values()].filter(item => isVisible(item.node.id)).map(item => item.photoBounds ?? {
+    left: item.node.x - item.width / 2, right: item.node.x + item.width / 2,
+    top: item.node.y - item.height / 2, bottom: item.node.y + item.height / 2 + captionSpace(item.node),
+  });
+  if (!focusMode) for (const stroke of map.strokes ?? []) all.push(strokeGeometry(stroke).bounds);
+  if (!all.length) {
     view = { x: width / 2, y: height / 2, scale: 1 };
   } else {
-    const all = [...nodes.values()].filter(item => isVisible(item.node.id)).map(item => item.photoBounds ?? {
-      left: item.node.x - item.width / 2, right: item.node.x + item.width / 2,
-      top: item.node.y - item.height / 2, bottom: item.node.y + item.height / 2 + captionSpace(item.node),
-    });
     const left = Math.min(...all.map(item => item.left));
     const right = Math.max(...all.map(item => item.right));
     const top = Math.min(...all.map(item => item.top));
@@ -2463,22 +2663,18 @@ function layoutNode(node) {
   return { x: node.x, y: node.y, width, height, caption: captionSpace(node) };
 }
 
+function nodeObstacle(node) {
+  if (photoOwner(node)) return nodes.get(node.id)?.photoBounds;
+  const { x, y, width, height, caption } = layoutNode(node);
+  return { left: x - width / 2, right: x + width / 2, top: y - height / 2, bottom: y + height / 2 + caption };
+}
+
 function nodeObstacles(excluded = null) {
-  const boxes = [];
-  for (const node of map.nodes) {
-    if (node === excluded || (excluded instanceof Set && excluded.has(node))) continue;
-    const item = nodes.get(node.id);
-    const owner = photoOwner(node);
-    if (owner) {
-      if (excluded instanceof Set && excluded.has(owner)) continue;
-      if (item?.photoBounds) boxes.push(item.photoBounds);
-      continue;
-    }
-    const { x, y, width, height, caption } = layoutNode(node);
-    boxes.push({ left: x - width / 2, right: x + width / 2,
-      top: y - height / 2, bottom: y + height / 2 + caption });
-  }
-  return boxes;
+  return map.nodes.flatMap(node => {
+    if (node === excluded || (excluded instanceof Set && (excluded.has(node) || excluded.has(photoOwner(node))))) return [];
+    const box = nodeObstacle(node);
+    return box ? [box] : [];
+  });
 }
 
 function branchDraftPlacement(parent, tip, size, side, boxes = nodeObstacles()) {
@@ -2625,6 +2821,8 @@ function installCodeIndent(input, update = () => {}) {
 }
 
 const stickyEditor = $('sticky-editor'), stickyInput = $('sticky-input'), stickyConfirm = $('sticky-confirm');
+const stickyGrip = $('sticky-editor-grip');
+let stickyDrag = null;
 
 function positionStickyEditor() {
   if (!stickySession) return;
@@ -2632,14 +2830,36 @@ function positionStickyEditor() {
   const boardRect = board.getBoundingClientRect();
   const x = boardRect.left + view.x + node.x * view.scale;
   const y = boardRect.top + view.y + (node.y - (fresh ? 0 : measure(node).height / 2)) * view.scale;
-  const place = (element, top) => {
+  const place = (element, left, top) => {
     const { width, height } = element.getBoundingClientRect();
-    element.style.left = clamp(x - width / 2, 10, Math.max(10, innerWidth - width - 10)) + 'px';
+    element.style.left = clamp(left(width), 10, Math.max(10, innerWidth - width - 10)) + 'px';
     element.style.top = clamp(top(height), 10, Math.max(10, innerHeight - height - 10)) + 'px';
   };
-  place(stickyEditor, height => fresh ? y + 8 : y - height - 12);
-  if (stickyConfirm.open) place(stickyConfirm, height => y - height - 10);
+  const { position } = stickySession;
+  place(stickyEditor, width => position?.left ?? x - width / 2,
+    height => position?.top ?? (fresh ? y + 8 : y - height - 16));
+  if (stickyConfirm.open) {
+    const rect = stickyEditor.getBoundingClientRect();
+    place(stickyConfirm, width => rect.left + (rect.width - width) / 2,
+      height => rect.top + (rect.height - height) / 2);
+  }
 }
+
+stickyGrip.addEventListener('pointerdown', event => {
+  if (!stickySession || stickyDrag || event.button !== 0) return;
+  event.preventDefault();
+  const { left, top } = stickyEditor.getBoundingClientRect();
+  stickyDrag = { pointer: event.pointerId, x: event.clientX - left, y: event.clientY - top };
+  stickyGrip.setPointerCapture(event.pointerId);
+});
+stickyGrip.addEventListener('pointermove', event => {
+  if (!stickySession || event.pointerId !== stickyDrag?.pointer) return;
+  stickySession.position = { left: event.clientX - stickyDrag.x, top: event.clientY - stickyDrag.y };
+  positionStickyEditor();
+});
+stickyGrip.addEventListener('lostpointercapture', event => {
+  if (event.pointerId === stickyDrag?.pointer) stickyDrag = null;
+});
 
 function stickyChanged() { return stickySession && stickyInput.value !== stickySession.original; }
 
@@ -2653,9 +2873,12 @@ function openSticky(node = null) {
   const fresh = !node;
   if (fresh) {
     const point = pastePointer ? worldPoint(pastePointer) : pasteDestination().point;
-    node = { id: uid(), ...point, title: '', color: 0, content: { sticky: { text: '' } } };
+    const color = stickyColors[Math.floor(Math.random() * stickyColors.length)];
+    node = { id: uid(), ...point, title: '', color: 0, content: { sticky: { text: '', color } } };
   }
   stickySession = { node, fresh, original: node.content.sticky.text };
+  stickyEditor.dataset.stickyColor = stickyColor(node);
+  nodes.get(node.id)?.stickyPin?.setAttribute('aria-expanded', 'true');
   stickyInput.value = stickySession.original;
   stickyEditor.hidden = false;
   positionStickyEditor();
@@ -2667,6 +2890,9 @@ function finishSticky(save = false, restoreFocus = true) {
   const { node, fresh } = stickySession, text = stickyInput.value;
   const changed = stickyChanged();
   stickySession = null;
+  if (stickyDrag && stickyGrip.hasPointerCapture(stickyDrag.pointer)) stickyGrip.releasePointerCapture(stickyDrag.pointer);
+  stickyDrag = null;
+  nodes.get(node.id)?.stickyPin?.setAttribute('aria-expanded', 'false');
   if (stickyConfirm.open) stickyConfirm.close();
   stickyEditor.hidden = true;
   if (save && changed && (!fresh || text.trim())) {
@@ -2954,7 +3180,293 @@ function openDialog(id) {
   $(id).showModal();
 }
 
-const controls = '#node-resize-frame, .toolbar, #map-tags, .comment-card, .crop-inline-stage, textarea, input, video, iframe, button';
+const controls = '#node-resize-frame, .toolbar, #workbench, #map-tags, .comment-card, .crop-inline-stage, textarea, input, video, iframe, button';
+
+function setNodeFont(element, font) {
+  if (font) element.style.setProperty('--workbench-font', font);
+  else element.style.removeProperty('--workbench-font');
+}
+
+function setWorkbenchOpen(open) {
+  workbenchToggle.setAttribute('aria-expanded', String(open));
+  workbenchToggle.setAttribute('aria-label', open ? '收起画布工具' : '展开画布工具');
+  workbenchTools.hidden = !open;
+  if (!open) setWorkbenchMode('');
+}
+
+function setWorkbenchMode(mode) {
+  if (liveStroke) endStroke(null, true);
+  workbenchMode = mode;
+  if (mode) {
+    finishEdit();
+    finishCrop(false, false);
+    cancelBranchLink();
+    setSelectionMode(false);
+    menu.open = false;
+    board.dataset.workbench = mode;
+  } else delete board.dataset.workbench;
+  for (const button of workbenchTools.querySelectorAll('[data-tool]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.tool === mode));
+  }
+  renderWorkbenchPanel();
+  draw();
+}
+
+function workbenchButton(label, value, current, choose) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = label;
+  button.setAttribute('aria-pressed', String(value === current));
+  button.addEventListener('click', () => {
+    choose(value);
+    renderWorkbenchPanel();
+    focusBoard();
+  });
+  return button;
+}
+
+function workbenchGroup(label, className = '') {
+  const group = document.createElement('div');
+  group.className = 'workbench-choices ' + className;
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', label);
+  workbenchPanel.append(group);
+  return group;
+}
+
+function chooseWorkbenchValue(value) {
+  const mode = workbenchMode;
+  workbenchChoices[mode] = value;
+  if (mode === 'pen') return;
+  const targets = mode === 'color' && activeEdge ? [edgeById(activeEdge)] :
+    [...(multiple.size ? multiple : new Set([selected]))].map(byId);
+  applyWorkbenchStyle(targets);
+}
+
+function workbenchPalette(mode) {
+  const colors = workbenchGroup(mode === 'pen' ? '笔色' : '染色颜色', 'workbench-colors');
+  for (const [name, color] of workbenchColors) {
+    const swatch = workbenchButton('', color, workbenchChoices[mode], chooseWorkbenchValue);
+    swatch.className = 'workbench-swatch';
+    swatch.setAttribute('aria-label', name);
+    swatch.title = name;
+    const sample = document.createElement('i');
+    sample.style.background = color;
+    swatch.append(sample);
+    colors.append(swatch);
+  }
+  const customLabel = document.createElement('label');
+  customLabel.className = 'workbench-custom';
+  customLabel.textContent = '自定义颜色';
+  const custom = document.createElement('input');
+  custom.type = 'color';
+  custom.value = workbenchChoices[mode] || '#242527';
+  custom.addEventListener('change', () => {
+    chooseWorkbenchValue(custom.value);
+    renderWorkbenchPanel();
+    focusBoard();
+  });
+  customLabel.append(custom);
+  workbenchPanel.append(customLabel);
+  if (mode === 'color') {
+    workbenchPanel.append(workbenchButton('跟随主题', '', workbenchChoices.color, chooseWorkbenchValue));
+  }
+}
+
+function renderWorkbenchPanel() {
+  const mode = workbenchMode;
+  workbenchPanel.hidden = !mode;
+  workbenchPanel.replaceChildren();
+  if (mode === 'pen') {
+    const kinds = workbenchGroup('笔型');
+    for (const [kind, { label }] of Object.entries(penKinds)) {
+      kinds.append(workbenchButton(label, kind, penKind, value => { penKind = value; }));
+    }
+    const widths = workbenchGroup('笔尖粗细');
+    widths.style.setProperty('--columns', 4);
+    for (const width of penKinds[penKind].widths) {
+      const option = workbenchButton(width + ' px', width, penWidths[penKind], value => { penWidths[penKind] = value; });
+      option.className = 'workbench-width';
+      const sample = document.createElement('i');
+      sample.style.height = (2 + Math.round(width / 4)) + 'px';
+      option.prepend(sample);
+      widths.append(option);
+    }
+    workbenchPalette(mode);
+  } else if (mode === 'color') workbenchPalette(mode);
+  else if (mode === 'font') {
+    const group = workbenchGroup('节点字体', 'workbench-fonts');
+    for (const [name, [label, font]] of Object.entries(workbenchFonts)) {
+      const option = workbenchButton(label, name, workbenchChoices.font, chooseWorkbenchValue);
+      option.style.fontFamily = font;
+      group.append(option);
+    }
+    workbenchPanel.append(workbenchButton('跟随主题', '', workbenchChoices.font, chooseWorkbenchValue));
+  } else if (mode === 'shape') {
+    const group = workbenchGroup('节点形状', 'workbench-shapes');
+    for (const [shape, label] of Object.entries(workbenchShapes)) {
+      const option = workbenchButton(label, shape, workbenchChoices.shape, chooseWorkbenchValue);
+      const sample = document.createElement('canvas');
+      sample.width = 48;
+      sample.height = 38;
+      sample.setAttribute('aria-hidden', 'true');
+      const pen = sample.getContext('2d');
+      pen.strokeStyle = '#32302c';
+      pen.lineWidth = 2.6;
+      pen.lineJoin = 'round';
+      if (shape === 'underline' || shape === 'plain') {
+        pen.fillStyle = pen.strokeStyle;
+        pen.font = 'bold 19px sans-serif';
+        pen.textAlign = 'center';
+        pen.fillText('Aa', 24, 24);
+        if (shape === 'underline') pen.fillRect(9, 28, 30, 2);
+      } else {
+        outlineNode(shape, 24, 19, 43, 35, 0, pen);
+        pen.stroke();
+      }
+      option.prepend(sample);
+      group.append(option);
+    }
+    workbenchPanel.append(workbenchButton('跟随主题', '', workbenchChoices.shape, chooseWorkbenchValue));
+  }
+}
+
+function applyWorkbenchStyle(targets) {
+  const mode = workbenchMode, value = workbenchChoices[mode];
+  const grounded = targets.filter(target => target && (mode === 'color' ||
+    (mode === 'shape' ? isShapeableNode(target) : !target.media && !target.content?.web && !target.content?.code)));
+  let changed = false;
+  for (const target of grounded) {
+    if ((target.appearance?.[mode] ?? '') === value) continue;
+    target.appearance ??= {};
+    if (value) target.appearance[mode] = value;
+    else delete target.appearance[mode];
+    if (mode === 'shape') {
+      acceptDraft(target);
+      for (const edge of map.edges) if (edge.from === target.id || edge.to === target.id) delete edge.routeGuide;
+    }
+    changed = true;
+  }
+  if (changed) {
+    render();
+    persist();
+  }
+  return changed;
+}
+
+workbenchToggle.addEventListener('click', () => {
+  setWorkbenchOpen(workbenchToggle.getAttribute('aria-expanded') !== 'true');
+});
+workbenchTools.addEventListener('click', event => {
+  const button = event.target.closest('[data-tool]');
+  if (button) setWorkbenchMode(workbenchMode === button.dataset.tool ? '' : button.dataset.tool);
+});
+
+function normalizeStrokes(project) {
+  if (!Array.isArray(project.strokes)) {
+    delete project.strokes;
+    return;
+  }
+  project.strokes = project.strokes.filter(stroke => stroke &&
+    ['pen', 'brush', 'marker'].includes(stroke.kind) && cssInk(stroke.color) &&
+    Number.isFinite(stroke.width) && stroke.width > 0 && stroke.width <= 32 &&
+    Array.isArray(stroke.points) && stroke.points.length > 0 && stroke.points.length <= 16000 &&
+    stroke.points.every(point => Array.isArray(point) && point.length === 3 &&
+      point.every(Number.isFinite) && point[2] >= 0 && point[2] <= 1));
+}
+
+function strokeGeometry(stroke, preview = false) {
+  const cached = strokePaths.get(stroke);
+  if (cached) return cached;
+  const { points, width, kind } = stroke;
+  const path = new Path2D();
+  const bounds = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+  let previous;
+  for (const [index, point] of points.entries()) {
+    const before = points[index - 1] ?? point, after = points[index + 1] ?? point;
+    const [x, y, pressure] = index && index < points.length - 1
+      ? point.map((value, axis) => value * .6 + (before[axis] + after[axis]) * .2)
+      : point;
+    const radius = width / 2 * (kind === 'marker' ? 1 :
+      kind === 'brush' ? .28 + pressure * 1.05 : .65 + pressure * .55);
+    if (previous) {
+      const length = Math.hypot(x - previous.x, y - previous.y);
+      if (length > 0) {
+        const nx = (previous.y - y) / length, ny = (x - previous.x) / length;
+        path.moveTo(previous.x - nx * previous.radius, previous.y - ny * previous.radius);
+        path.lineTo(x - nx * radius, y - ny * radius);
+        path.lineTo(x + nx * radius, y + ny * radius);
+        path.lineTo(previous.x + nx * previous.radius, previous.y + ny * previous.radius);
+        path.closePath();
+      }
+    }
+    path.moveTo(x + radius, y);
+    path.arc(x, y, radius, 0, Math.PI * 2);
+    path.closePath();
+    previous = { x, y, radius };
+    bounds.left = Math.min(bounds.left, x - radius);
+    bounds.right = Math.max(bounds.right, x + radius);
+    bounds.top = Math.min(bounds.top, y - radius);
+    bounds.bottom = Math.max(bounds.bottom, y + radius);
+  }
+  const geometry = { path, bounds };
+  if (!preview) strokePaths.set(stroke, geometry);
+  return geometry;
+}
+
+function drawStroke(stroke) {
+  ctx.save();
+  ctx.globalAlpha = penKinds[stroke.kind].opacity;
+  ctx.fillStyle = stroke.color;
+  ctx.fill(strokeGeometry(stroke, stroke === liveStroke?.stroke).path);
+  ctx.restore();
+}
+
+function addStrokePoint(event, last = false) {
+  const points = liveStroke.stroke.points;
+  if (points.length >= 16000) return;
+  const { x, y } = worldPoint(event), previous = points.at(-1);
+  const distance = previous ? Math.hypot(x - previous[0], y - previous[1]) * view.scale : 0;
+  if (previous && distance < (last ? .2 : .9)) return;
+  const pressure = event.pointerType === 'pen' ? event.pressure || previous?.[2] || .55 :
+    clamp(.8 - distance * .018, .3, .8);
+  points.push([x, y, pressure]);
+}
+
+function startStroke(event) {
+  cameraMotion = null;
+  strokeBlocksClick = true;
+  liveStroke = { pointer: event.pointerId, project: map,
+    stroke: { kind: penKind, width: penWidths[penKind], color: workbenchChoices.pen, points: [] } };
+  addStrokePoint(event);
+  board.setPointerCapture(event.pointerId);
+  draw();
+}
+
+function endStroke(event, cancel = false) {
+  if (!liveStroke || (event && event.pointerId !== liveStroke.pointer)) return;
+  if (!cancel) addStrokePoint(event, true);
+  const { project, stroke, pointer } = liveStroke;
+  liveStroke = null;
+  if (strokeFrame) cancelAnimationFrame(strokeFrame);
+  strokeFrame = 0;
+  if (board.hasPointerCapture(pointer)) board.releasePointerCapture(pointer);
+  if (!cancel && project === map) {
+    (map.strokes ??= []).push(stroke);
+    persist();
+  }
+  draw();
+}
+
+board.addEventListener('pointermove', event => {
+  if (event.pointerId !== liveStroke?.pointer) return;
+  const samples = event.getCoalescedEvents?.() ?? [];
+  for (const sample of samples.length ? samples : [event]) addStrokePoint(sample);
+  if (!strokeFrame) strokeFrame = requestAnimationFrame(() => { strokeFrame = 0; draw(); });
+});
+window.addEventListener('pointerup', event => endStroke(event));
+window.addEventListener('pointercancel', event => endStroke(event, true));
+board.addEventListener('lostpointercapture', event => endStroke(event, true));
 
 function isEmptyDraft(id) {
   return id && edit?.id === id && edit.draft && !edit.input.value.trim();
@@ -2970,7 +3482,33 @@ function toggleSelection(id) {
 }
 
 board.addEventListener('click', event => {
-  if (preventClick || event.target.closest(controls)) return;
+  if (preventClick || strokeBlocksClick) return;
+  const pin = event.target.closest('.sticky-pin');
+  if (pin && !workbenchMode && !branchLink && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+    const node = byId(pin.closest('[data-node]')?.dataset.node);
+    if (isSticky(node) && !stickySession) {
+      clearMultiple();
+      selectNode(node.id);
+      render();
+      openSticky(node);
+    }
+    return;
+  }
+  if (!pin && event.target.closest(controls)) return;
+  if (workbenchMode) {
+    if (workbenchMode === 'pen') return;
+    const id = event.target.closest('[data-node]')?.dataset.node;
+    const edgeId = !id && workbenchMode === 'color' && (event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event));
+    const target = id ? byId(id) : edgeId ? edgeById(edgeId) : null;
+    if (target) {
+      clearMultiple();
+      selected = id ?? null;
+      activeEdge = edgeId || null;
+      if (!applyWorkbenchStyle([target])) render();
+    }
+    focusBoard();
+    return;
+  }
   if (menuSelection) closeSubmenu('selection-choices', 'selection-menu');
   menu.open = false;
   const id = event.target.closest('[data-node]')?.dataset.node;
@@ -3010,7 +3548,6 @@ board.addEventListener('click', event => {
       } else clickAnchor = null;
       selectNode(id);
       render();
-      if (isSticky(node) && !event.shiftKey) openSticky(node);
     }
   } else if (edge) {
     pulledPhoto = null;
@@ -3033,13 +3570,13 @@ board.addEventListener('click', event => {
 });
 
 board.addEventListener('dblclick', event => {
-  if (preventClick || branchLink || event.target.closest(controls)) return;
+  if (preventClick || strokeBlocksClick || workbenchMode || branchLink || event.target.closest(controls)) return;
   const id = event.target.closest('[data-node]')?.dataset.node;
   if (isEmptyDraft(id)) return;
   if (id) {
     finishEdit(false, false, true);
     const node = byId(id);
-    if (!node) return;
+    if (!node || isSticky(node)) return;
     if (photoOwner(node) && !node.content?.code) pulledPhoto = id;
     selectNode(id);
     if (node.draft) acceptDraft(node);
@@ -3119,12 +3656,15 @@ function drawResizeFrame() {
   const attachment = item?.photoBounds;
   const hoverOnly = isResizableAttachment(item);
   resizeFrame.classList.toggle('attachment-resize', hoverOnly);
-  resizeFrame.classList.toggle('collected-resize', Boolean(attachment && hoverOnly));
   resizeFrame.hidden = !item || item.element.hidden || Boolean(item.element.dataset.imagePending) || Boolean(edit || multiple.size || selectionMode || isSticky(item.node) ||
     branchLink || cropEdit || (photoOwner(item.node) && !attachment) || (drag?.moved && !drag.resize) ||
     (hoverOnly && !resizeHover && !drag?.resize));
   item?.element.classList.toggle('attachment-edge-active', hoverOnly && !resizeFrame.hidden);
-  if (hoverOnly && !resizeFrame.hidden) resizeFrame.dataset.resizeCorner = drag?.resize?.corner ?? resizeHover?.corner ?? 'ne';
+  if (hoverOnly && !resizeFrame.hidden) {
+    const { corner, side } = drag?.resize ?? resizeHover;
+    resizeFrame.dataset.resizeCorner = corner;
+    board.dataset.attachmentResizeSide = side;
+  } else delete board.dataset.attachmentResizeSide;
   if (resizeFrame.hidden) return;
   const left = attachment?.left ?? item.node.x - item.width / 2;
   const top = attachment?.top ?? item.node.y - item.height / 2;
@@ -3141,11 +3681,11 @@ function attachmentBorderSide(bounds, point, scale, collected = false) {
   const gap = 6 / scale;
   const { x, y } = point;
   if (x < left - gap || x > right + gap || y < top - gap || y > bottom + gap) return '';
-  const vertical = Math.abs(y - top) <= gap ? 'n' : Math.abs(y - bottom) <= gap ? 's' : '';
-  const horizontal = Math.abs(x - left) <= gap ? 'w' : Math.abs(x - right) <= gap ? 'e' : '';
+  const midX = (left + right) / 2, midY = (top + bottom) / 2;
+  const vertical = y <= midY ? (Math.abs(y - top) <= gap ? 'n' : '') : (Math.abs(y - bottom) <= gap ? 's' : '');
+  const horizontal = x < midX ? (Math.abs(x - left) <= gap ? 'w' : '') : (Math.abs(x - right) <= gap ? 'e' : '');
   if (!collected) return vertical + horizontal;
-  return (vertical === 'n' && x >= (left + right) / 2 ? 'n' : '') +
-    (horizontal === 'e' && y <= (top + bottom) / 2 ? 'e' : '');
+  return (vertical === 'n' && x >= midX ? 'n' : '') + (horizontal === 'e' && y <= midY ? 'e' : '');
 }
 
 function attachmentResizeHit(event) {
@@ -3162,7 +3702,7 @@ function attachmentResizeHit(event) {
     const collected = Boolean(item.photoBounds);
     const side = attachmentBorderSide(bounds, point, view.scale, collected);
     const corner = collected ? 'ne' :
-      (point.y < (bounds.top + bounds.bottom) / 2 ? 'n' : 's') +
+      (point.y <= (bounds.top + bounds.bottom) / 2 ? 'n' : 's') +
       (point.x < (bounds.left + bounds.right) / 2 ? 'w' : 'e');
     return side ? { item, side, corner } : null;
   };
@@ -3196,9 +3736,9 @@ function contourSide(event) {
 }
 
 board.addEventListener('pointermove', event => {
-  if (drag || edgeDrag) return;
+  if (workbenchMode || drag || edgeDrag) return;
   const next = attachmentResizeHit(event);
-  if (next?.item !== resizeHover?.item || next?.corner !== resizeHover?.corner) {
+  if (next?.item !== resizeHover?.item || next?.corner !== resizeHover?.corner || next?.side !== resizeHover?.side) {
     resizeHover = next;
     drawResizeFrame();
   }
@@ -3252,15 +3792,23 @@ function resizeFromBorder(state, dx, dy) {
 }
 
 board.addEventListener('pointerdown', event => {
+  if (!liveStroke) strokeBlocksClick = false;
   if (event.pointerType !== 'touch') pastePointer = { clientX: event.clientX, clientY: event.clientY };
   if (event.button !== 0 && event.button !== 1) return;
   if (branchLink || drag || edgeDrag) return;
+  if (workbenchMode && event.button === 0) {
+    if (event.target.closest(controls) && !event.target.closest('.sticky-pin')) return;
+    event.preventDefault();
+    focusBoard();
+    if (workbenchMode === 'pen' && !liveStroke) startStroke(event);
+    return;
+  }
   const handle = event.target.closest('#node-resize-frame [data-side]');
   const attachmentHit = attachmentResizeHit(event);
-  const side = handle?.dataset.side || attachmentHit?.side ||
+  const side = attachmentHit?.side || handle?.dataset.side ||
     (!(event.shiftKey || event.ctrlKey || event.metaKey) && contourSide(event));
   if (side && event.button === 0) {
-    const item = handle ? resizeFrameItem : attachmentHit?.item ?? nodes.get(selected);
+    const item = attachmentHit?.item ?? (handle ? resizeFrameItem : nodes.get(selected));
     if (!item) return;
     event.preventDefault();
     cameraMotion = null;
@@ -3268,17 +3816,16 @@ board.addEventListener('pointerdown', event => {
     drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY, scale: view.scale,
       resize: { item, side, corner: attachmentHit?.corner ?? resizeHover?.corner, width, height, x: node.x, y: node.y,
         previous: node.media ? { width: node.media.width, height: node.media.height, captionWidth: node.media.captionWidth } : node.frameSize } };
-    if (item.photoBounds) {
-      drag.resize.attachment = { bounds: item.photoBounds, previousScale: node.attachmentScale };
-      board.classList.add('grabbing');
-    }
+    if (item.photoBounds) drag.resize.attachment = { bounds: item.photoBounds, previousScale: node.attachmentScale };
     board.setPointerCapture(event.pointerId);
     focusBoard();
+    drawResizeFrame();
     return;
   }
   const id = event.target.closest('[data-node]')?.dataset.node;
   const draftTitle = isEmptyDraft(id);
-  if (event.target.closest(controls) && !(draftTitle && event.target === edit.input)) return;
+  if (event.target.closest(controls) && !(draftTitle && event.target === edit.input) &&
+      !(event.target.closest('.sticky-pin') && (selectionMode || event.shiftKey || event.ctrlKey || event.metaKey))) return;
   if (!draftTitle && event.button === 0 && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
     const edge = edgeById(event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event));
     const geometry = edge && edgeGeometry(edge);
@@ -3373,6 +3920,7 @@ function moveDrag(event) {
     const threshold = drag.owner && drag.node?.content?.code ? 9 : 5;
     if (Math.hypot(dx, dy) < threshold) return;
     drag.moved = true;
+    if (!drag.lasso) dismissCodePreview();
     board.setPointerCapture(event.pointerId);
     board.classList.add('grabbing');
     clickAnchor = null;
@@ -3479,7 +4027,7 @@ function endDrag(event, cancel = false) {
     const node = item.node;
     const moved = drag.moved;
     drag = null;
-    if (attachment) board.classList.remove('grabbing');
+    resizeHover = null;
     if (board.hasPointerCapture(event.pointerId)) board.releasePointerCapture(event.pointerId);
     if (cancel && moved) {
       if (attachment) {
@@ -3565,7 +4113,8 @@ board.addEventListener('lostpointercapture', event => {
 board.addEventListener('wheel', event => {
   if (event.target.closest(controls)) return;
   event.preventDefault();
-  if (drag?.moved || drag?.resize) return;
+  if (liveStroke || drag?.moved || drag?.resize) return;
+  if (event.deltaY) dismissCodePreview();
   cameraMotion = null;
   const world = worldPoint(event);
   const dy = event.deltaY * (event.deltaMode === 1 ? 16 : 1);
@@ -3892,6 +4441,13 @@ document.addEventListener('keydown', event => {
     }
     return;
   }
+  if (event.key === 'Escape' && workbenchMode && !document.querySelector('dialog[open]')) {
+    event.preventDefault();
+    setWorkbenchMode('');
+    focusBoard();
+    return;
+  }
+  if (workbench.contains(event.target)) return;
   const emptyInput = edit?.input === event.target && !edit.input.value.trim();
   const emptyEnter = emptyInput && (event.key === 'Enter' || event.code === 'Enter' || event.code === 'NumpadEnter');
   const emptyBackspace = emptyInput && (event.key === 'Backspace' || event.code === 'Backspace');
@@ -4019,6 +4575,29 @@ document.addEventListener('keydown', event => {
   actions[action]();
 });
 
+function organizeVerticalOffset(minOffset, dx, footprint, obstacles) {
+  const gap = 28;
+  const blocked = [];
+  // Each overlapping pair rules out a range of vertical offsets for the whole branch.
+  for (const card of footprint) for (const box of obstacles) {
+    if (card.left + dx >= box.right + gap || card.right + dx <= box.left - gap) continue;
+    blocked.push([box.top - card.bottom - gap, box.bottom - card.top + gap]);
+  }
+  blocked.sort((a, b) => a[0] - b[0]);
+  const y = Math.max(0, minOffset);
+  let top = -Infinity, bottom = -Infinity;
+  for (const [start, end] of blocked) {
+    if (start >= bottom) {
+      if (y > top && y < bottom) break;
+      if (y <= start) return y;
+      top = start;
+    }
+    bottom = Math.max(bottom, end);
+  }
+  if (y <= top || y >= bottom) return y;
+  return top >= minOffset && y - top <= bottom - y ? top : bottom;
+}
+
 function organizeMap() {
   finishEdit();
   const region = multiple.size > 1 ? map.nodes.filter(node => multiple.has(node.id) && !photoOwner(node)) : null;
@@ -4027,27 +4606,78 @@ function organizeMap() {
     byId(selected) ?? byId(multiple.values().next().value) ?? editFocus();
   if (!center) return;
 
-  const direct = childNodes(center).filter(node => node !== center && !photoOwner(node) &&
+  const incoming = new Map(), outgoing = new Map();
+  for (const edge of map.edges) {
+    if (!incoming.has(edge.to)) incoming.set(edge.to, []);
+    if (!outgoing.has(edge.from)) outgoing.set(edge.from, []);
+    incoming.get(edge.to).push(edge);
+    outgoing.get(edge.from).push(edge);
+  }
+  const parentOf = id => {
+    const edges = incoming.get(id) ?? [];
+    return (edges.find(edge => edge.branch) ?? (edges.length === 1 ? edges[0] : null))?.from;
+  };
+  // Follow ownership below each child so cross-links cannot pull in other branches.
+  const fixed = new Set([center.id]);
+  for (const { from } of incoming.get(center.id) ?? []) {
+    for (let id = from; id && !fixed.has(id); id = parentOf(id)) fixed.add(id);
+  }
+  const childIds = new Set((outgoing.get(center.id) ?? []).map(edge => edge.to));
+  const direct = map.nodes.filter(node => childIds.has(node.id) && !fixed.has(node.id) && !photoOwner(node) &&
     (!region || multiple.has(node.id)));
   if (!direct.length) return;
-  const moving = new Set(direct);
-  const boxes = nodeObstacles(moving);
-  const parent = layoutNode(center);
+
+  const claimed = new Set([...fixed, ...childIds]);
+  const groups = new Map();
+  for (const child of direct) {
+    const members = [child];
+    for (const member of members) for (const edge of outgoing.get(member.id) ?? []) {
+      if (claimed.has(edge.to) || parentOf(edge.to) !== member.id) continue;
+      const node = byId(edge.to);
+      if (!node || photoOwner(node)) continue;
+      members.push(node);
+      claimed.add(node.id);
+    }
+    groups.set(child, members);
+  }
+  const moving = new Set([...groups.values()].flat());
+  const obstacles = nodeObstacles(moving);
+  const footprints = new Map([...groups].map(([child, members]) => [child, members.map(nodeObstacle)]));
+  const groupByNode = new Map([...groups].flatMap(([child, members]) => members.map(node => [node, child])));
+  for (const node of map.nodes) {
+    const footprint = footprints.get(groupByNode.get(photoOwner(node)));
+    const box = footprint && nodeObstacle(node);
+    if (box) footprint.push(box);
+  }
+
+  const parentBox = nodeObstacle(center);
+  if (!parentBox) return;
+  const direction = childDirection(center, direct);
   const changed = new Set();
-  // Keep each child near its own position. Only collisions push a card into a nearby gap.
-  for (const child of direct.toSorted((a, b) => a.y - b.y || a.x - b.x)) {
-    const { width, height, caption } = layoutNode(child);
-    const side = Math.sign(child.x - center.x) || childDirection(center, direct);
-    const size = { width, height: height + caption };
-    const preferred = { x: child.x, y: child.y + caption / 2 };
-    const limit = center.x + side * Math.min(24, parent.width / 3);
-    let slot = openNodeSlot(preferred, size, boxes, { side, limit });
-    if (!slot || pointDistance(preferred, slot) > clamp(Math.max(width, height) * 1.2, 144, 240)) slot = preferred;
-    const y = slot.y - caption / 2;
-    if (Math.abs(child.x - slot.x) > .01 || Math.abs(child.y - y) > .01) changed.add(child.id);
-    Object.assign(child, { x: slot.x, y });
-    boxes.push({ left: slot.x - width / 2, right: slot.x + width / 2,
-      top: y - height / 2, bottom: y + height / 2 + caption });
+  for (const side of [-1, 1]) {
+    const children = direct.filter(child => (Math.sign(child.x - center.x) || direction) === side)
+      .sort((a, b) => a.y - b.y || a.x - b.x);
+    if (!children.length) continue;
+    const rim = side > 0 ? 'left' : 'right';
+    const edges = children.map(child => footprints.get(child)[0][rim]).sort((a, b) => a - b);
+    const mid = (edges.length - 1) / 2;
+    const lane = (edges[Math.floor(mid)] + edges[Math.ceil(mid)]) / 2;
+    const column = side > 0 ? Math.max(lane, parentBox.right + 48) : Math.min(lane, parentBox.left - 48);
+    let nextTop = -Infinity;
+    for (const child of children) {
+      const footprint = footprints.get(child);
+      const box = footprint[0];
+      const dx = column - box[rim];
+      const dy = organizeVerticalOffset(nextTop - box.top, dx, footprint, obstacles);
+      if (Math.abs(dx) > .01 || Math.abs(dy) > .01) changed.add(child.id);
+      for (const node of groups.get(child)) {
+        node.x += dx;
+        node.y += dy;
+      }
+      for (const box of footprint) obstacles.push({ left: box.left + dx, right: box.right + dx,
+        top: box.top + dy, bottom: box.bottom + dy });
+      nextTop = box.bottom + dy + 28;
+    }
   }
   if (!changed.size) return;
   for (const edge of map.edges) {
@@ -4082,6 +4712,7 @@ function toggleZenMode() {
 $('focus-mode').addEventListener('click', toggleZenMode);
 
 function switchMap(next, changed = false) {
+  if (workbenchMode) setWorkbenchMode('');
   finishComment();
   shownComment = null;
   finishCrop(false, false);
@@ -4142,6 +4773,7 @@ function renderProjects() {
   slot.append(remove);
 }
 function setSelectionMode(enabled) {
+  if (enabled && workbenchMode) setWorkbenchMode('');
   selectionMode = enabled;
   if (!enabled) menuSelection = false;
   $('select-box').setAttribute('aria-pressed', String(enabled && selectionTool === 'box'));
@@ -4709,6 +5341,7 @@ $('workspace-file').addEventListener('change', async event => {
         normalizeVideoNode(node);
       }
       normalizePackEdges(project);
+      normalizeStrokes(project);
     }
     workspace.shortcuts = { ...archive.workspace.shortcuts, ...workspace.shortcuts };
     workspace.maps.push(...incoming);
@@ -5028,6 +5661,7 @@ function moveCamera(x, y, duration) {
 }
 
 function centerNode(node, animate = false) {
+  dismissCodePreview();
   const x = viewport.width / 2 - (node?.x ?? 0) * view.scale;
   const y = viewport.height / 2 - (node?.y ?? 0) * view.scale;
   if (animate) moveCamera(x, y, 360);
@@ -5294,7 +5928,12 @@ function dragWebImage(element, asset) {
     event.dataTransfer.effectAllowed = 'copy';
     const { width, height } = element.getBoundingClientRect();
     prepareDraggedPhoto(asset.url, element.currentSrc);
-    event.dataTransfer.setData('application/x-cuba-media', JSON.stringify({ kind: 'image', ...asset, width, height }));
+    const style = getComputedStyle(element);
+    const radius = [style.borderTopLeftRadius, style.borderTopRightRadius,
+      style.borderBottomRightRadius, style.borderBottomLeftRadius].join(' ');
+    const shape = imageRadiusShape(radius, width, height);
+    event.dataTransfer.setData('application/x-cuba-media', JSON.stringify({ kind: 'image', ...asset,
+      width, height, ...(shape && { shape }) }));
     event.dataTransfer.setData('text/uri-list', asset.url);
   });
 }
@@ -6286,9 +6925,16 @@ function renderMedia(item) {
     imageDropPreviews.delete(node.id);
     if (asset.kind === 'image' && player.naturalWidth) {
       player.alt = labelOf(item.node);
-      const aspect = mediaAspect(item);
-      asset.width = asset.sizedToImage ? item.width : Math.min(item.width, item.height * aspect);
-      asset.height = asset.width / aspect;
+      if (asset.shape === 'circle') {
+        // A round source stays round even when the underlying picture is not
+        // square: the frame is square and the image is cropped to fill it.
+        asset.width = Math.max(item.width, item.height);
+        asset.height = asset.width;
+      } else {
+        const aspect = mediaAspect(item);
+        asset.width = asset.sizedToImage ? item.width : Math.min(item.width, item.height * aspect);
+        asset.height = asset.width / aspect;
+      }
       asset.sizedToImage = true;
       delete asset.dragSize;
       positionNode(item);
@@ -6366,7 +7012,8 @@ function dropMedia(mapId, point, assets, ownerId, exact = false) {
       color: (destination.nodes.length + index) % colors.length,
       media: { id: asset.id, url: asset.url, source: asset.source, sourceTitle: title, kind: asset.kind,
         ...(video && { poster: asset.poster, page: asset.page, width: 320, height: 180, info }),
-        ...size },
+        ...size,
+        ...(!video && (asset.shape === 'circle' || size?.shape === 'circle') && { shape: 'circle' }) },
     };
   });
   for (const [index, node] of created.entries()) {
@@ -6442,6 +7089,47 @@ async function playPublisherVideo(item, button, page) {
   });
 }
 
+// A circular avatar must not land as a square card. The drag payload only
+// carries inline markup for pages outside the app, so the shape is read from
+// the inline border-radius there; internal drags use the computed style. A
+// round source image keeps a square frame and is clipped back into a circle.
+function imageRadiusShape(radius, width, height) {
+  const tokens = String(radius ?? '').split('/')[0].trim().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return '';
+  const square = !(width > 0) || !(height > 0) ||
+    Math.abs(width - height) <= Math.max(2, Math.min(width, height) * .06);
+  if (!square) return '';
+  const percentage = tokens.some(token => token.endsWith('%') && parseFloat(token) >= 50);
+  const pixels = tokens.filter(token => !token.endsWith('%')).map(parseFloat).filter(Number.isFinite);
+  const half = Math.min(width, height) / 2;
+  return percentage || (half > 0 && pixels.length && Math.max(...pixels) >= half - 1) ? 'circle' : '';
+}
+
+function markupImageShape(image) {
+  if (!image) return '';
+  const width = parseFloat(image.style?.width || image.getAttribute?.('width'));
+  const height = parseFloat(image.style?.height || image.getAttribute?.('height'));
+  const holder = image.closest?.('[style*="border-radius"]') || image;
+  const radius = holder.style?.borderRadius || holder.style?.borderTopLeftRadius || '';
+  const shape = imageRadiusShape(radius, Number.isFinite(width) ? width : 0,
+    Number.isFinite(height) ? height : 0);
+  if (shape) return shape;
+  // Some pages round avatars with a class and no inline style at all. The
+  // markup still carries that class, and a square image with one of these
+  // names is a circle far more often than not.
+  const hint = [image.className, image.parentElement?.className].filter(value => typeof value === 'string').join(' ');
+  const square = !(width > 0) || !(height > 0) ||
+    Math.abs(width - height) <= Math.max(2, Math.min(width, height) * .06);
+  return square && /(?:^|\s)(?:rounded-circle|circle|avatar|profile-pic|userpic)(?:\s|$)/i.test(hint) ? 'circle' : '';
+}
+
+function circleDropSize(payload, minimumWidth = 160, maximumWidth = DROP_CARD_WIDTH, maximumHeight = DROP_CARD_HEIGHT) {
+  const shown = Math.max(Number(payload?.width) || 0, Number(payload?.height) || 0);
+  const ceiling = Math.min(maximumWidth, maximumHeight);
+  const side = clamp(shown || minimumWidth, Math.min(minimumWidth, ceiling), ceiling);
+  return { width: side, height: side, sizedToImage: true, dragSize: true, shape: 'circle' };
+}
+
 // Dragged thumbnails are measured in the source page's CSS pixels, which are
 // already close to map units. Fit them into a normal card-sized box instead of
 // dividing by the current zoom: on a zoomed-out map that made every drop huge.
@@ -6464,7 +7152,8 @@ function fittedDropSize(width, height, minimumWidth = 160, maximumWidth = 380, m
 const DROP_CARD_WIDTH = 184;
 const DROP_CARD_HEIGHT = 360;
 
-function droppedImageSize(width, height, minimumWidth = 160) {
+function droppedImageSize(width, height, minimumWidth = 160, shape = '') {
+  if (shape === 'circle') return circleDropSize({ width, height }, minimumWidth);
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return {};
   // Give small toolbar/search thumbnails enough room on the canvas.
   const size = fittedDropSize(width, height, minimumWidth, DROP_CARD_WIDTH, DROP_CARD_HEIGHT);
@@ -6476,6 +7165,7 @@ function droppedImageSize(width, height, minimumWidth = 160) {
 // from, but take the frame's aspect from the natural image so the photo is not
 // cropped or letterboxed.
 function imageDropSize(payload, preview, minimumWidth = 160, maximumWidth = DROP_CARD_WIDTH, maximumHeight = DROP_CARD_HEIGHT) {
+  if (payload?.shape === 'circle') return circleDropSize(payload, minimumWidth, maximumWidth, maximumHeight);
   const shownWidth = Number(payload?.width);
   const shownHeight = Number(payload?.height);
   const shownRatio = shownWidth > 0 && shownHeight > 0 ? shownWidth / shownHeight : 0;
@@ -6594,11 +7284,12 @@ function draggedImage(transfer) {
   if (image) {
     const srcset = image.getAttribute('srcset')?.split(',')[0]?.trim()?.split(/\s+/)[0];
     const src = image.getAttribute('src') || srcset;
-    if (/^data:image\/[^;,]+[;,]/i.test(src)) return { data: src, title: image.alt || '图片',
+    const shape = markupImageShape(image);
+    if (/^data:image\/[^;,]+[;,]/i.test(src)) return { data: src, title: image.alt || '图片', shape,
       width: parseFloat(image.style.width || image.getAttribute('width')),
       height: parseFloat(image.style.height || image.getAttribute('height')) };
     const url = resolveDraggedURL(src, mediaBase);
-    if (url) return { url, source: base, title: image.alt.trim(),
+    if (url) return { url, source: base, title: image.alt.trim(), shape,
       width: parseFloat(image.style.width || image.getAttribute('width')),
       height: parseFloat(image.style.height || image.getAttribute('height')) };
   }
@@ -6658,6 +7349,7 @@ board.addEventListener('drop', async event => {
     if (url) {
       const kind = payload.kind === 'video' || videoStream(url) ? 'video' : 'image';
       dropMedia(mapId, point, [{ kind, url, source: safeURL(payload.source), poster: safeURL(payload.poster), page: payload.page === true,
+        shape: kind === 'image' ? payload.shape : undefined,
         size: imageDropSize(payload, preview, kind === 'image' ? 160 : 240,
           kind === 'image' ? DROP_CARD_WIDTH : 380, kind === 'image' ? DROP_CARD_HEIGHT : 460),
         info: kind === 'video' ? payload.info : undefined,
@@ -6804,6 +7496,7 @@ async function addLocalFiles(files, mapId, point, owner, exact = false, size, dr
       ghost.dataset.map = mapId;
       ghost.alt = '';
       ghost.src = preview.src;
+      if (size?.shape === 'circle') ghost.style.borderRadius = '50%';
       Object.assign(ghost.style, { width: width + 'px', height: height + 'px',
         left: point.x + (index % 3) * 226 - width / 2 + 'px',
         top: point.y + Math.floor(index / 3) * 165 - height / 2 + 'px' });
@@ -6813,7 +7506,8 @@ async function addLocalFiles(files, mapId, point, owner, exact = false, size, dr
     try {
       await mediaFile(id, blob);
       mediaURLs.set(id, url);
-      return { id, kind: video ? 'video' : 'image', title: file.name || '图片', size: video ? undefined : size, preview };
+      return { id, kind: video ? 'video' : 'image', title: file.name || '图片', size: video ? undefined : size,
+        shape: video ? undefined : size?.shape, preview };
     } catch (error) {
       URL.revokeObjectURL(url);
       throw error;
@@ -6831,7 +7525,7 @@ async function addInlineImage(payload, mapId, point, owner) {
     if (!/^data:image\//i.test(payload.data)) return;
     const blob = await (await fetch(payload.data)).blob();
     await addLocalFiles([new File([blob], payload.title, { type: blob.type })], mapId, point, owner, true,
-      droppedImageSize(payload.width, payload.height));
+      droppedImageSize(payload.width, payload.height, 160, payload.shape));
   } catch { workspaceError('无法读取粘贴的图片'); }
 }
 
