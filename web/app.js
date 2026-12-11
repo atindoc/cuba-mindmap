@@ -59,7 +59,6 @@ const board = $('board');
 const codePreview = $('code-preview');
 const codePreviewContent = $('code-preview-content');
 const codePreviewReader = $('code-preview-reader');
-const codePreviewSave = $('code-preview-save');
 const codePreviewEditor = $('code-preview-editor');
 const codePreviewHighlight = $('code-preview-highlight');
 const layer = $('node-layer');
@@ -69,6 +68,17 @@ const ctx = ink.getContext('2d');
 const menu = $('menu');
 const catalog = globalThis.cubaBlogIndex ?? [];
 const themes = globalThis.cubaThemes ?? {};
+Object.assign(themes, {
+  metro: { ...themes.metro, label: 'Metro · 城市地铁', routing: 'metro' },
+  graffiti: {
+    label: 'Graffiti · 手绘涂鸦', paper: '#fbf6ea', grid: 'grain', texture: '#ccbd9e', text: '#302b38',
+    ink: ['#4b4864', '#266750', '#963858', '#35668a', '#936231'],
+    fill: ['#f8d878', '#b8dfbd', '#f4b4cc', '#a9d8ec', '#e9c5ee'],
+    font: '"LXGW WenKai", "Kaiti SC", KaiTi, "Noto Serif CJK SC", cursive',
+    shape: 'round', rootShape: 'round', pigment: 'solid', width: 2, outline: 1.65,
+    fillOpacity: .8, shadow: 2, varyColor: true, sketch: true,
+  },
+});
 const defaultTheme = 'brutalist';
 const newTextFrame = { minWidth: 154, minHeight: 66, scale: 1.45 };
 const codePreviewLift = 10;
@@ -841,6 +851,42 @@ function routingBox({ node, width, height }, inset = 0) {
     top: node.y - height / 2 + inset, bottom: node.y + height / 2 - inset };
 }
 
+function metroRoute(waypoints, boxes, allowDirect = false) {
+  const a = waypoints[0], b = waypoints.at(-1);
+  const points = [a];
+  for (let i = 1; i < waypoints.length; i++) {
+    const from = waypoints[i - 1], to = waypoints[i];
+    const dx = to.x - from.x, dy = to.y - from.y;
+    const horizontal = Math.abs(dx) >= Math.abs(dy);
+    const diagonal = Math.min(Math.abs(dx), Math.abs(dy));
+    const sx = Math.sign(dx), sy = Math.sign(dy);
+    const lead = horizontal ? { x: dx - sx * diagonal, y: 0 } : { x: 0, y: dy - sy * diagonal };
+    let best, score = -Infinity;
+    for (const fraction of [.5, 0, 1]) {
+      const elbow = { x: from.x + lead.x * fraction, y: from.y + lead.y * fraction };
+      const exit = { x: elbow.x + sx * diagonal, y: elbow.y + sy * diagonal };
+      const path = [from, elbow, exit, to].filter((point, index, list) =>
+        index === 0 || pointDistance(point, list[index - 1]) > 1e-6);
+      if (path.length < 2 || !clearPath(path, boxes)) continue;
+      const alignment = (port, neighbor) =>
+        ((neighbor.x - port.x) * port.nx + (neighbor.y - port.y) * port.ny) / pointDistance(port, neighbor);
+      const start = i === 1 ? alignment(a, path[1]) : 0;
+      const end = i === waypoints.length - 1 ? alignment(b, path.at(-2)) : 0;
+      if (start < -.01 || end < -.01 || start + end <= score) continue;
+      best = path;
+      score = start + end;
+    }
+    if (best) points.push(...best.slice(1));
+    else if (allowDirect && !lineBlocked(from, to, boxes)) points.push(to);
+    else return null;
+  }
+  const tail = points.at(-2);
+  const length = pointDistance(tail, b);
+  if (!length) return null;
+  return { a, b, samples: points, commands: points.slice(1).map(({ x, y }) => ['lineTo', x, y]),
+    arrival: { tx: (b.x - tail.x) / length, ty: (b.y - tail.y) / length, length } };
+}
+
 function chooseRoute(edge, from, to, obstacles = []) {
   const dx = to.node.x - from.node.x, dy = to.node.y - from.node.y;
   if (Math.hypot(dx, dy) < 12) return null;
@@ -853,6 +899,7 @@ function chooseRoute(edge, from, to, obstacles = []) {
   const useManual = manual && (edge.startPortPinned || dx * manual[0] + dy * manual[1] > 0);
   const endpoints = [routingBox(from, 2), routingBox(to, 2)];
   const boxes = [...endpoints, ...obstacles];
+  const metro = selectedTheme()?.routing === 'metro';
   const startCorner = cornerPort(from, edge.startCorner, false);
   const endCorner = cornerPort(to, edge.endCorner, true);
   const sides = (x, y) => horiz ? [[x, 0], [0, y], [0, -y], [-x, 0]] : [[0, y], [x, 0], [-x, 0], [0, -y]];
@@ -874,7 +921,7 @@ function chooseRoute(edge, from, to, obstacles = []) {
   for (const { ap, bp, rank } of pairs) {
     const a = startCorner ?? port(from, ap[0], ap[1], to.node, false, useManual ? edge.startOffset ?? 0 : automaticOffset(ap));
     const b = endCorner ?? port(to, bp[0], bp[1], from.node, true, edge.endPort ? edge.endOffset ?? 0 : -automaticOffset(bp));
-    const route = aestheticRoute(a, b);
+    const route = metro ? metroRoute([a, b], boxes) : aestheticRoute(a, b);
     const span = pointDistance(a, b);
     if (route && routeCost(route) <= span * 1.18 && clearPath(route.samples, boxes)) return route;
     consider(route, rank);
@@ -884,12 +931,13 @@ function chooseRoute(edge, from, to, obstacles = []) {
     if (pointDistance(a, b) + rank * 16 >= bestCost) continue;
     for (const padding of [32, 56, 16]) {
       const path = visibleDetour(a, b, boxes, padding);
-      if (path) consider(smoothDetour(path, boxes), rank);
+      if (path) consider(metro ? metroRoute(path, boxes, true) : smoothDetour(path, boxes), rank);
     }
   }
   if (best) return best;
   // A card can completely seal a port. Keep the smooth connection visible behind it.
-  return candidates.map(({ route, rank }) => ({ route, rank }))
+  return candidates.map(({ a, b, route, rank }) =>
+    ({ route: metro ? metroRoute([a, b], endpoints) : route, rank }))
     .filter(({ route }) => route && clearPath(route.samples, endpoints))
     .sort((a, b) => routeCost(a.route) + a.rank * 16 - routeCost(b.route) - b.rank * 16)[0]?.route ?? null;
 }
@@ -1067,11 +1115,31 @@ function drawEdge(edge, g) {
   const { x, y, commands } = g;
   const paint = linePaint(edge);
   const highlighted = edge.id === activeEdge;
+  const theme = selectedTheme();
   function trace(offsetX = 0, offsetY = 0) {
     ctx.beginPath();
     ctx.moveTo(x + offsetX, y + offsetY);
-    for (const [method, ...parts] of commands) {
-      ctx[method](...parts.map((part, i) => part + (i % 2 ? offsetY : offsetX)));
+    if (theme?.sketch && g.samples.length > 2) {
+      const phase = roughness(edge.id) * Math.PI;
+      let traveled = 0;
+      const marks = g.samples.map((point, i, samples) => {
+        const before = samples[i - 1] ?? point, after = samples[i + 1] ?? point;
+        traveled += pointDistance(before, point);
+        const distance = pointDistance(before, after) || 1;
+        const fade = Math.sin(Math.PI * i / (samples.length - 1));
+        const wobble = fade * (Math.sin(traveled * .075 + phase) * 1.5 + Math.sin(traveled * .21) * .32);
+        return { x: point.x + offsetX - (after.y - before.y) * wobble / distance,
+          y: point.y + offsetY + (after.x - before.x) * wobble / distance };
+      });
+      for (let i = 1; i < marks.length - 1; i++) {
+        const mark = marks[i], next = marks[i + 1];
+        ctx.quadraticCurveTo(mark.x, mark.y, (mark.x + next.x) / 2, (mark.y + next.y) / 2);
+      }
+      ctx.lineTo(marks.at(-1).x, marks.at(-1).y);
+    } else {
+      for (const [method, ...parts] of commands) {
+        ctx[method](...parts.map((part, i) => part + (i % 2 ? offsetY : offsetX)));
+      }
     }
     ctx.stroke();
   }
@@ -1082,7 +1150,6 @@ function drawEdge(edge, g) {
     trace();
     ctx.globalAlpha = 1;
   }
-  const theme = selectedTheme();
   if (theme?.glow) {
     ctx.strokeStyle = paint.color;
     ctx.globalAlpha = .12;
@@ -1137,8 +1204,8 @@ function drawEdge(edge, g) {
   }
   if (theme?.rough !== false) {
     ctx.globalAlpha = .25;
-    ctx.lineWidth = .7;
-    trace(roughness(edge.id) * .8, .8);
+    ctx.lineWidth = theme?.sketch ? 1.05 : .7;
+    trace(roughness(edge.id) * .8, theme?.sketch ? 1.1 : .8);
   }
   ctx.setLineDash([]);
   ctx.globalAlpha = 1;
@@ -1148,6 +1215,18 @@ function drawArrow(edge, { endX, endY, tx, ty, endLead }) {
   const paint = linePaint(edge);
   ctx.strokeStyle = paint.color;
   const theme = selectedTheme();
+  if (theme?.sketch) {
+    const reach = Math.min(12, endLead);
+    const spread = reach * .43;
+    const point = (along, across) => [endX - along * tx - across * ty, endY - along * ty + across * tx];
+    ctx.lineWidth = paint.width;
+    ctx.beginPath();
+    ctx.moveTo(...point(reach, spread * .94));
+    ctx.quadraticCurveTo(...point(reach * .47, spread * .19), endX, endY);
+    ctx.quadraticCurveTo(...point(reach * .52, -spread * .24), ...point(reach * .81, -spread));
+    ctx.stroke();
+    return;
+  }
   if (theme?.glow) {
     ctx.fillStyle = paint.color;
     ctx.globalAlpha = .25;
@@ -1369,11 +1448,8 @@ function drawNode({ node, width, height }) {
     outlineNode('round', x, y, width, height, 3);
     ctx.stroke();
     ctx.restore();
-  } else if (active && node.content?.web) {
-    // A dropped link already carries the source row's own look (transparent
-    // text, or the page's sheet). Ringing it would draw a box the source never
-    // had and turn the text into a framed card, so selection shows only through
-    // the raised layer and the toolbar that appears with it.
+  } else if (active && (node.content?.web || node.media?.kind === 'image' || node.content?.code)) {
+    // Attachments paint selection on their own frames, at their displayed scale.
   } else if (active) {
     const drift = theme?.rough === false ? 0 : roughness(node.id);
     ctx.strokeStyle = theme?.selection ?? theme?.ink[1] ?? '#e6ad2c';
@@ -1916,6 +1992,8 @@ function layoutPhotos() {
     item.element.classList.toggle('collecting-attachment', drag?.node === item.node && Boolean(drag.target) &&
       (item.node.media?.kind === 'image' || Boolean(item.node.content?.code)));
     item.element.classList.toggle('pulled-photo', open);
+    item.element.classList.toggle('attachment-selected', isResizableAttachment(item) &&
+      (item.node.id === selected || multiple.has(item.node.id)));
     item.element.classList.toggle('code-previewed', previewed);
     item.element.style.translate = collected && previewed ? '0 -' + codePreviewLift + 'px' : '';
     if (code) {
@@ -2436,7 +2514,6 @@ function startCode(node, caretOffset = 0) {
   input.wrap = 'off';
   edit = { id: node.id, type: 'code', input };
   codePreviewReader.hidden = true;
-  codePreviewSave.hidden = false;
   codePreviewEditor.hidden = false;
   codePreviewEditor.append(input);
   const highlight = () => {
@@ -2544,7 +2621,6 @@ function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
     input.remove();
     codePreviewEditor.hidden = true;
     codePreviewReader.hidden = false;
-    codePreviewSave.hidden = true;
   }
   const item = byId(id);
   if (!item) return false;
@@ -2778,6 +2854,7 @@ function isResizableAttachment(item) {
 function drawResizeFrame() {
   if (resizeHover && nodes.get(resizeHover.item.node.id) !== resizeHover.item) resizeHover = null;
   const item = drag?.resize?.item ?? resizeHover?.item ?? nodes.get(selected);
+  if (resizeFrameItem !== item) resizeFrameItem?.element.classList.remove('attachment-edge-active');
   resizeFrameItem = item;
   const attachment = item?.photoBounds;
   const hoverOnly = isResizableAttachment(item);
@@ -2785,6 +2862,7 @@ function drawResizeFrame() {
   resizeFrame.hidden = !item || item.element.hidden || Boolean(item.element.dataset.imagePending) || Boolean(edit || multiple.size || selectionMode ||
     branchLink || cropEdit || (photoOwner(item.node) && !attachment) || (drag?.moved && !drag.resize) ||
     (hoverOnly && !resizeHover && !drag?.resize));
+  item?.element.classList.toggle('attachment-edge-active', hoverOnly && !resizeFrame.hidden);
   if (resizeFrame.hidden) return;
   const left = attachment?.left ?? item.node.x - item.width / 2;
   const top = attachment?.top ?? item.node.y - item.height / 2;
@@ -3910,7 +3988,7 @@ $('projects').addEventListener('click', () => {
   $('projects').setAttribute('aria-expanded', String(!list.hidden));
   renderProjects();
 });
-const onlineThemes = ['brutalist', 'macintosh'];
+const onlineThemes = ['brutalist', 'macintosh', 'metro', 'graffiti'];
 for (const [id, theme] of Object.entries(themes)) {
   if (onlineEdition && !onlineThemes.includes(id)) continue;
   const choice = actionButton(theme.label, () => {
@@ -5470,12 +5548,6 @@ codePreviewReader.addEventListener('keydown', event => {
   event.preventDefault();
   startCode(node);
 });
-
-codePreviewSave.addEventListener('click', () => {
-  if (edit?.type === 'code') finishEdit();
-  codePreviewReader.focus({ preventScroll: true });
-});
-$('code-preview-close').addEventListener('click', closeCodePreview);
 
 function renderCodeCard(item) {
   const text = codeText(item.node);
