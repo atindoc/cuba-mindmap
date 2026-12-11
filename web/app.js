@@ -243,6 +243,7 @@ const redoStack = [];
 let edit = null;
 let historyBaseline = projectState();
 let pastePointer = null;
+let pendingPaste = null;
 let pendingDelete = null;
 let clipboard = null;
 let stickySession = null;
@@ -2142,6 +2143,9 @@ function drawBranchGuide(link) {
   drawArrow(link.edge, { endX: b.x, endY: b.y, tx: arrival.tx, ty: arrival.ty,
     endLead: Math.min(arrival.length, 12 / view.scale) });
 }
+board.addEventListener('pointerenter', event => {
+  if (event.pointerType !== 'touch') pastePointer = { clientX: event.clientX, clientY: event.clientY };
+});
 board.addEventListener('pointermove', event => {
   if (event.pointerType !== 'touch') pastePointer = { clientX: event.clientX, clientY: event.clientY };
   if (!branchLink) {
@@ -2883,7 +2887,8 @@ function openSticky(node = null) {
   dismissCodePreview();
   const fresh = !node;
   if (fresh) {
-    const point = pastePointer ? worldPoint(pastePointer) : pasteDestination().point;
+    const target = byId(selected);
+    const point = !pastePointer && target ? { x: target.x + 156, y: target.y + 78 } : pasteDestination().point;
     const color = stickyColors[Math.floor(Math.random() * stickyColors.length)];
     node = { id: uid(), ...point, title: '', color: 0, content: { sticky: { text: '', color } } };
   }
@@ -4261,7 +4266,7 @@ function shortcut(event) {
   const key = raw === ' ' ? 'Space' : raw.length === 1 ? raw.toUpperCase() : raw;
   return [event.ctrlKey && 'Ctrl', event.metaKey && 'Meta', event.altKey && 'Alt', event.shiftKey && 'Shift', key].filter(Boolean).join('+');
 }
-function keyFor(action) { return workspace.shortcuts[action] ?? keys[action].bind; }
+function keyFor(action) { return action === 'paste' ? keys.paste.bind : workspace.shortcuts[action] ?? keys[action].bind; }
 
 const keyGroups = [
   { title: '项目', actions: ['newMap', 'importProject', 'save', 'openFolder'] },
@@ -4285,14 +4290,16 @@ function drawShortcuts() {
       const row = document.createElement('div');
       row.className = 'shortcut-row';
       const term = document.createElement('span');
-      const button = document.createElement('button');
+      const binding = document.createElement(action === 'paste' ? 'kbd' : 'button');
       term.className = 'shortcut-label';
       term.textContent = keys[action].label;
-      button.className = 'shortcut-key';
-      button.dataset.shortcut = action;
-      button.textContent = capturingKey === action ? '按下快捷键…' : (keyFor(action) || '未设置');
-      button.setAttribute('aria-pressed', String(capturingKey === action));
-      row.append(term, button);
+      binding.className = 'shortcut-key';
+      binding.textContent = capturingKey === action ? '按下快捷键…' : (keyFor(action) || '未设置');
+      if (action !== 'paste') {
+        binding.dataset.shortcut = action;
+        binding.setAttribute('aria-pressed', String(capturingKey === action));
+      }
+      row.append(term, binding);
       section.append(row);
     }
     list.append(section);
@@ -4321,7 +4328,8 @@ function applyShortcut(event) {
   if (!combination) return;
   if (combination !== 'Escape') {
     const directionArrow = ['branchLeft', 'branchRight'].includes(capturingKey) && ['ArrowLeft', 'ArrowRight'].includes(combination);
-    if (combination === 'Shift+Enter' || (combination.startsWith('Arrow') && !directionArrow) || combination === '?') {
+    if (combination === keys.paste.bind || combination === 'Shift+Enter' ||
+        (combination.startsWith('Arrow') && !directionArrow) || combination === '?') {
       $('key-status').textContent = '该按键不能用于快捷键';
       $('key-status').hidden = false;
       return;
@@ -4408,7 +4416,7 @@ function copyNodes(cut = false) {
   }
 }
 
-function pasteNodes() {
+function pasteNodes(point) {
   if (!clipboard) return;
   const snapshot = clipboard;
   const ids = new Map(snapshot.nodes.map(node => [node.id, uid()]));
@@ -4418,14 +4426,8 @@ function pasteNodes() {
     left: Math.min(box.left, node.x), right: Math.max(box.right, node.x),
     top: Math.min(box.top, node.y), bottom: Math.max(box.bottom, node.y),
   }), { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity });
-  const target = byId(selected);
   const sameMap = snapshot.map === map.id;
   const center = { x: (bounds.left + bounds.right) / 2, y: (bounds.top + bounds.bottom) / 2 };
-  const pasteBesideSelection = sameMap && originals.length > 1 &&
-    originals.every(node => multiple.has(node.id) && byId(node.id));
-  const point = pasteBesideSelection
-    ? { x: center.x + bounds.right - bounds.left + 180, y: center.y + 48 }
-    : target ? { x: target.x + 68, y: target.y + 68 } : pasteDestination().point;
   const nodes = structuredClone(snapshot.nodes);
   const restoreExternal = snapshot.cut && sameMap;
   for (const node of nodes) {
@@ -4460,7 +4462,6 @@ function pasteNodes() {
   }
   persist();
   render();
-  ensureVisible(byId(pasted[0]));
 }
 
 const actions = {
@@ -4527,7 +4528,6 @@ const actions = {
   toCode: () => codeAll(multiple.size ? [...multiple] : selected ? [selected] : []),
   copy: () => copyNodes(),
   cut: () => copyNodes(true),
-  paste: () => pasteNodes(),
   remove() {
     const removingStrokes = selectedStrokes.size > 0;
     if (removingStrokes) {
@@ -4578,6 +4578,23 @@ document.addEventListener('keydown', event => {
   if (event.keyCode === 229 && !emptyEnter && !emptyBackspace) return;
   if (document.querySelector('dialog[open]')) return;
   const combination = emptyEnter ? 'Enter' : emptyBackspace ? 'Backspace' : shortcut(event);
+  if (combination === keys.paste.bind) {
+    if (event.isTrusted && !event.defaultPrevented && !drag?.moved && canPasteToBoard()) {
+      cameraMotion = null;
+      const destination = pasteDestination();
+      if (nativeBrowser && document.activeElement === board) {
+        event.preventDefault();
+        beginDesktopPaste(destination);
+      } else {
+        pendingPaste = destination;
+        // The browser dispatches paste as the default action of this keydown.
+        setTimeout(() => {
+          if (pendingPaste === destination) pendingPaste = null;
+        }, 0);
+      }
+    }
+    return;
+  }
   if (event.ctrlKey || event.metaKey) {
     const action = ['newMap', 'importProject', 'save', 'openFolder'].find(name => keyFor(name) === combination);
     if (action) { event.preventDefault(); actions[action](); return; }
@@ -4685,13 +4702,6 @@ document.addEventListener('keydown', event => {
   const action = Object.keys(actions).find(name => keyFor(name) === combination) ??
     (combination === 'Backspace' && selectedStrokes.size ? 'remove' : null) ??
     (combination === 'Delete' ? 'remove' : combination === 'Meta+C' && keyFor('copy') === 'Ctrl+C' ? 'copy' : null);
-  if (action === 'paste' && (combination === 'Ctrl+V' || combination === 'Meta+V')) {
-    if (nativeBrowser && document.activeElement === board && event.isTrusted) {
-      event.preventDefault();
-      beginDesktopPaste();
-    }
-    return;
-  }
   if (!action) return;
   if (action === 'child' && combination === 'Tab' && document.activeElement !== board) return;
   if ((action === 'copy' || action === 'cut') &&
@@ -6601,7 +6611,7 @@ function renderWebCard(item) {
   updateCaption(item);
 }
 
-function addWebNode(result, { x, y }) {
+function addWebNode(result, { x, y }, reveal = true) {
   const url = safeURL(result.url);
   if (!url) return;
   const embed = videoEmbed(url);
@@ -6634,7 +6644,7 @@ function addWebNode(result, { x, y }) {
   map.nodes.push(node);
   persist();
   selectNode(node.id);
-  ensureVisible(node);
+  if (reveal) ensureVisible(node);
   focusBoard();
 }
 
@@ -7655,16 +7665,15 @@ async function addInlineImage(payload, mapId, point, owner) {
 }
 
 function pasteDestination() {
-  const node = byId(selected);
-  const point = node ? { x: node.x + 156, y: node.y + 78 } :
+  const point = pastePointer ? worldPoint(pastePointer) :
     { x: (viewport.width / 2 - view.x) / view.scale, y: (viewport.height / 2 - view.y) / view.scale };
   return { mapId: map.id, point };
 }
 
 const desktopTransfers = new Map();
-function beginDesktopPaste() {
+function beginDesktopPaste(destination) {
   const token = uid();
-  desktopTransfers.set(token, { ...pasteDestination(), parts: [], files: [] });
+  desktopTransfers.set(token, { ...destination, exact: true, parts: [], files: [] });
   nativeBrowser.postMessage(JSON.stringify({ pasteMedia: token }));
 }
 window.cubaFileDrop = (token, clientX, clientY) => {
@@ -7770,11 +7779,11 @@ document.addEventListener('copy', event => {
   if (snapshot && writeNodeClipboard(event, snapshot)) clipboard = snapshot;
 });
 
-function pasteTransfer(transfer, prevent = () => {}, { mapId, point } = pasteDestination()) {
+function pasteTransfer(transfer, prevent, { mapId, point }) {
   if (clipboard?.token && (transfer.getData('application/x-cuba-node') === clipboard.token ||
       transfer.getData('text/plain') === clipboard.text)) {
     prevent();
-    actions.paste();
+    pasteNodes(point);
     return;
   }
   const files = transferFiles(transfer);
@@ -7788,7 +7797,7 @@ function pasteTransfer(transfer, prevent = () => {}, { mapId, point } = pasteDes
     addInlineImage(remote, mapId, point);
   } else if (files.length && !preferSource) {
     prevent();
-    addLocalFiles(files, mapId, point);
+    addLocalFiles(files, mapId, point, null, true);
   } else if (links.length || remote) {
     prevent();
     const entries = preferSource ? [remote] : links.length ? links : [remote];
@@ -7797,24 +7806,31 @@ function pasteTransfer(transfer, prevent = () => {}, { mapId, point } = pasteDes
       const media = remote?.url === entry.url || imageExtension.test(entry.url) || videoExtension.test(entry.url);
       if (media) {
         const kind = videoExtension.test(entry.url) || (remote?.url === entry.url && remote.kind === 'video') ? 'video' : 'image';
-        dropMedia(mapId, dest, [{ ...entry, kind, title: entry.title || (kind === 'video' ? '视频' : '图片') }]);
-      } else addWebNode(entry, dest);
+        dropMedia(mapId, dest, [{ ...entry, kind, title: entry.title || (kind === 'video' ? '视频' : '图片') }], null, true);
+      } else addWebNode(entry, dest, false);
     }
   } else if (transfer.getData('text/plain').trim()) {
     prevent();
-    addTextNode(transfer.getData('text/plain'), mapId, pastePointer ? worldPoint(pastePointer) : point);
+    addTextNode(transfer.getData('text/plain'), mapId, point);
   } else if (clipboard && !transfer.getData('text/plain')) {
     prevent();
-    actions.paste();
+    pasteNodes(point);
   }
 }
 
+function canPasteToBoard() {
+  return (document.activeElement === board || document.activeElement === document.body) &&
+    !document.querySelector('dialog[open]') && !edit;
+}
+
 document.addEventListener('paste', event => {
-  if ((document.activeElement !== board && document.activeElement !== document.body) ||
-      document.querySelector('dialog[open]') || edit) return;
+  if (!event.isTrusted || !pendingPaste) return;
+  const destination = pendingPaste;
+  pendingPaste = null;
+  if (!canPasteToBoard() || map.id !== destination.mapId) return;
   const transfer = event.clipboardData;
   if (!transfer) return;
-  pasteTransfer(transfer, () => event.preventDefault());
+  pasteTransfer(transfer, () => event.preventDefault(), destination);
 });
 
 new ResizeObserver(() => {
