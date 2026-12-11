@@ -1254,8 +1254,8 @@ const savedNodeFonts = {
 const workbench = $('workbench'), workbenchToggle = $('workbench-toggle');
 const workbenchTools = $('workbench-tools'), workbenchPanel = $('workbench-panel');
 const workbenchColors = [
-  ['墨黑', '#242527'], ['朱红', '#c63943'], ['金黄', '#e6ad27'],
-  ['叶绿', '#21845d'], ['湖蓝', '#1b899c'], ['群青', '#3469c7'], ['葡萄紫', '#7a49ad'],
+  ['墨黑', '#242527'], ['朱红', '#f02f38'], ['金黄', '#f7c928'],
+  ['叶绿', '#2ccd73'], ['湖蓝', '#1ebdca'], ['群青', '#3484e0'], ['葡萄紫', '#b358ca'],
 ];
 const penKinds = {
   pen: { label: '细笔', icon: 'finePen', min: 2, max: 11, step: 1, defaultWidth: 4, opacity: 1 },

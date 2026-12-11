@@ -71,7 +71,7 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 #workbench {
   position: absolute; z-index: 6; top: 50%; left: 8px; transform: translateY(-50%);
   width: 30px; height: 56px; color: var(--ink);
-  --workbench-spectrum: conic-gradient(#e28b68, #e3bb60, #65a987, #7398d6, #a686c4, #e28b68);
+  --workbench-spectrum: conic-gradient(#f65e49, #f7d32f, #39d780, #32aaff, #c568dc, #f65e49);
 }
 #workbench-toggle { position: absolute; inset: -8px -10px -8px 0; padding: 0; border-radius: 10px; }
 #workbench-toggle::before {
@@ -110,11 +110,11 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
   height: 18px; border: 1px solid var(--line); border-radius: 50%;
   background: var(--workbench-spectrum);
 }
-#workbench :is(button:not(:disabled):hover, button[aria-pressed="true"]) {
+#workbench button:not(.workbench-swatch):is(:not(:disabled):hover, [aria-pressed="true"]) {
   background-color: var(--menu-hover, #efe5d9);
 }
 #workbench-toggle:hover { background: transparent !important; }
-#workbench button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--line); }
+#workbench button[aria-pressed="true"]:not(.workbench-swatch) { box-shadow: inset 0 0 0 1px var(--line); }
 #workbench-panel {
   left: 115px; display: grid; gap: 10px; width: min(224px, calc(100vw - 133px));
   max-height: min(70dvh, 410px); overflow: auto; overscroll-behavior: contain; padding: 10px;
@@ -128,13 +128,12 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 .workbench-colors { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; align-items: center; }
 #workbench-panel .workbench-swatch, .workbench-custom { min-height: 26px; display: grid; place-items: center; padding: 2px; }
 .workbench-swatch i, .workbench-custom::before {
-  width: 100%; max-width: 19px; aspect-ratio: 1; border-radius: 50%; border: 1px solid var(--line);
+  width: 100%; max-width: 19px; aspect-ratio: 1; border-radius: 50%;
   scale: .9;
 }
 .workbench-custom { position: relative; border-radius: 8px; cursor: pointer; }
 .workbench-custom::before { content: ""; background: var(--workbench-spectrum); }
 .workbench-custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-#workbench-panel .workbench-swatch[aria-pressed="true"] { background: transparent; box-shadow: none; }
 .workbench-swatch[aria-pressed="true"] i, .workbench-custom.chosen::before { scale: 1.24; }
 .workbench-custom:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 .workbench-width { grid-template-columns: 34px 1fr 34px; align-items: center; }
