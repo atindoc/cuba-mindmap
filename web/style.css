@@ -696,7 +696,7 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 #theme-list, #code-theme-list { display: grid; gap: 1px; }
 #theme-options .theme-tabs {
   display: grid; grid-template-columns: 1fr 1fr; gap: 3px;
-  padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid var(--line);
+  padding-top: 4px; margin-top: 4px; border-top: 1px solid var(--line);
 }
 #theme-options .theme-tabs button { justify-content: center; font-weight: 600; white-space: nowrap; }
 #theme-folder { margin-top: 4px; border-top: 1px solid var(--line); border-radius: 0 0 5px 5px; }
