@@ -4998,8 +4998,8 @@ for (const [tab, other, list, otherList] of [
   $(tab).addEventListener('click', () => {
     $(tab).setAttribute('aria-pressed', 'true');
     $(other).setAttribute('aria-pressed', 'false');
-    $(list).hidden = false;
-    $(otherList).hidden = true;
+    $(list).inert = false;
+    $(otherList).inert = true;
   });
 }
 if (onlineEdition) {
