@@ -22,7 +22,7 @@ const icons = {
   pen: '<path d="m16 4 4 4-9 9-5 1 1-5zm-3 3 4 4M5 21h14"/>',
   scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 12 12M8 16 20 4"/>',
   focusView: '<path fill="currentColor" stroke="none" d="M18.8 5.4C15.6 2.9 10.3 3 6.8 5.7 2.9 8.7 2.7 14.4 5.9 18 9 21.6 15.1 21.7 18.7 18.3 21.4 15.7 22 11.5 19.9 8.7 21.3 12.3 19.2 16.2 16.5 18 13.2 20.2 8.9 19.2 6.7 16.2 4.3 12.9 5.2 8.9 8.1 6.6 11.1 4.2 15.4 4 18.8 5.4Z"/>',
-  locate: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/>',
+  locate: '<circle cx="12" cy="12" r="3.25" fill="currentColor" stroke="none"/>',
   crop: '<path d="M6 3v15h15M3 6h15v15"/>',
   select: '<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M4 12h.01M12 4h.01M20 12h.01M12 20h.01"/>',
   undo: '<path d="m8 5-5 5 5 5m-5-5h11a5 5 0 0 1 0 10h-3"/>',
@@ -635,15 +635,26 @@ function aestheticRoute(a, b) {
   const dx = b.x - a.x, dy = b.y - a.y;
   const span = Math.hypot(dx, dy);
   if (span < 1) return null;
+  if (a.nx === -b.nx && a.ny === -b.ny && dx * a.nx + dy * a.ny > 0 &&
+      (a.nx === 0 || a.ny === 0)) {
+    // Opposite faces share one cubic. Its handles rotate gradually with the rise.
+    const along = a.nx ? Math.abs(dx) : Math.abs(dy);
+    const across = a.nx ? Math.abs(dy) : Math.abs(dx);
+    const steepness = across / (along + across);
+    const longitudinal = .58 - .24 * steepness;
+    const transverse = .025 + .335 * steepness ** 2;
+    const hx = dx * (a.nx ? longitudinal : transverse);
+    const hy = dy * (a.nx ? transverse : longitudinal);
+    const c1 = { x: a.x + hx, y: a.y + hy };
+    const c2 = { x: b.x - hx, y: b.y - hy };
+    const handle = Math.hypot(hx, hy);
+    return { a, b, samples: cubicSamples(a, c1, c2, b),
+      commands: [['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, b.x, b.y]],
+      arrival: { tx: hx / handle, ty: hy / handle, length: handle } };
+  }
   const chord = Math.atan2(dy, dx);
   const relative = angle => Math.atan2(Math.sin(angle - chord), Math.cos(angle - chord));
-  let first = relative(portHeading(a, b)), last = relative(portHeading(b, a) + Math.PI);
-  if (a.ny === 0 && b.ny === 0 && dx * a.nx > 0 && dx * b.nx < 0) {
-    // Keep a readable arc even when a long horizontal run has a small rise.
-    const arch = Math.sign(dy) * .16 * Math.min(Math.abs(dy) / 12, 1, Math.abs(dx / (dy || 1)) / 2);
-    first += arch;
-    last -= arch;
-  }
+  const first = relative(portHeading(a, b)), last = relative(portHeading(b, a) + Math.PI);
   if (Math.max(Math.abs(first), Math.abs(last)) > 1.85) return null;
   const segments = clamp(Math.ceil(span / 36), 8, 48);
   let bend = 0;
@@ -867,9 +878,8 @@ function chooseRoute(edge, from, to) {
   const sx = Math.sign(dx) || 1, sy = Math.sign(dy) || 1;
   const xRoom = Math.abs(dx) - (from.width + to.width) / 2;
   const yRoom = Math.abs(dy) - (from.height + to.height) / 2;
-  const horizontalRoom = xRoom >= 12, verticalRoom = yRoom >= 14;
-  const horiz = (edge.pack && horizontalRoom) ||
-    (horizontalRoom !== verticalRoom ? horizontalRoom : Math.abs(dx) >= Math.abs(dy) * .85);
+  // Keep facing side ports as the vertical offset grows while there is a clear horizontal gap.
+  const horiz = xRoom >= 4 || (yRoom < 4 && Math.abs(dx) >= Math.abs(dy));
   const manual = edge.startPort;
   const useManual = manual && (edge.startPortPinned || dx * manual[0] + dy * manual[1] > 0);
   const endpoints = [from, to].map(({ node, width, height }) => ({
