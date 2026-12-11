@@ -173,6 +173,7 @@ function resetEdgePorts(edge) {
   delete edge.startSide;
   delete edge.endPort;
   delete edge.endOffset;
+  delete edge.bends;
 }
 
 function normalizePackEdges(project) {
@@ -636,7 +637,13 @@ function aestheticRoute(a, b) {
   if (span < 1) return null;
   const chord = Math.atan2(dy, dx);
   const relative = angle => Math.atan2(Math.sin(angle - chord), Math.cos(angle - chord));
-  const first = relative(portHeading(a, b)), last = relative(portHeading(b, a) + Math.PI);
+  let first = relative(portHeading(a, b)), last = relative(portHeading(b, a) + Math.PI);
+  if (a.ny === 0 && b.ny === 0 && dx * a.nx > 0 && dx * b.nx < 0) {
+    // Keep a readable arc even when a long horizontal run has a small rise.
+    const arch = Math.sign(dy) * .16 * Math.min(Math.abs(dy) / 12, 1, Math.abs(dx / (dy || 1)) / 2);
+    first += arch;
+    last -= arch;
+  }
   if (Math.max(Math.abs(first), Math.abs(last)) > 1.85) return null;
   const segments = clamp(Math.ceil(span / 36), 8, 48);
   let bend = 0;
@@ -921,20 +928,60 @@ function chooseRoute(edge, from, to) {
   return null;
 }
 
+function bendWeight(t, grip) {
+  const progress = t < grip ? t / grip : (1 - t) / (1 - grip);
+  return progress ** 3 * (10 + progress * (-15 + 6 * progress));
+}
+
+function bendRoute(route, bends) {
+  if (!Array.isArray(bends)) return route;
+  const grips = bends.filter(bend => bend && bend.t > 0 && bend.t < 1 && Number.isFinite(bend.u) && Number.isFinite(bend.v));
+  if (!grips.length) return route;
+  const { a, b } = route;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const last = route.samples.length - 1;
+  const samples = route.samples.map((point, index) => {
+    let { x, y } = point;
+    for (const { t, u, v } of grips) {
+      const weight = bendWeight(index / last, t);
+      x += (dx * u - dy * v) * weight;
+      y += (dy * u + dx * v) * weight;
+    }
+    return { x, y };
+  });
+  const tangents = samples.map((point, i) => {
+    const before = samples[i - 1] ?? point, after = samples[i + 1] ?? point;
+    if (i === 0 || i === last) {
+      const original = route.samples[i === 0 ? 1 : last - 1];
+      const length = pointDistance(point, original);
+      return i === last && route.arrival
+        ? { x: route.arrival.tx * length, y: route.arrival.ty * length }
+        : { x: (original.x - point.x) * (i ? -1 : 1), y: (original.y - point.y) * (i ? -1 : 1) };
+    }
+    return { x: (after.x - before.x) / 2, y: (after.y - before.y) / 2 };
+  });
+  const commands = samples.slice(1).map((point, index) => {
+    const from = samples[index], start = tangents[index], end = tangents[index + 1];
+    return ['bezierCurveTo', from.x + start.x / 3, from.y + start.y / 3,
+      point.x - end.x / 3, point.y - end.y / 3, point.x, point.y];
+  });
+  return { ...route, samples, commands };
+}
+
 function edgeGeometry(edge, preview = false) {
   if (!isVisible(edge.from) || !isVisible(edge.to) || (!preview && focusMode && edge.to === focusModeNode)) return null;
   if (photoOwner(byId(edge.from)) || photoOwner(byId(edge.to))) return null;
   const from = nodes.get(edge.from), to = nodes.get(edge.to);
   const corner = edgeDrag?.edge === edge ? edgeDrag.corner : null;
   const key = [edge.from, edge.to, from?.routeKey, to?.routeKey, edge.startPort, edge.startOffset, edge.startPortPinned,
-    edge.endPort, edge.endOffset, mapAppearance().theme,
+    edge.endPort, edge.endOffset, JSON.stringify(edge.bends), mapAppearance().theme,
     corner?.x, corner?.y, corner?.nx, corner?.ny].join('/');
   const cached = routeCache.get(edge.id);
   if (cached?.key === key) return cached.geometry;
   const route = from && to ? chooseRoute(edge, from, to) : null;
   let geometry = null;
   if (route) {
-    const { a, b, samples, commands, arrival } = route;
+    const { a, b, samples, commands, arrival } = bendRoute(route, edge.bends);
     const middle = samples[Math.floor(samples.length / 2)];
     geometry = { x: a.x, y: a.y, nx: a.nx, ny: a.ny, endX: b.x, endY: b.y, endNX: b.nx, endNY: b.ny,
       tx: arrival?.tx ?? -b.nx, ty: arrival?.ty ?? -b.ny,
@@ -1405,22 +1452,32 @@ function drawNode({ node, width, height }) {
   }
 }
 
+function edgeGrip(samples, point) {
+  let distance = Infinity, position = 0;
+  for (let i = 1; i < samples.length; i++) {
+    const a = samples[i - 1], b = samples[i];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const span = dx * dx + dy * dy;
+    if (!span) continue;
+    const t = clamp(((point.x - a.x) * dx + (point.y - a.y) * dy) / span, 0, 1);
+    const delta = (point.x - a.x - dx * t) ** 2 + (point.y - a.y - dy * t) ** 2;
+    if (delta >= distance) continue;
+    distance = delta;
+    position = (i - 1 + t) / (samples.length - 1);
+  }
+  return { distance, position };
+}
+
 function edgeAt(event) {
   const point = worldPoint(event);
-  let found = null;
-  let distance = (8 / view.scale) ** 2;
+  let found = null, distance = (8 / view.scale) ** 2;
   for (const edge of map.edges) {
     const route = edgeGeometry(edge);
     if (!route) continue;
-    for (let i = 1; i < route.samples.length; i++) {
-      const a = route.samples[i - 1], b = route.samples[i];
-      const dx = b.x - a.x, dy = b.y - a.y;
-      const span = dx * dx + dy * dy;
-      if (!span) continue;
-      const t = clamp(((point.x - a.x) * dx + (point.y - a.y) * dy) / span, 0, 1);
-      const delta = (point.x - a.x - dx * t) ** 2 + (point.y - a.y - dy * t) ** 2;
-      if (delta < distance) { distance = delta; found = edge.id; }
-    }
+    const grip = edgeGrip(route.samples, point);
+    if (grip.distance >= distance) continue;
+    distance = grip.distance;
+    found = edge.id;
   }
   return found;
 }
@@ -2863,7 +2920,25 @@ board.addEventListener('pointerdown', event => {
       const atTarget = id ? id === edge.to : endDistance < startDistance;
       const endpoint = atTarget ? endPoint : geometry;
       const item = nodes.get(atTarget ? edge.to : edge.from);
-      const endpointHitRadius = Math.min(8 / view.scale, Math.min(item.width, item.height) * .22);
+      const endpointHitRadius = Math.min(12 / view.scale, Math.min(item.width, item.height) * .25);
+      if (!id && Math.min(startDistance, endDistance) > endpointHitRadius) {
+        const position = edgeGrip(geometry.samples, point).position;
+        const t = clamp(position, .02, .98);
+        const original = Array.isArray(edge.bends) ? edge.bends : [];
+        const index = original.findIndex(bend => bend && Math.abs(bend.t - t) < .035 &&
+          Number.isFinite(bend.u) && Number.isFinite(bend.v));
+        const grip = index < 0 ? { t, u: 0, v: 0 } : original[index];
+        const steps = geometry.samples.length - 1;
+        const segment = Math.min(steps - 1, Math.floor(position * steps));
+        const fraction = position * steps - segment;
+        const weight = (1 - fraction) * bendWeight(segment / steps, grip.t) +
+          fraction * bendWeight((segment + 1) / steps, grip.t);
+        const x = geometry.endX - geometry.x, y = geometry.endY - geometry.y;
+        cameraMotion = null;
+        edgeDrag = { edge, pointer: event.pointerId, point, previous: { bends: edge.bends },
+          bend: { original, index, grip, x, y, divisor: Math.max(1, (x * x + y * y) * weight) }, moved: false };
+        return;
+      }
       if (!id || (id === item.node.id && pointDistance(point, endpoint) <= endpointHitRadius)) {
         const port = atTarget ? [geometry.endNX, geometry.endNY] : [geometry.nx, geometry.ny];
         const portKey = atTarget ? 'endPort' : 'startPort';
@@ -2948,7 +3023,15 @@ function moveDrag(event) {
       activeEdge = state.edge.id;
       focusBoard();
     }
-    moveEdgePort(state, point);
+    if (state.bend) {
+      const { original, index, grip, x, y, divisor } = state.bend;
+      const dx = point.x - state.point.x, dy = point.y - state.point.y;
+      const bend = { t: grip.t, u: grip.u + (dx * x + dy * y) / divisor,
+        v: grip.v + (dy * x - dx * y) / divisor };
+      const bends = [...original];
+      bends[index < 0 ? bends.length : index] = bend;
+      state.edge.bends = bends;
+    } else moveEdgePort(state, point);
     draw();
     return;
   }
@@ -3588,7 +3671,8 @@ function organizeMap() {
     included.add(node.id);
   }
 
-  const siblingGap = (a, b) => clamp(20 + Math.sqrt(Math.min(a.height, b.height)), 24, 40);
+  const siblingGap = (a, b) => clamp(38 + Math.sqrt(Math.min(a.width, b.width)) +
+    Math.sqrt(Math.min(a.span, b.span)), 52, 80);
   const heightOf = group => group.reduce((sum, item, index) =>
     sum + item.span + (index ? siblingGap(group[index - 1], item) : 0), 0);
   for (const item of [...tree].reverse()) {
@@ -3612,7 +3696,8 @@ function organizeMap() {
         const positionY = group.length === 1 ? y : top + item.above;
         // Bring the outer cards forward so their lines clear their inner siblings.
         const rise = Math.abs(positionY - y);
-        const gap = 54 + clamp(halfSpan * .28, 10, 135) - clamp(rise * .2, 0, 80);
+        const gap = 54 + (group.length > 1 ? 26 : 0) +
+          clamp(halfSpan * .28, 10, 135) - clamp(rise * .2, 0, 80);
         const positionX = x + side * ((parent.width + item.width) / 2 + gap);
         positions.push({ item, x: positionX, y: positionY });
         pending.push({ parent: item, group: item.children, x: positionX, y: positionY });
