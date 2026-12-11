@@ -3357,6 +3357,103 @@ function navigate(direction) {
   }
 }
 
+function nodeClipboardSnapshot(cut) {
+  const selection = [...(multiple.size ? multiple : new Set([selected]))].map(byId).filter(Boolean);
+  if (!selection.length) return null;
+  const selectedIds = new Set(selection.map(node => node.id));
+  const copies = map.nodes.filter(node => selectedIds.has(node.id) || selectedIds.has(photoOwner(node)?.id));
+  const ids = new Set(copies.map(node => node.id));
+  const edges = map.edges.filter(edge => cut
+    ? ids.has(edge.from) || ids.has(edge.to)
+    : ids.has(edge.from) && ids.has(edge.to));
+  return { nodes: structuredClone(copies), edges: structuredClone(edges), selectedIds: [...selectedIds],
+    map: map.id, cut, token: uid(), text: selection.map(labelOf).join('\n') };
+}
+
+function writeNodeClipboard(event, snapshot) {
+  if (!event.clipboardData) return false;
+  event.preventDefault();
+  event.clipboardData.setData('text/plain', snapshot.text);
+  try { event.clipboardData.setData('application/x-cuba-node', snapshot.token); }
+  catch { /* Plain text identifies the snapshot if custom formats are unavailable. */ }
+  return true;
+}
+
+function copyNodes(cut = false) {
+  const snapshot = nodeClipboardSnapshot(cut);
+  if (!snapshot) return;
+  clipboard = snapshot;
+  let written = false;
+  const write = event => { written = writeNodeClipboard(event, snapshot); };
+  document.addEventListener('copy', write, true);
+  try { document.execCommand('copy'); }
+  catch { /* Try the Clipboard API if the browser blocks the copy command. */ }
+  finally { document.removeEventListener('copy', write, true); }
+  if (!written) navigator.clipboard?.writeText(snapshot.text).catch(() => {});
+  if (cut) {
+    // Remove collected cards before their holders so they stay in the snapshot.
+    for (const node of snapshot.nodes.filter(photoOwner)) removeNode(node.id);
+    for (const node of snapshot.nodes) if (byId(node.id)) removeNode(node.id);
+    persist();
+    render();
+  }
+}
+
+function pasteNodes() {
+  if (!clipboard) return;
+  const snapshot = clipboard;
+  const ids = new Map(snapshot.nodes.map(node => [node.id, uid()]));
+  const selection = new Set(snapshot.selectedIds);
+  const originals = snapshot.nodes.filter(node => selection.has(node.id));
+  const bounds = originals.reduce((box, node) => ({
+    left: Math.min(box.left, node.x), right: Math.max(box.right, node.x),
+    top: Math.min(box.top, node.y), bottom: Math.max(box.bottom, node.y),
+  }), { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity });
+  const target = byId(selected);
+  const sameMap = snapshot.map === map.id;
+  const center = { x: (bounds.left + bounds.right) / 2, y: (bounds.top + bounds.bottom) / 2 };
+  const pasteBesideSelection = sameMap && originals.length > 1 &&
+    originals.every(node => multiple.has(node.id) && byId(node.id));
+  const point = pasteBesideSelection
+    ? { x: center.x + bounds.right - bounds.left + 180, y: center.y + 48 }
+    : target ? { x: target.x + 68, y: target.y + 68 } : pasteDestination().point;
+  const nodes = structuredClone(snapshot.nodes);
+  const restoreExternal = snapshot.cut && sameMap;
+  for (const node of nodes) {
+    node.id = ids.get(node.id);
+    node.x += point.x - center.x;
+    node.y += point.y - center.y;
+    if (node.main && (!restoreExternal || map.nodes.some(item => item.main))) {
+      node.rootStyle = true;
+      delete node.main;
+    }
+    const attachment = node.media ?? node.content?.code;
+    if (!attachment?.ownerId) continue;
+    const owner = ids.get(attachment.ownerId);
+    if (owner) attachment.ownerId = owner;
+    else if (!restoreExternal || !byId(attachment.ownerId)) delete attachment.ownerId;
+  }
+  map.nodes.push(...nodes);
+  for (const edge of snapshot.edges) {
+    const from = ids.get(edge.from), to = ids.get(edge.to);
+    if (!(from && to) && (!restoreExternal || !byId(from ?? edge.from) || !byId(to ?? edge.to) ||
+        edgeBetween(from ?? edge.from, to ?? edge.to))) continue;
+    map.edges.push({ ...structuredClone(edge), id: uid(), from: from ?? edge.from, to: to ?? edge.to });
+  }
+  clearMultiple();
+  activeEdge = clickAnchor = null;
+  const pasted = snapshot.selectedIds.map(id => ids.get(id));
+  selected = pasted.length === 1 ? pasted[0] : null;
+  if (pasted.length > 1) for (const id of pasted) multiple.add(id);
+  if (focusMode && pasted.length > 1) {
+    const incoming = new Set(snapshot.edges.filter(edge => ids.has(edge.from)).map(edge => edge.to));
+    focusModeNode = ids.get(snapshot.selectedIds.find(id => !incoming.has(id))) ?? pasted[0];
+  }
+  persist();
+  render();
+  ensureVisible(byId(pasted[0]));
+}
+
 const actions = {
   newMap: createMap,
   importProject,
@@ -3417,59 +3514,9 @@ const actions = {
     syncSearchBar(true);
   },
   lasso: () => activateSelection('lasso', true),
-  copy() {
-    const node = byId(selected);
-    if (!node) return;
-    const copy = structuredClone(node);
-    if (copy.main) {
-      copy.rootStyle = true;
-      delete copy.main;
-    }
-    if (copy.media) delete copy.media.ownerId;
-    const token = uid();
-    const text = labelOf(node);
-    clipboard = { node: copy, map: map.id, edges: [], token, text };
-    const write = event => {
-      if (!event.clipboardData) return;
-      event.preventDefault();
-      event.clipboardData.setData('text/plain', text);
-      event.clipboardData.setData('application/x-cuba-node', token);
-    };
-    document.addEventListener('copy', write);
-    try { document.execCommand('copy'); }
-    finally { document.removeEventListener('copy', write); }
-  },
-  cut() {
-    const node = byId(selected);
-    if (!node) return;
-    clipboard = { node: structuredClone(node), map: map.id,
-      edges: map.edges.filter(edge => edge.from === node.id || edge.to === node.id) };
-    removeNode(node.id);
-    persist();
-    render();
-  },
-  paste() {
-    if (!clipboard) return;
-    const { node, edges: oldEdges } = clipboard;
-    const id = uid();
-    const target = byId(selected);
-    const pasted = { ...structuredClone(node), id, x: target ? target.x + 68 : (viewport.width / 2 - view.x) / view.scale,
-      y: target ? target.y + 68 : (viewport.height / 2 - view.y) / view.scale };
-    map.nodes.push(pasted);
-    if (clipboard.map === map.id) {
-      for (const edge of oldEdges) {
-        const next = connect(edge.from === node.id ? id : edge.from, edge.to === node.id ? id : edge.to, edge.branch);
-        if (next) {
-          next.label = edge.label;
-          if (edge.appearance) next.appearance = { ...edge.appearance };
-          else delete next.appearance;
-        }
-      }
-    }
-    selectNode(id);
-    persist();
-    ensureVisible(pasted);
-  },
+  copy: () => copyNodes(),
+  cut: () => copyNodes(true),
+  paste: () => pasteNodes(),
   remove() {
     if (multiple.size) for (const id of [...multiple]) removeNode(id);
     else if (selected) removeNode(selected);
@@ -3597,7 +3644,8 @@ document.addEventListener('keydown', event => {
     else navigate(combination);
     return;
   }
-  const action = Object.keys(actions).find(name => keyFor(name) === combination) ?? (combination === 'Delete' ? 'remove' : null);
+  const action = Object.keys(actions).find(name => keyFor(name) === combination) ??
+    (combination === 'Delete' ? 'remove' : combination === 'Meta+C' && keyFor('copy') === 'Ctrl+C' ? 'copy' : null);
   if (action === 'paste' && (combination === 'Ctrl+V' || combination === 'Meta+V')) {
     if (nativeBrowser && document.activeElement === board && event.isTrusted) {
       event.preventDefault();
@@ -3607,7 +3655,8 @@ document.addEventListener('keydown', event => {
   }
   if (!action) return;
   if (action === 'child' && combination === 'Tab' && document.activeElement !== board) return;
-  if (action === 'copy' && (document.activeElement !== board || !selected)) return;
+  if ((action === 'copy' || action === 'cut') &&
+      (document.activeElement !== board || (!selected && !multiple.size))) return;
   event.preventDefault();
   actions[action]();
 });
@@ -6665,9 +6714,15 @@ function pastedLinks(transfer, base) {
   return [...unique.values()];
 }
 
+document.addEventListener('copy', event => {
+  if (event.defaultPrevented || document.activeElement !== board || edit) return;
+  const snapshot = nodeClipboardSnapshot(false);
+  if (snapshot && writeNodeClipboard(event, snapshot)) clipboard = snapshot;
+});
+
 function pasteTransfer(transfer, prevent = () => {}, { mapId, point } = pasteDestination()) {
   if (clipboard?.token && (transfer.getData('application/x-cuba-node') === clipboard.token ||
-      (!transfer.files.length && transfer.getData('text/plain') === clipboard.text))) {
+      transfer.getData('text/plain') === clipboard.text)) {
     prevent();
     actions.paste();
     return;
