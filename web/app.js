@@ -70,7 +70,8 @@ const catalog = globalThis.cubaBlogIndex ?? [];
 const themes = globalThis.cubaThemes ?? {};
 Object.assign(themes, {
   macintosh: { ...themes.macintosh, routing: 'compact' },
-  metro: { ...themes.metro, label: 'Metro · 城市地铁', routing: 'metro' },
+  metro: { ...themes.metro, label: 'Metro · 城市地铁', routing: 'metro', fillOpacity: 1,
+    fill: ['#f5c3c3', '#bcdbef', '#b5ddc8', '#f4d991', '#dcc4ed'] },
   graffiti: {
     label: 'Graffiti · 手绘涂鸦', paper: '#fbf6ea', grid: 'grain', texture: '#ccbd9e', text: '#302b38',
     ink: ['#4b4864', '#266750', '#963858', '#35668a', '#936231'],
@@ -548,7 +549,6 @@ function roughness(id) {
 }
 
 const routeCache = new Map();
-let routingObstacles = [];
 const branchColorMemo = new Map();
 function lineBlocked(a, b, boxes) {
   for (const box of boxes) {
@@ -912,7 +912,7 @@ function metroDirect(a, b, boxes) {
   return best;
 }
 
-function chooseMetroRoute(candidates, boxes, endpoints) {
+function chooseMetroRoute(candidates, boxes) {
   let best = null, score = Infinity;
   for (const { a, b, rank } of candidates) {
     const route = metroDirect(a, b, boxes);
@@ -929,15 +929,10 @@ function chooseMetroRoute(candidates, boxes, endpoints) {
       if (cost < score) { best = metroTrack(path); score = cost; }
     }
   }
-  if (best) return best;
-  for (const { a, b } of candidates) {
-    const route = metroDirect(a, b, endpoints);
-    if (route) return route;
-  }
-  return null;
+  return best;
 }
 
-function chooseRoute(edge, from, to, obstacles = []) {
+function chooseRoute(edge, from, to) {
   const dx = to.node.x - from.node.x, dy = to.node.y - from.node.y;
   if (Math.hypot(dx, dy) < 12) return null;
   const sx = Math.sign(dx) || 1, sy = Math.sign(dy) || 1;
@@ -947,8 +942,7 @@ function chooseRoute(edge, from, to, obstacles = []) {
   const horiz = xRoom >= 4 || (yRoom < 4 && Math.abs(dx) >= Math.abs(dy));
   const manual = edge.startPort;
   const useManual = manual && (edge.startPortPinned || dx * manual[0] + dy * manual[1] > 0);
-  const endpoints = [routingBox(from, 2), routingBox(to, 2)];
-  const boxes = [...endpoints, ...obstacles];
+  const boxes = [routingBox(from, 2), routingBox(to, 2)];
   const startCorner = cornerPort(from, edge.startCorner, false);
   const endCorner = cornerPort(to, edge.endCorner, true);
   const sides = (x, y) => horiz ? [[x, 0], [0, y], [0, -y], [-x, 0]] : [[0, y], [x, 0], [-x, 0], [0, -y]];
@@ -967,7 +961,7 @@ function chooseRoute(edge, from, to, obstacles = []) {
     b: endCorner ?? port(to, bp[0], bp[1], from.node, true, edge.endPort ? edge.endOffset ?? 0 : -automaticOffset(bp)),
     rank,
   }));
-  if (routing === 'metro') return chooseMetroRoute(ports, boxes, endpoints);
+  if (routing === 'metro') return chooseMetroRoute(ports, boxes);
 
   const candidates = [];
   let best = null, bestCost = Infinity;
@@ -981,7 +975,7 @@ function chooseRoute(edge, from, to, obstacles = []) {
     const span = pointDistance(a, b);
     if (route && routeCost(route) <= span * 1.18 && clearPath(route.samples, boxes)) return route;
     consider(route, rank);
-    candidates.push({ a, b, rank, route });
+    candidates.push({ a, b, rank });
   }
   for (const { a, b, rank } of candidates.slice(0, 6)) {
     if (pointDistance(a, b) + rank * 16 >= bestCost) continue;
@@ -990,19 +984,7 @@ function chooseRoute(edge, from, to, obstacles = []) {
       if (path) consider(smoothDetour(path, boxes), rank);
     }
   }
-  if (best) return best;
-  // A card can completely seal a port. Keep the smooth connection visible behind it.
-  return candidates.filter(({ route }) => route && clearPath(route.samples, endpoints))
-    .sort((a, b) => routeCost(a.route) + a.rank * 16 - routeCost(b.route) - b.rank * 16)[0]?.route ?? null;
-}
-
-function edgeNearbyObstacles(from, to) {
-  const x = Math.min(from.node.x, to.node.x), y = Math.min(from.node.y, to.node.y);
-  const dx = Math.abs(from.node.x - to.node.x), dy = Math.abs(from.node.y - to.node.y);
-  const room = clamp(Math.hypot(dx, dy) * .25, 110, 280);
-  const padX = room + Math.max(from.width, to.width) / 2, padY = room + Math.max(from.height, to.height) / 2;
-  return routingObstacles.filter(({ id, box }) => id !== from.node.id && id !== to.node.id &&
-    box.right > x - padX && box.left < x + dx + padX && box.bottom > y - padY && box.top < y + dy + padY);
+  return best;
 }
 
 function edgeGeometry(edge, preview = false) {
@@ -1010,12 +992,11 @@ function edgeGeometry(edge, preview = false) {
   if (photoOwner(byId(edge.from)) || photoOwner(byId(edge.to))) return null;
   const from = nodes.get(edge.from), to = nodes.get(edge.to);
   if (!from || !to) return null;
-  const nearby = edgeNearbyObstacles(from, to);
   const key = [edge.from, edge.to, from?.routeKey, to?.routeKey, edge.startPort, edge.startOffset, edge.startPortPinned,
-    edge.startCorner, edge.endPort, edge.endOffset, edge.endCorner, mapAppearance().theme, ...nearby.map(item => item.key)].join('/');
+    edge.startCorner, edge.endPort, edge.endOffset, edge.endCorner, mapAppearance().theme].join('/');
   const cached = routeCache.get(edge.id);
   if (cached?.key === key) return cached.geometry;
-  const route = chooseRoute(edge, from, to, nearby.map(item => item.box));
+  const route = chooseRoute(edge, from, to);
   let geometry = null;
   if (route) {
     const { a, b, samples, commands, arrival } = route;
@@ -1578,8 +1559,6 @@ function dropTargetScale(item) {
 
 function draw() {
   branchColorMemo.clear();
-  routingObstacles = [...nodes.values()].filter(item => isVisible(item.node.id) && !photoOwner(item.node))
-    .map(item => ({ id: item.node.id, key: item.node.id + ':' + item.routeKey, box: routingBox(item, -4) }));
   const { width, height, ratio } = viewport;
   globalThis.cubaAtlas?.draw($('world-art'), mapAppearance().theme, view, viewport);
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -1755,7 +1734,6 @@ function cancelBranchLink() {
     const t = clamp((now - started) / duration, 0, 1);
     const remaining = (1 - t) ** 2 * (1 + 2 * t);
     link.point = { x: end.x + (origin.x - end.x) * remaining, y: end.y + (origin.y - end.y) * remaining };
-    link.opacity = .88 * Math.min(1, (1 - t) * 5);
     if (t < 1) requestAnimationFrame(retract);
     else returningBranch = null;
     draw();
@@ -1764,42 +1742,46 @@ function cancelBranchLink() {
 }
 
 function branchTarget(point) {
-  const source = branchLink.from;
-  let target = null;
-  let nearest = 24 / view.scale;
+  const previous = branchLink.target;
+  let best = null, score = Infinity;
   for (const item of nodes.values()) {
-    if (item.element.hidden || item.element.dataset.imagePending || item.node.id === source || photoOwner(item.node)) continue;
-    const dx = Math.max(0, Math.abs(point.x - item.node.x) - item.width / 2);
-    const dy = Math.max(0, Math.abs(point.y - item.node.y) - item.height / 2);
-    const distance = Math.hypot(dx, dy);
-    if (distance <= nearest && !edgeBetween(source, item.node.id)) {
-      nearest = distance;
-      target = item;
-    }
+    const id = item.node.id;
+    if (!isVisible(id) || item.element.hidden || item.element.dataset.imagePending ||
+        id === branchLink.from || photoOwner(item.node) || edgeBetween(branchLink.from, id)) continue;
+    const dx = Math.abs(point.x - item.node.x), dy = Math.abs(point.y - item.node.y);
+    const distance = Math.hypot(Math.max(0, dx - item.width / 2), Math.max(0, dy - item.height / 2)) * view.scale;
+    if (distance > (id === previous ? 48 : 36)) continue;
+    // Prefer a card actually under the pointer, then retain an already-snapped card across its halo.
+    const rank = (distance ? 10 + distance : 0) - (id === previous ? 8 : 0) +
+      Math.min(1, Math.hypot(dx / item.width, dy / item.height));
+    if (rank < score) { best = item; score = rank; }
   }
-  return target;
+  return best;
 }
 
 function aimBranch(point, item = branchTarget(point)) {
-  const previous = branchLink.target === item?.node.id ? branchLink.edge.endPort : null;
+  const { edge, side: startSide } = branchLink;
+  const previous = branchLink.target === item?.node.id ? edge.endPort : null;
   branchLink.target = item?.node.id;
-  const origin = byId(branchLink.from);
+  branchLink.point = point;
   if (!item) {
-    branchLink.point = point;
-    branchLink.draft = branchDraftPlacement(origin, point, branchLink.draftSize, branchLink.side);
+    delete edge.to;
     return;
   }
-  branchLink.draft = null;
+  const origin = byId(branchLink.from);
   const dx = point.x - item.node.x, dy = point.y - item.node.y;
   const fromX = origin.x - item.node.x, fromY = origin.y - item.node.y;
   const approach = Math.abs(fromX / item.width) >= Math.abs(fromY / item.height)
     ? [Math.sign(fromX) || 1, 0] : [0, Math.sign(fromY) || 1];
   const { side, offset, corner } = projectEdgePort(item, dx, dy, previous ?? approach, true);
-  branchLink.edge.to = item.node.id;
-  branchLink.edge.endPort = side;
-  branchLink.edge.endOffset = offset;
-  branchLink.edge.endCorner = corner;
+  Object.assign(edge, { to: item.node.id, startPort: [startSide, 0], startPortPinned: true,
+    endPort: side, endOffset: offset, endCorner: corner });
   branchLink.point = cornerPort(item, corner, true) ?? port(item, ...side, point, true, offset);
+  if (edgeGeometry(edge, true)) return;
+  // A snapped card still accepts the connection if the pointer is on an awkward corner.
+  Object.assign(edge, { endPort: undefined, endOffset: undefined, endCorner: undefined });
+  if (edgeGeometry(edge, true)) return;
+  Object.assign(edge, { startPort: undefined, startPortPinned: undefined });
 }
 
 function finishBranchLink(id, point) {
@@ -1822,12 +1804,6 @@ function finishBranchLink(id, point) {
   }
   // Commit the same ports and route shown before release.
   if (link.target !== id) aimBranch(point, item);
-  const geometry = edgeGeometry(link.edge, true);
-  if (!geometry) {
-    cancelBranchLink();
-    draw();
-    return;
-  }
   branchLink = hoveredBranchNode = null;
   routeCache.delete(link.edge.id);
   const added = connect(link.from, id);
@@ -1854,6 +1830,7 @@ for (const [id, side] of [['branch-left', -1], ['branch-right', 1]]) {
     if (gesture?.id !== event.pointerId || !branchLink) return;
     if (Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < 4 && !gesture.moved) return;
     gesture.moved = true;
+    event.stopPropagation();
     aimBranch(worldPoint(event));
     draw();
   });
@@ -1869,49 +1846,40 @@ for (const [id, side] of [['branch-left', -1], ['branch-right', 1]]) {
   button.addEventListener('click', event => { if (!event?.detail) setBranchDirection(side, true); });
 }
 
+function freeBranchRoute(a, b, side) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const span = Math.hypot(dx, dy);
+  if (span < 1) return null;
+  const reach = Math.min(180, span * .39);
+  const c1 = { x: a.x + side * reach, y: a.y + dy * .045 };
+  const c2 = { x: b.x - dx * .26, y: b.y - dy * .16 };
+  const length = pointDistance(c2, b);
+  return { a, b, samples: cubicSamples(a, c1, c2, b),
+    commands: [['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, b.x, b.y]],
+    arrival: { tx: (b.x - c2.x) / length, ty: (b.y - c2.y) / length, length } };
+}
+
 function drawBranchGuide(link) {
   if (link.target) {
     const route = edgeGeometry(link.edge, true);
     if (route) {
       drawEdge(link.edge, route);
       drawArrow(link.edge, route);
+      return;
     }
-    return;
   }
   const start = nodes.get(link.from);
   if (!start) return;
   const { side, point } = link;
-  if (link === branchLink && link.draft) {
-    const edge = { startPort: [side, 0], startPortPinned: true };
-    const node = { ...link.draft, id: link.edge.id, title: '', frameSize: link.frameSize };
-    const draft = { ...link.draftSize, node };
-    const route = chooseRoute(edge, start, draft, edgeNearbyObstacles(start, draft).map(item => item.box));
-    if (route) {
-      const { a, b, arrival, samples, commands } = route;
-      drawEdge(link.edge, { x: a.x, y: a.y, samples, commands });
-      drawArrow(link.edge, { endX: b.x, endY: b.y, tx: arrival?.tx ?? -b.nx, ty: arrival?.ty ?? -b.ny,
-        endLead: arrival?.length ?? pointDistance(samples.at(-2), b) });
-      return;
-    }
-  }
-  const anchor = port(start, side, 0, point, false, 0);
-  const reach = Math.min(175, pointDistance(anchor, point) * .46);
-  const tip = 7 / view.scale, wing = 4.5 / view.scale;
-  ctx.strokeStyle = selectedTheme()?.text ?? (canvasPaper() === 'dark' ? '#e7dccd' : '#625143');
-  ctx.globalAlpha = link.opacity ?? .88;
-  ctx.lineWidth = 1.9 / view.scale;
-  ctx.beginPath();
-  ctx.moveTo(anchor.x, anchor.y);
-  const tx = Math.sign(point.x - anchor.x) || side;
-  const lead = Math.min(reach * .4, tip + 3 / view.scale);
-  const endX = point.x - tx * lead;
-  ctx.bezierCurveTo(anchor.x + reach * side, anchor.y, endX - tx * reach, point.y, endX, point.y);
-  ctx.lineTo(point.x, point.y);
-  ctx.moveTo(point.x - tx * tip, point.y + tx * wing);
-  ctx.lineTo(point.x, point.y);
-  ctx.lineTo(point.x - tx * tip, point.y - tx * wing);
-  ctx.stroke();
-  ctx.globalAlpha = 1;
+  const a = port(start, side, 0, point, false, 0);
+  const metro = selectedTheme()?.routing === 'metro';
+  const b = { ...point, nx: 0, ny: 0 };
+  const route = metro ? metroDirect(a, b, []) ?? metroTrack([a, b]) : freeBranchRoute(a, b, side);
+  if (!route) return;
+  const { samples, commands, arrival } = route;
+  drawEdge(link.edge, { x: a.x, y: a.y, samples, commands });
+  drawArrow(link.edge, { endX: b.x, endY: b.y, tx: arrival.tx, ty: arrival.ty,
+    endLead: Math.min(arrival.length, 12 / view.scale) });
 }
 board.addEventListener('pointermove', event => {
   if (event.pointerType !== 'touch') pastePointer = { clientX: event.clientX, clientY: event.clientY };
@@ -1967,7 +1935,8 @@ function drawBranchDirection() {
     button.style.top = view.y + rest.y * view.scale + 'px';
     button.setAttribute('aria-pressed', String(linking));
     button.classList.toggle('arrow-in-flight', moving?.from === root.id && moving.side === side);
-    button.title = linking ? '取消连线' : (side === -1 ? '从左侧添加分支' : '从右侧添加分支');
+    button.setAttribute('aria-label', linking ? '取消连线' : (side === -1 ? '从左侧添加分支' : '从右侧添加分支'));
+    button.title = linking ? '' : (side === -1 ? '从左侧添加分支' : '从右侧添加分支');
     button.setAttribute('aria-keyshortcuts', keyFor(action));
   }
 }
@@ -2571,7 +2540,8 @@ function startCode(node, caretOffset = 0) {
   codePreviewEditor.hidden = false;
   codePreviewEditor.append(input);
   const highlight = () => {
-    renderCodeText(codePreviewHighlight.firstElementChild, input.value + (input.value.endsWith('\n') ? '\u200b' : ''));
+    renderCodeText(codePreviewHighlight.firstElementChild, input.value);
+    fitCodePreview(codePreviewHighlight.firstElementChild);
     syncCodeHighlight(input);
   };
   input.addEventListener('input', highlight);
@@ -2597,9 +2567,25 @@ function syncCodeHighlight(input) {
   codePreviewHighlight.scrollTo(input.scrollLeft, input.scrollTop);
 }
 
+function fitCodePreview(content) {
+  const { width, height } = content.getBoundingClientRect();
+  const padding = getComputedStyle(content.parentElement);
+  const horizontal = parseFloat(padding.paddingLeft) + parseFloat(padding.paddingRight);
+  const vertical = parseFloat(padding.paddingTop) + parseFloat(padding.paddingBottom);
+  codePreview.style.setProperty('--code-window-width', Math.ceil(width + horizontal + 14) + 'px');
+  codePreview.style.setProperty('--code-window-height', Math.ceil(height + vertical + 4) + 'px');
+}
+
 new ResizeObserver(() => {
   if (edit?.type === 'code') syncCodeHighlight(edit.input);
 }).observe(codePreviewEditor);
+
+const codeContentObserver = new ResizeObserver(() => {
+  if (codePreview.hidden) return;
+  fitCodePreview(edit?.type === 'code' ? codePreviewHighlight.firstElementChild : codePreviewContent);
+});
+codeContentObserver.observe(codePreviewContent);
+codeContentObserver.observe(codePreviewHighlight.firstElementChild);
 
 function startTitle(node, draft = false, renameOnly = false, returnId) {
   const item = nodes.get(node.id);
@@ -2704,6 +2690,7 @@ function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
       persist();
     }
     render();
+    if (!codePreview.hidden) fitCodePreview(codePreviewContent);
     codePreviewReader.scrollTo(...scroll);
     return !cancel;
   }
@@ -5551,6 +5538,7 @@ function updateCodePreview(node) {
   if (displayedCode?.id === node.id && displayedCode.text === text) return;
   displayedCode = { id: node.id, text };
   renderCodeText(codePreviewContent, text);
+  fitCodePreview(codePreviewContent);
   codePreviewReader.scrollTo(0, 0);
 }
 
