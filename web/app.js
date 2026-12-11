@@ -696,13 +696,17 @@ function aestheticRoute(a, b, profile = curveProfiles.standard) {
   const along = Math.abs(horizontal >= vertical ? dx : dy);
   const across = Math.abs(horizontal >= vertical ? dy : dx);
   const steepness = across / (along + across);
-  const longitudinal = profile.parallelReach - .24 * steepness, transverse = .025 + .335 * steepness ** 2;
+  // Keep steep side-to-side links recognizably curved as their rise grows.
+  const longitudinal = profile.parallelReach + .08 * steepness, transverse = .025 + .065 * steepness;
   const hx = dx * (horizontal >= vertical ? longitudinal : transverse);
   const hy = dy * (horizontal >= vertical ? transverse : longitudinal);
   // As a corner normal rotates onto a face, ease into the parallel-face handles.
   const facing = Math.min(dx * a.nx + dy * a.ny, -dx * b.nx - dy * b.ny) / span;
-  const align = clamp((Math.max(horizontal, vertical) - .65) / .35, 0, 1) * clamp(facing * 5, 0, 1);
+  const align = clamp((Math.max(horizontal, vertical) - .65) / .35, 0, 1) * clamp(facing * 18, 0, 1);
   const parallel = align ** 2 * (3 - 2 * align);
+  const bow = vertical > horizontal
+    ? Math.min(span * .10, 42) * (1 - clamp(Math.abs(dx) / (Math.abs(dy) * .22 + 18), 0, 1)) * parallel
+    : 0;
   const control = (port, toward, sign) => {
     const angle = portHeading(port, toward);
     const forward = ((toward.x - port.x) * port.nx + (toward.y - port.y) * port.ny) / span;
@@ -711,7 +715,7 @@ function aestheticRoute(a, b, profile = curveProfiles.standard) {
     const reach = span * profile.reach * (1 - back) + Math.min(span * profile.reach, cross * .76 + 16) * back;
     const x = Math.cos(angle) * reach * (1 - parallel) + hx * sign * parallel;
     const y = Math.sin(angle) * reach * (1 - parallel) + hy * sign * parallel;
-    return { x: port.x + x, y: port.y + y };
+    return { x: port.x + x + bow, y: port.y + y };
   };
   const c1 = control(a, b, 1), c2 = control(b, a, -1);
   const handle = pointDistance(c2, b);
@@ -2507,7 +2511,9 @@ function branchDraftPlacement(parent, tip, size, side, boxes = nodeObstacles()) 
 
 // Project rectangles onto a candidate column and find the gap nearest the
 // preferred row. Existing nodes are fixed, including nodes in other branches.
-function openNodeSlot(preferred, size, boxes, { side = 0, limit = 0, columns = [], centerY = preferred.y } = {}) {
+function openNodeSlot(preferred, size, boxes, {
+  side = 0, limit = 0, columns = [], centerY = preferred.y, minY = -Infinity, maxY = Infinity,
+} = {}) {
   const horizontal = size.width / 2 + 18;
   const vertical = size.height / 2 + 18;
   const reach = Math.max(180, size.width);
@@ -2536,6 +2542,7 @@ function openNodeSlot(preferred, size, boxes, { side = 0, limit = 0, columns = [
     }
     const blocked = top < preferred.y && preferred.y < bottom;
     for (const y of blocked ? [bottom, top] : [preferred.y]) {
+      if (y < minY || y > maxY) continue;
       const cost = Math.abs(x - preferredX) * 1.3 + Math.abs(y - preferred.y) + Math.abs(y - centerY) * .22;
       if (cost < bestCost) { best = { x, y }; bestCost = cost; }
     }
@@ -2547,17 +2554,21 @@ function childNodeSlot(parent, siblings, size, boxes, side) {
   const radius = (parent.width + size.width) / 2;
   const limit = parent.x + side * (radius + 42);
   const baseX = parent.x + side * (radius + 68);
-  const localHeight = Math.max(160, parent.height + size.height * 1.6);
-  const localWidth = Math.max(120, size.width * .8);
-  const nearby = siblings.filter(node => (node.x - limit) * side >= 0 &&
-    Math.abs(node.x - baseX) <= localWidth && Math.abs(node.y - parent.y) <= localHeight);
-  const distance = node => Math.abs(node.x - baseX) + .45 * Math.abs(node.y - parent.y);
-  nearby.sort((a, b) => distance(a) - distance(b));
-  const x = nearby[0]?.x ?? baseX;
-  const sameColumn = nearby.filter(node => Math.abs(node.x - x) <= Math.max(28, size.width * .2));
-  const lastBottom = Math.max(-Infinity, ...sameColumn.map(node => node.y + node.height / 2 + node.caption));
-  const y = Math.max(parent.y, lastBottom + size.height / 2 + 32);
-  return openNodeSlot({ x, y }, size, boxes, { side, limit, columns: [baseX], centerY: parent.y });
+  const columnTolerance = Math.max(28, size.width * .2);
+  const onSide = siblings.filter(node => (node.x - parent.x) * side >= 24);
+  const latest = onSide.at(-1);
+  if (!latest) return openNodeSlot({ x: baseX, y: parent.y }, size, boxes, { side, limit });
+  const column = onSide.filter(node => Math.abs(node.x - latest.x) <= columnTolerance);
+  const earlier = onSide.at(-2);
+  const dy = latest.y - (earlier?.y ?? latest.y);
+  const direction = dy < -Math.max(24, latest.height * .5) ? -1 : 1;
+  const gap = clamp(20 + Math.min(size.height, latest.height) * .2, 28, 44);
+  const top = Math.min(...column.map(node => node.y - node.height / 2));
+  const bottom = Math.max(...column.map(node => node.y + node.height / 2 + (node.caption ?? 0)));
+  const y = direction > 0 ? bottom + size.height / 2 + gap : top - size.height / 2 - gap;
+  return openNodeSlot({ x: latest.x, y }, size, boxes, {
+    side, limit, centerY: latest.y, ...(direction > 0 ? { minY: y } : { maxY: y }),
+  });
 }
 
 function addRelative(child) {
@@ -2579,7 +2590,7 @@ function addRelative(child) {
     const preferred = { x: anchor.x, y: anchor.y + (anchor.height + size.height) / 2 + anchor.caption + 32 };
     position = openNodeSlot(preferred, size, boxes);
   }
-  if (parent) {
+  if (parent && !child) {
     const side = Math.sign(position.x - parent.x) || childDirection(parent, childNodes(parent));
     const tip = { x: position.x - side * (size.width / 2 + 4), y: position.y };
     position = branchDraftPlacement(parent, tip, size, side, boxes);
