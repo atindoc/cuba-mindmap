@@ -170,16 +170,18 @@ function resetEdgePorts(edge) {
   delete edge.startPort;
   delete edge.startPortPinned;
   delete edge.startOffset;
+  delete edge.startCorner;
   delete edge.startSide;
   delete edge.endPort;
   delete edge.endOffset;
-  delete edge.bends;
-  delete edge.tension;
+  delete edge.endCorner;
 }
 
 function normalizePackEdges(project) {
   const packs = new Set(project.nodes?.filter(node => node.pack).map(node => node.id));
   for (const edge of project.edges ?? []) {
+    delete edge.bends;
+    delete edge.tension;
     if (!edge.pack || edge.branch || !packs.has(edge.to)) continue;
     [edge.from, edge.to] = [edge.to, edge.from];
     edge.branch = true;
@@ -562,13 +564,13 @@ function clearPath(points, boxes) {
   return points.every((point, i) => !i || !lineBlocked(points[i - 1], point, boxes));
 }
 
-function nearestPortSide({ width, height }, x, y, preferred, hysteresis = 0) {
+function nearestPortSide({ width, height }, x, y, preferred) {
   const halfWidth = width / 2, halfHeight = height / 2;
   const distanceToSide = ([nx, ny]) => pointDistance({ x, y }, {
     x: nx ? nx * halfWidth : clamp(x, -halfWidth, halfWidth),
     y: ny ? ny * halfHeight : clamp(y, -halfHeight, halfHeight),
   });
-  let nearest = preferred, distance = distanceToSide(preferred) - hysteresis;
+  let nearest = preferred, distance = distanceToSide(preferred);
   for (const side of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
     const candidate = distanceToSide(side);
     if (candidate >= distance) continue;
@@ -604,10 +606,46 @@ function port(item, nx, ny, toward, arrow = false, offset) {
     x = node.x + nx * (width / 2 - inset + clearance) + (ny ? (offset ?? 0) * (width / 2 - 4) : 0);
     y = node.y + ny * (height / 2 + clearance) + (nx ? (offset ?? 0) * (height / 2 - 4) : 0);
   }
-  return { x, y, nx, ny, escape: {
+  return { x, y, nx, ny, offset, escape: {
     x: nx ? node.x + nx * (width / 2 + 20) : x,
     y: ny ? node.y + ny * (height / 2 + 20) : y,
   } };
+}
+
+function cornerPort(item, corner, arrow) {
+  if (!Array.isArray(corner)) return null;
+  const [sx, sy, t] = corner;
+  if (Math.abs(sx) !== 1 || Math.abs(sy) !== 1 || !Number.isFinite(t) || t < 0 || t > 1) return null;
+  const a = port(item, sx, 0, item.node, arrow, sy * .9);
+  const b = port(item, 0, sy, item.node, arrow, sx * .9);
+  const rx = Math.abs(a.x - b.x), ry = Math.abs(b.y - a.y);
+  const angle = t * Math.PI / 2;
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  const x = b.x + (a.x - b.x) * cos, y = a.y + (b.y - a.y) * sin;
+  const dx = sx * cos / Math.max(1, rx), dy = sy * sin / Math.max(1, ry);
+  const length = Math.hypot(dx, dy);
+  const nx = dx / length, ny = dy / length;
+  return { x, y, nx, ny, corner, escape: { x: x + nx * 20, y: y + ny * 20 } };
+}
+
+function projectEdgePort(item, x, y, preferred, arrow) {
+  const { node, width, height } = item;
+  const shape = nodePaint(node).shape;
+  if (node.media || node.content?.web || node.content?.code || shape === 'rect' || shape === 'round') {
+    const sx = Math.sign(x), sy = Math.sign(y);
+    const a = port(item, sx || 1, 0, node, arrow, sy * .9);
+    const b = port(item, 0, sy || 1, node, arrow, sx * .9);
+    const u = (Math.abs(x) - Math.abs(b.x - node.x)) / Math.max(1, Math.abs(a.x - b.x));
+    const v = (Math.abs(y) - Math.abs(a.y - node.y)) / Math.max(1, Math.abs(b.y - a.y));
+    if (u > 0 && v > 0) {
+      const t = Math.atan2(v, u) / (Math.PI / 2);
+      return { side: t < .5 ? [sx, 0] : [0, sy], offset: t < .5 ? sy * .9 : sx * .9, corner: [sx, sy, t] };
+    }
+    if (u > 0) return { side: [sx, 0], offset: portOffset(item, sx, x, y), corner: undefined };
+    if (v > 0) return { side: [0, sy], offset: portOffset(item, 0, x, y), corner: undefined };
+  }
+  const side = nearestPortSide(item, x, y, preferred);
+  return { side, offset: portOffset(item, side[0], x, y), corner: undefined };
 }
 
 function cubicPoint(a, c1, c2, b, t) {
@@ -636,22 +674,29 @@ function aestheticRoute(a, b) {
   const dx = b.x - a.x, dy = b.y - a.y;
   const span = Math.hypot(dx, dy);
   if (span < 1) return null;
-  if (a.nx === -b.nx && a.ny === -b.ny && dx * a.nx + dy * a.ny > 0 &&
-      (a.nx === 0 || a.ny === 0)) {
-    // Opposite faces share one cubic. Its handles rotate gradually with the rise.
-    const along = a.nx ? Math.abs(dx) : Math.abs(dy);
-    const across = a.nx ? Math.abs(dy) : Math.abs(dx);
+  if (dx * a.nx + dy * a.ny > 0 && dx * b.nx + dy * b.ny < 0) {
+    const horizontal = -a.nx * b.nx, vertical = -a.ny * b.ny;
+    const along = Math.abs(horizontal >= vertical ? dx : dy);
+    const across = Math.abs(horizontal >= vertical ? dy : dx);
     const steepness = across / (along + across);
-    const longitudinal = .58 - .24 * steepness;
-    const transverse = .025 + .335 * steepness ** 2;
-    const hx = dx * (a.nx ? longitudinal : transverse);
-    const hy = dy * (a.nx ? transverse : longitudinal);
-    const c1 = { x: a.x + hx, y: a.y + hy };
-    const c2 = { x: b.x - hx, y: b.y - hy };
-    const handle = Math.hypot(hx, hy);
+    const longitudinal = .58 - .24 * steepness, transverse = .025 + .335 * steepness ** 2;
+    const hx = dx * (horizontal >= vertical ? longitudinal : transverse);
+    const hy = dy * (horizontal >= vertical ? transverse : longitudinal);
+    // As a corner normal rotates onto a face, ease into the parallel-face handles.
+    const align = clamp((Math.max(horizontal, vertical) - .65) / .35, 0, 1);
+    const parallel = align ** 2 * (3 - 2 * align);
+    const control = (port, toward, sign) => {
+      const angle = portHeading(port, toward);
+      const reach = span * .43;
+      const x = Math.cos(angle) * reach * (1 - parallel) + hx * sign * parallel;
+      const y = Math.sin(angle) * reach * (1 - parallel) + hy * sign * parallel;
+      return { x: port.x + x, y: port.y + y };
+    };
+    const c1 = control(a, b, 1), c2 = control(b, a, -1);
+    const handle = pointDistance(c2, b);
     return { a, b, samples: cubicSamples(a, c1, c2, b),
       commands: [['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, b.x, b.y]],
-      arrival: { tx: hx / handle, ty: hy / handle, length: handle } };
+      arrival: { tx: (b.x - c2.x) / handle, ty: (b.y - c2.y) / handle, length: handle } };
   }
   const chord = Math.atan2(dy, dx);
   const relative = angle => Math.atan2(Math.sin(angle - chord), Math.cos(angle - chord));
@@ -887,12 +932,11 @@ function chooseRoute(edge, from, to) {
     left: node.x - width / 2 + 2, right: node.x + width / 2 - 2,
     top: node.y - height / 2 + 2, bottom: node.y + height / 2 - 2,
   }));
-  const corner = edgeDrag?.edge === edge ? edgeDrag.corner : null;
-  const startCorner = corner && edgeDrag.portKey === 'startPort' ? corner : null;
-  const endCorner = corner && edgeDrag.portKey === 'endPort' ? corner : null;
+  const startCorner = cornerPort(from, edge.startCorner, false);
+  const endCorner = cornerPort(to, edge.endCorner, true);
   const sides = (x, y) => horiz ? [[x, 0], [0, y], [0, -y], [-x, 0]] : [[0, y], [x, 0], [-x, 0], [0, -y]];
-  const starts = useManual ? [manual] : sides(sx, sy);
-  const ends = edge.endPort ? [edge.endPort] : sides(-sx, -sy);
+  const starts = startCorner || useManual ? [manual ?? sides(sx, sy)[0]] : sides(sx, sy);
+  const ends = endCorner || edge.endPort ? [edge.endPort ?? sides(-sx, -sy)[0]] : sides(-sx, -sy);
   const pairs = starts.flatMap((ap, i) => ends.map((bp, j) => ({ ap, bp, rank: i + j })))
     .sort((a, b) => a.rank - b.rank);
   const escape = (port, peer) => {
@@ -939,104 +983,22 @@ function chooseRoute(edge, from, to) {
   return null;
 }
 
-const maxEdgeTension = .14;
-
-function edgeTension(edge) {
-  if (Number.isFinite(edge.tension)) return clamp(edge.tension, -maxEdgeTension, maxEdgeTension);
-  if (!Array.isArray(edge.bends)) return 0;
-  // Fold saved local drags into one broad bend at the old curve's midpoint.
-  const bend = edge.bends.reduce((sum, grip) => {
-    if (!grip || !(grip.t > 0 && grip.t < 1) || !Number.isFinite(grip.v)) return sum;
-    const t = .5 / Math.max(grip.t, 1 - grip.t);
-    return sum + grip.v * t ** 3 * (10 + t * (-15 + 6 * t));
-  }, 0);
-  return clamp(bend, -maxEdgeTension, maxEdgeTension);
-}
-
-function tensionRoute(route, tension) {
-  if (!tension) return route;
-  const { a, b } = route;
-  const x = (a.y - b.y) * tension, y = (b.x - a.x) * tension;
-  const offset = t => 16 * (t * (1 - t)) ** 2;
-  const slope = t => 32 * t * (1 - t) * (1 - 2 * t);
-  const shift = (point, factor) => ({ x: point.x + x * factor, y: point.y + y * factor });
-  const mix = (from, to, t) => ({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t });
-  let from = a, length = 0;
-  const segments = route.commands.map(([method, ...values]) => {
-    const to = { x: values.at(-2), y: values.at(-1) };
-    let c1, c2;
-    if (method === 'bezierCurveTo') {
-      c1 = { x: values[0], y: values[1] };
-      c2 = { x: values[2], y: values[3] };
-    } else if (method === 'quadraticCurveTo') {
-      const control = { x: values[0], y: values[1] };
-      c1 = mix(from, control, 2 / 3);
-      c2 = mix(to, control, 2 / 3);
-    } else {
-      c1 = mix(from, to, 1 / 3);
-      c2 = mix(from, to, 2 / 3);
-    }
-    const start = length;
-    length += pointDistance(from, to);
-    const segment = { c1, c2, to, start, end: length };
-    from = to;
-    return segment;
-  });
-  if (!length) return route;
-  const commands = [], samples = [a];
-  from = a;
-  for (const { c1, c2, to, start, end } of segments) {
-    const span = end - start;
-    const parts = Math.max(1, Math.ceil(4 * span / length));
-    const step = span / (3 * parts * length);
-    const count = clamp(Math.ceil(span / (8 * parts)), 4, 30);
-    const tangent = t => {
-      const left = mix(mix(from, c1, t), mix(c1, c2, t), t);
-      const right = mix(mix(c1, c2, t), mix(c2, to, t), t);
-      return { x: (right.x - left.x) / parts, y: (right.y - left.y) / parts };
-    };
-    let anchor = from;
-    for (let i = 0; i < parts; i++) {
-      const u = i / parts, v = (i + 1) / parts;
-      const t0 = (start + u * span) / length, t1 = (start + v * span) / length;
-      const point = i === parts - 1 ? to : cubicPoint(from, c1, c2, to, v);
-      const outgoing = tangent(u), incoming = tangent(v);
-      // The zero endpoint slopes preserve the original arrow and departure angles.
-      const first = shift({ x: anchor.x + outgoing.x, y: anchor.y + outgoing.y }, offset(t0) + slope(t0) * step);
-      const last = shift({ x: point.x - incoming.x, y: point.y - incoming.y }, offset(t1) - slope(t1) * step);
-      const target = shift(point, offset(t1));
-      commands.push(['bezierCurveTo', first.x, first.y, last.x, last.y, target.x, target.y]);
-      const origin = samples.at(-1);
-      for (let j = 1; j <= count; j++) samples.push(cubicPoint(origin, first, last, target, j / count));
-      anchor = point;
-    }
-    from = to;
-  }
-  const previous = route.samples.at(-2);
-  return { ...route, samples, commands, arrival: route.arrival ?? {
-    tx: -b.nx, ty: -b.ny, length: pointDistance(previous, b),
-  } };
-}
-
 function edgeGeometry(edge, preview = false) {
   if (!isVisible(edge.from) || !isVisible(edge.to) || (!preview && focusMode && edge.to === focusModeNode)) return null;
   if (photoOwner(byId(edge.from)) || photoOwner(byId(edge.to))) return null;
   const from = nodes.get(edge.from), to = nodes.get(edge.to);
-  const corner = edgeDrag?.edge === edge ? edgeDrag.corner : null;
-  const tension = edgeTension(edge);
   const key = [edge.from, edge.to, from?.routeKey, to?.routeKey, edge.startPort, edge.startOffset, edge.startPortPinned,
-    edge.endPort, edge.endOffset, tension, mapAppearance().theme,
-    corner?.x, corner?.y, corner?.nx, corner?.ny].join('/');
+    edge.startCorner, edge.endPort, edge.endOffset, edge.endCorner, mapAppearance().theme].join('/');
   const cached = routeCache.get(edge.id);
   if (cached?.key === key) return cached.geometry;
   const route = from && to ? chooseRoute(edge, from, to) : null;
   let geometry = null;
   if (route) {
-    const { a, b, samples, commands, arrival } = tensionRoute(route, tension);
+    const { a, b, samples, commands, arrival } = route;
     const middle = samples[Math.floor(samples.length / 2)];
     geometry = { x: a.x, y: a.y, nx: a.nx, ny: a.ny, endX: b.x, endY: b.y, endNX: b.nx, endNY: b.ny,
       tx: arrival?.tx ?? -b.nx, ty: arrival?.ty ?? -b.ny,
-      endLead: arrival?.length ?? pointDistance(samples.at(-2), b), midX: middle.x, midY: middle.y, commands, samples };
+      endLead: arrival?.length ?? pointDistance(samples.at(-2), b), midX: middle.x, midY: middle.y, commands, samples, startAnchor: a, endAnchor: b };
   }
   routeCache.set(edge.id, { key, geometry });
   return geometry;
@@ -1522,13 +1484,6 @@ function edgeGrip(samples, point) {
   return { distance, position, length };
 }
 
-function edgeDragRegion(grip, scale) {
-  const endZone = Math.min(grip.length * .3, Math.max(grip.length * .22, 24 / scale));
-  if (grip.position <= endZone) return 'start';
-  if (grip.length - grip.position <= endZone) return 'end';
-  return 'middle';
-}
-
 function edgeAt(event) {
   const point = worldPoint(event);
   let found = null, distance = (10 / view.scale) ** 2;
@@ -1715,7 +1670,9 @@ function setBranchDirection(side, startLink = false) {
   if (startLink && !(branchLink?.from === node.id && branchLink.side === side)) {
     returningBranch = null;
     if (branchLink) routeCache.delete(branchLink.edge.id);
-    branchLink = { from: node.id, side, point: branchArrowPoint(node, side),
+    const frameSize = siblingFrame(node);
+    branchLink = { from: node.id, side, point: branchArrowPoint(node, side), frameSize,
+      draftSize: measure({ frameSize }, ''),
       edge: { id: uid(), from: node.id, startPort: [side, 0], startPortPinned: true } };
   } else cancelBranchLink();
   draw();
@@ -1767,18 +1724,23 @@ function branchTarget(point) {
 function aimBranch(point, item = branchTarget(point)) {
   const previous = branchLink.target === item?.node.id ? branchLink.edge.endPort : null;
   branchLink.target = item?.node.id;
-  if (!item) { branchLink.point = point; return; }
   const origin = byId(branchLink.from);
+  if (!item) {
+    branchLink.point = point;
+    branchLink.draft = branchDraftPlacement(origin, point, branchLink.draftSize, branchLink.side);
+    return;
+  }
+  branchLink.draft = null;
   const dx = point.x - item.node.x, dy = point.y - item.node.y;
   const fromX = origin.x - item.node.x, fromY = origin.y - item.node.y;
   const approach = Math.abs(fromX / item.width) >= Math.abs(fromY / item.height)
     ? [Math.sign(fromX) || 1, 0] : [0, Math.sign(fromY) || 1];
-  const [nx, ny] = nearestPortSide(item, dx, dy, previous ?? approach, previous ? 3 / view.scale : 0);
-  const offset = portOffset(item, nx, dx, dy);
+  const { side, offset, corner } = projectEdgePort(item, dx, dy, previous ?? approach, true);
   branchLink.edge.to = item.node.id;
-  branchLink.edge.endPort = [nx, ny];
+  branchLink.edge.endPort = side;
   branchLink.edge.endOffset = offset;
-  branchLink.point = port(item, nx, ny, point, true, offset);
+  branchLink.edge.endCorner = corner;
+  branchLink.point = cornerPort(item, corner, true) ?? port(item, ...side, point, true, offset);
 }
 
 function finishBranchLink(id, point) {
@@ -1790,7 +1752,7 @@ function finishBranchLink(id, point) {
   if (!id) {
     routeCache.delete(link.edge.id);
     branchLink = returningBranch = hoveredBranchNode = null;
-    createNode(point.x, point.y, parent, parent.id, link.side);
+    createNode(point.x, point.y, parent, parent.id, link.side, link.frameSize);
     return;
   }
   if (id === link.from || edgeBetween(link.from, id)) {
@@ -1810,8 +1772,8 @@ function finishBranchLink(id, point) {
   routeCache.delete(link.edge.id);
   const added = connect(link.from, id);
   if (added) {
-    const { startPort, startPortPinned, endPort, endOffset } = link.edge;
-    Object.assign(added, { startSide: link.side, startPort, startPortPinned, endPort, endOffset });
+    const { startPort, startPortPinned, endPort, endOffset, endCorner } = link.edge;
+    Object.assign(added, { startSide: link.side, startPort, startPortPinned, endPort, endOffset, endCorner });
     persist();
   }
   selectNode(id);
@@ -1859,6 +1821,18 @@ function drawBranchGuide(link) {
   const start = nodes.get(link.from);
   if (!start) return;
   const { side, point } = link;
+  if (link === branchLink && link.draft) {
+    const edge = { startPort: [side, 0], startPortPinned: true };
+    const node = { ...link.draft, id: link.edge.id, title: '', frameSize: link.frameSize };
+    const route = chooseRoute(edge, start, { ...link.draftSize, node });
+    if (route) {
+      const { a, b, arrival, samples, commands } = route;
+      drawEdge(link.edge, { x: a.x, y: a.y, samples, commands });
+      drawArrow(link.edge, { endX: b.x, endY: b.y, tx: arrival?.tx ?? -b.nx, ty: arrival?.ty ?? -b.ny,
+        endLead: arrival?.length ?? pointDistance(samples.at(-2), b) });
+      return;
+    }
+  }
   const anchor = port(start, side, 0, point, false, 0);
   const reach = Math.min(175, pointDistance(anchor, point) * .46);
   const tip = 7 / view.scale, wing = 4.5 / view.scale;
@@ -2340,10 +2314,13 @@ function nextNodeColor(parent, previous) {
 function createNode(x, y, parent = null, returnId = parent?.id, placedSide = null, frameSize = siblingFrame(parent)) {
   const previous = childNodes(parent).at(-1) ?? parent ?? map.nodes.at(-1);
   const node = { id: uid(), x, y, title: '', color: nextNodeColor(parent, previous), frameSize };
+  const corrected = parent && placedSide && branchDraftPlacement(parent, node, measure(node, ''), placedSide);
+  if (corrected) Object.assign(node, corrected);
   map.nodes.push(node);
   if (parent) {
     const edge = connect(parent.id, node.id, true);
     if (placedSide) edge.startSide = placedSide;
+    if (corrected) Object.assign(edge, { startPort: [placedSide, 0], startPortPinned: true });
   }
   selectNode(node.id);
   startTitle(node, true, Boolean(placedSide), returnId);
@@ -2390,6 +2367,18 @@ function nodeObstacles(excluded = null) {
       top: y - height / 2, bottom: y + height / 2 + caption });
   }
   return boxes;
+}
+
+function branchDraftPlacement(parent, point, size, side) {
+  const boxes = nodeObstacles();
+  const halfWidth = size.width / 2, halfHeight = size.height / 2;
+  const overlaps = boxes.some(box => point.x + halfWidth + 3 > box.left && point.x - halfWidth - 3 < box.right &&
+    point.y + halfHeight + 3 > box.top && point.y - halfHeight - 3 < box.bottom);
+  if (!overlaps) return null;
+  // When the card won't fit at the cursor, put its incoming edge near the guide tip.
+  const preferred = { x: point.x + side * (halfWidth + 4), y: point.y };
+  const limit = parent.x + side * (layoutNode(parent).width / 2 + halfWidth + 32);
+  return openNodeSlot(preferred, size, boxes, { side, limit });
 }
 
 // Project rectangles onto a candidate column and find the gap nearest the
@@ -2975,27 +2964,23 @@ board.addEventListener('pointerdown', event => {
     const geometry = edge && edgeGeometry(edge);
     if (geometry) {
       const point = worldPoint(event);
-      const region = id ? (id === edge.to ? 'end' : 'start') : edgeDragRegion(edgeGrip(geometry.samples, point), view.scale);
-      if (region === 'middle') {
-        const x = geometry.endX - geometry.x, y = geometry.endY - geometry.y;
-        cameraMotion = null;
-        edgeDrag = { edge, pointer: event.pointerId, point, previous: { bends: edge.bends, tension: edge.tension },
-          tension: { initial: edgeTension(edge), x, y, spanSquared: Math.max(1, x * x + y * y) }, moved: false };
-        return;
-      }
-      const atTarget = region === 'end';
-      const endpoint = atTarget ? { x: geometry.endX, y: geometry.endY } : geometry;
+      const grip = edgeGrip(geometry.samples, point);
+      const atTarget = id ? id === edge.to : grip.position > grip.length / 2;
+      const endpoint = atTarget ? geometry.endAnchor : geometry.startAnchor;
       const item = nodes.get(atTarget ? edge.to : edge.from);
       const endpointHitRadius = Math.min(20 / view.scale, Math.min(item.width, item.height) * .4);
       if (!id || (id === item.node.id && pointDistance(point, endpoint) <= endpointHitRadius)) {
-        const port = atTarget ? [geometry.endNX, geometry.endNY] : [geometry.nx, geometry.ny];
-        const portKey = atTarget ? 'endPort' : 'startPort';
-        const offsetKey = atTarget ? 'endOffset' : 'startOffset';
-        const previous = { [portKey]: edge[portKey], [offsetKey]: edge[offsetKey] };
-        if (!atTarget) previous.startPortPinned = edge.startPortPinned;
+        const prefix = atTarget ? 'end' : 'start';
+        const fixedPrefix = atTarget ? 'start' : 'end';
+        const fixed = atTarget ? geometry.startAnchor : geometry.endAnchor;
+        const sideOf = anchor => Math.abs(anchor.nx) >= Math.abs(anchor.ny)
+          ? [Math.sign(anchor.nx), 0] : [0, Math.sign(anchor.ny)];
+        const previous = Object.fromEntries(['startPort', 'startOffset', 'startCorner', 'startPortPinned',
+          'endPort', 'endOffset', 'endCorner'].map(key => [key, edge[key]]));
         cameraMotion = null;
-        edgeDrag = { edge, pointer: event.pointerId, point, endpoint, item, port,
-          portKey, offsetKey, previous, moved: false };
+        edgeDrag = { edge, pointer: event.pointerId, point, endpoint, item, port: sideOf(endpoint), prefix, previous,
+          fixed: { [fixedPrefix + 'Port']: sideOf(fixed), [fixedPrefix + 'Offset']: fixed.offset,
+            [fixedPrefix + 'Corner']: fixed.corner }, moved: false };
         return;
       }
     }
@@ -3024,36 +3009,15 @@ function insidePolygon(point, polygon) {
   return contained;
 }
 
-function previewCornerPort(item, x, y, arrow) {
-  const { node, width, height } = item;
-  if (node.media || node.content?.web || node.content?.code || nodePaint(node).shape !== 'rect') return null;
-  const beyondX = Math.abs(x) - Math.max(1, width / 2 - 4) * .9;
-  const beyondY = Math.abs(y) - Math.max(1, height / 2 - 4) * .9;
-  if (beyondX < 0 || beyondY < 0) return null;
-  const band = Math.min(12, Math.min(width, height) * .2);
-  const t = .5 + (beyondY - beyondX) / (band * 2);
-  if (t <= 0 || t >= 1) return null;
-  const sx = Math.sign(x), sy = Math.sign(y);
-  const a = port(item, sx, 0, node, arrow, sy * .9);
-  const b = port(item, 0, sy, node, arrow, sx * .9);
-  const clearance = Math.min(8, Math.min(width, height) * .18);
-  const anchor = cubicPoint(a, { x: a.x, y: b.y + sy * clearance },
-    { x: a.x + sx * clearance, y: b.y }, b, t);
-  const angle = Math.PI / 2 * t * t * (3 - 2 * t);
-  const nx = sx * Math.cos(angle), ny = sy * Math.sin(angle);
-  return { ...anchor, nx, ny, escape: { x: anchor.x + nx * 20, y: anchor.y + ny * 20 } };
-}
-
 function moveEdgePort(state, point) {
-  const { node, width, height } = state.item;
-  const x = state.endpoint.x + point.x - state.point.x - node.x;
-  const y = state.endpoint.y + point.y - state.point.y - node.y;
-  const hysteresis = Math.min(5 / view.scale, Math.min(width, height) * .14);
-  state.port = nearestPortSide(state.item, x, y, state.port, hysteresis);
-  state.edge[state.portKey] = state.port;
-  state.edge[state.offsetKey] = portOffset(state.item, state.port[0], x, y);
-  state.corner = previewCornerPort(state.item, x, y, state.portKey === 'endPort');
-  if (state.portKey === 'startPort') state.edge.startPortPinned = true;
+  const { edge, item, prefix } = state;
+  const x = state.endpoint.x + point.x - state.point.x - item.node.x;
+  const y = state.endpoint.y + point.y - state.point.y - item.node.y;
+  const { side, offset, corner } = projectEdgePort(item, x, y, state.port, prefix === 'end');
+  state.port = side;
+  edge[prefix + 'Port'] = side;
+  edge[prefix + 'Offset'] = offset;
+  edge[prefix + 'Corner'] = corner;
 }
 
 function moveDrag(event) {
@@ -3071,13 +3035,8 @@ function moveDrag(event) {
       activeEdge = state.edge.id;
       focusBoard();
     }
-    if (state.tension) {
-      const { initial, x, y, spanSquared } = state.tension;
-      const dx = point.x - state.point.x, dy = point.y - state.point.y;
-      const dragTension = (dy * x - dx * y) / spanSquared;
-      state.edge.tension = clamp(initial + dragTension, -maxEdgeTension, maxEdgeTension);
-      delete state.edge.bends;
-    } else moveEdgePort(state, point);
+    Object.assign(state.edge, state.fixed, { startPortPinned: true });
+    moveEdgePort(state, point);
     draw();
     return;
   }
