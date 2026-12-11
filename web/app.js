@@ -22,7 +22,7 @@ const icons = {
   pen: '<path d="m16 4 4 4-9 9-5 1 1-5zm-3 3 4 4M5 21h14"/>',
   scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 12 12M8 16 20 4"/>',
   focusView: '<path fill="currentColor" stroke="none" d="M18.8 5.4C15.6 2.9 10.3 3 6.8 5.7 2.9 8.7 2.7 14.4 5.9 18 9 21.6 15.1 21.7 18.7 18.3 21.4 15.7 22 11.5 19.9 8.7 21.3 12.3 19.2 16.2 16.5 18 13.2 20.2 8.9 19.2 6.7 16.2 4.3 12.9 5.2 8.9 8.1 6.6 11.1 4.2 15.4 4 18.8 5.4Z"/>',
-  locate: '<circle cx="12" cy="12" r="3.25" fill="currentColor" stroke="none"/>',
+  locate: '<circle cx="12" cy="12" r="2.3" fill="currentColor" stroke="none"/>',
   crop: '<path d="M6 3v15h15M3 6h15v15"/>',
   select: '<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M4 12h.01M12 4h.01M20 12h.01M12 20h.01"/>',
   undo: '<path d="m8 5-5 5 5 5m-5-5h11a5 5 0 0 1 0 10h-3"/>',
@@ -174,6 +174,7 @@ function resetEdgePorts(edge) {
   delete edge.endPort;
   delete edge.endOffset;
   delete edge.bends;
+  delete edge.tension;
 }
 
 function normalizePackEdges(project) {
@@ -938,44 +939,83 @@ function chooseRoute(edge, from, to) {
   return null;
 }
 
-function bendWeight(t, grip) {
-  const progress = t < grip ? t / grip : (1 - t) / (1 - grip);
-  return progress ** 3 * (10 + progress * (-15 + 6 * progress));
+const maxEdgeTension = .14;
+
+function edgeTension(edge) {
+  if (Number.isFinite(edge.tension)) return clamp(edge.tension, -maxEdgeTension, maxEdgeTension);
+  if (!Array.isArray(edge.bends)) return 0;
+  // Fold saved local drags into one broad bend at the old curve's midpoint.
+  const bend = edge.bends.reduce((sum, grip) => {
+    if (!grip || !(grip.t > 0 && grip.t < 1) || !Number.isFinite(grip.v)) return sum;
+    const t = .5 / Math.max(grip.t, 1 - grip.t);
+    return sum + grip.v * t ** 3 * (10 + t * (-15 + 6 * t));
+  }, 0);
+  return clamp(bend, -maxEdgeTension, maxEdgeTension);
 }
 
-function bendRoute(route, bends) {
-  if (!Array.isArray(bends)) return route;
-  const grips = bends.filter(bend => bend && bend.t > 0 && bend.t < 1 && Number.isFinite(bend.u) && Number.isFinite(bend.v));
-  if (!grips.length) return route;
+function tensionRoute(route, tension) {
+  if (!tension) return route;
   const { a, b } = route;
-  const dx = b.x - a.x, dy = b.y - a.y;
-  const last = route.samples.length - 1;
-  const samples = route.samples.map((point, index) => {
-    let { x, y } = point;
-    for (const { t, u, v } of grips) {
-      const weight = bendWeight(index / last, t);
-      x += (dx * u - dy * v) * weight;
-      y += (dy * u + dx * v) * weight;
+  const x = (a.y - b.y) * tension, y = (b.x - a.x) * tension;
+  const offset = t => 16 * (t * (1 - t)) ** 2;
+  const slope = t => 32 * t * (1 - t) * (1 - 2 * t);
+  const shift = (point, factor) => ({ x: point.x + x * factor, y: point.y + y * factor });
+  const mix = (from, to, t) => ({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t });
+  let from = a, length = 0;
+  const segments = route.commands.map(([method, ...values]) => {
+    const to = { x: values.at(-2), y: values.at(-1) };
+    let c1, c2;
+    if (method === 'bezierCurveTo') {
+      c1 = { x: values[0], y: values[1] };
+      c2 = { x: values[2], y: values[3] };
+    } else if (method === 'quadraticCurveTo') {
+      const control = { x: values[0], y: values[1] };
+      c1 = mix(from, control, 2 / 3);
+      c2 = mix(to, control, 2 / 3);
+    } else {
+      c1 = mix(from, to, 1 / 3);
+      c2 = mix(from, to, 2 / 3);
     }
-    return { x, y };
+    const start = length;
+    length += pointDistance(from, to);
+    const segment = { c1, c2, to, start, end: length };
+    from = to;
+    return segment;
   });
-  const tangents = samples.map((point, i) => {
-    const before = samples[i - 1] ?? point, after = samples[i + 1] ?? point;
-    if (i === 0 || i === last) {
-      const original = route.samples[i === 0 ? 1 : last - 1];
-      const length = pointDistance(point, original);
-      return i === last && route.arrival
-        ? { x: route.arrival.tx * length, y: route.arrival.ty * length }
-        : { x: (original.x - point.x) * (i ? -1 : 1), y: (original.y - point.y) * (i ? -1 : 1) };
+  if (!length) return route;
+  const commands = [], samples = [a];
+  from = a;
+  for (const { c1, c2, to, start, end } of segments) {
+    const span = end - start;
+    const parts = Math.max(1, Math.ceil(4 * span / length));
+    const step = span / (3 * parts * length);
+    const count = clamp(Math.ceil(span / (8 * parts)), 4, 30);
+    const tangent = t => {
+      const left = mix(mix(from, c1, t), mix(c1, c2, t), t);
+      const right = mix(mix(c1, c2, t), mix(c2, to, t), t);
+      return { x: (right.x - left.x) / parts, y: (right.y - left.y) / parts };
+    };
+    let anchor = from;
+    for (let i = 0; i < parts; i++) {
+      const u = i / parts, v = (i + 1) / parts;
+      const t0 = (start + u * span) / length, t1 = (start + v * span) / length;
+      const point = i === parts - 1 ? to : cubicPoint(from, c1, c2, to, v);
+      const outgoing = tangent(u), incoming = tangent(v);
+      // The zero endpoint slopes preserve the original arrow and departure angles.
+      const first = shift({ x: anchor.x + outgoing.x, y: anchor.y + outgoing.y }, offset(t0) + slope(t0) * step);
+      const last = shift({ x: point.x - incoming.x, y: point.y - incoming.y }, offset(t1) - slope(t1) * step);
+      const target = shift(point, offset(t1));
+      commands.push(['bezierCurveTo', first.x, first.y, last.x, last.y, target.x, target.y]);
+      const origin = samples.at(-1);
+      for (let j = 1; j <= count; j++) samples.push(cubicPoint(origin, first, last, target, j / count));
+      anchor = point;
     }
-    return { x: (after.x - before.x) / 2, y: (after.y - before.y) / 2 };
-  });
-  const commands = samples.slice(1).map((point, index) => {
-    const from = samples[index], start = tangents[index], end = tangents[index + 1];
-    return ['bezierCurveTo', from.x + start.x / 3, from.y + start.y / 3,
-      point.x - end.x / 3, point.y - end.y / 3, point.x, point.y];
-  });
-  return { ...route, samples, commands };
+    from = to;
+  }
+  const previous = route.samples.at(-2);
+  return { ...route, samples, commands, arrival: route.arrival ?? {
+    tx: -b.nx, ty: -b.ny, length: pointDistance(previous, b),
+  } };
 }
 
 function edgeGeometry(edge, preview = false) {
@@ -983,15 +1023,16 @@ function edgeGeometry(edge, preview = false) {
   if (photoOwner(byId(edge.from)) || photoOwner(byId(edge.to))) return null;
   const from = nodes.get(edge.from), to = nodes.get(edge.to);
   const corner = edgeDrag?.edge === edge ? edgeDrag.corner : null;
+  const tension = edgeTension(edge);
   const key = [edge.from, edge.to, from?.routeKey, to?.routeKey, edge.startPort, edge.startOffset, edge.startPortPinned,
-    edge.endPort, edge.endOffset, JSON.stringify(edge.bends), mapAppearance().theme,
+    edge.endPort, edge.endOffset, tension, mapAppearance().theme,
     corner?.x, corner?.y, corner?.nx, corner?.ny].join('/');
   const cached = routeCache.get(edge.id);
   if (cached?.key === key) return cached.geometry;
   const route = from && to ? chooseRoute(edge, from, to) : null;
   let geometry = null;
   if (route) {
-    const { a, b, samples, commands, arrival } = bendRoute(route, edge.bends);
+    const { a, b, samples, commands, arrival } = tensionRoute(route, tension);
     const middle = samples[Math.floor(samples.length / 2)];
     geometry = { x: a.x, y: a.y, nx: a.nx, ny: a.ny, endX: b.x, endY: b.y, endNX: b.nx, endNY: b.ny,
       tx: arrival?.tx ?? -b.nx, ty: arrival?.ty ?? -b.ny,
@@ -1463,24 +1504,34 @@ function drawNode({ node, width, height }) {
 }
 
 function edgeGrip(samples, point) {
-  let distance = Infinity, position = 0;
+  let distance = Infinity, position = 0, length = 0;
   for (let i = 1; i < samples.length; i++) {
     const a = samples[i - 1], b = samples[i];
     const dx = b.x - a.x, dy = b.y - a.y;
     const span = dx * dx + dy * dy;
     if (!span) continue;
+    const segmentLength = Math.sqrt(span);
     const t = clamp(((point.x - a.x) * dx + (point.y - a.y) * dy) / span, 0, 1);
     const delta = (point.x - a.x - dx * t) ** 2 + (point.y - a.y - dy * t) ** 2;
-    if (delta >= distance) continue;
-    distance = delta;
-    position = (i - 1 + t) / (samples.length - 1);
+    if (delta < distance) {
+      distance = delta;
+      position = length + segmentLength * t;
+    }
+    length += segmentLength;
   }
-  return { distance, position };
+  return { distance, position, length };
+}
+
+function edgeDragRegion(grip, scale) {
+  const endZone = Math.min(grip.length * .3, Math.max(grip.length * .22, 24 / scale));
+  if (grip.position <= endZone) return 'start';
+  if (grip.length - grip.position <= endZone) return 'end';
+  return 'middle';
 }
 
 function edgeAt(event) {
   const point = worldPoint(event);
-  let found = null, distance = (8 / view.scale) ** 2;
+  let found = null, distance = (10 / view.scale) ** 2;
   for (const edge of map.edges) {
     const route = edgeGeometry(edge);
     if (!route) continue;
@@ -2924,31 +2975,18 @@ board.addEventListener('pointerdown', event => {
     const geometry = edge && edgeGeometry(edge);
     if (geometry) {
       const point = worldPoint(event);
-      const startDistance = pointDistance(point, geometry);
-      const endPoint = { x: geometry.endX, y: geometry.endY };
-      const endDistance = pointDistance(point, endPoint);
-      const atTarget = id ? id === edge.to : endDistance < startDistance;
-      const endpoint = atTarget ? endPoint : geometry;
-      const item = nodes.get(atTarget ? edge.to : edge.from);
-      const endpointHitRadius = Math.min(12 / view.scale, Math.min(item.width, item.height) * .25);
-      if (!id && Math.min(startDistance, endDistance) > endpointHitRadius) {
-        const position = edgeGrip(geometry.samples, point).position;
-        const t = clamp(position, .02, .98);
-        const original = Array.isArray(edge.bends) ? edge.bends : [];
-        const index = original.findIndex(bend => bend && Math.abs(bend.t - t) < .035 &&
-          Number.isFinite(bend.u) && Number.isFinite(bend.v));
-        const grip = index < 0 ? { t, u: 0, v: 0 } : original[index];
-        const steps = geometry.samples.length - 1;
-        const segment = Math.min(steps - 1, Math.floor(position * steps));
-        const fraction = position * steps - segment;
-        const weight = (1 - fraction) * bendWeight(segment / steps, grip.t) +
-          fraction * bendWeight((segment + 1) / steps, grip.t);
+      const region = id ? (id === edge.to ? 'end' : 'start') : edgeDragRegion(edgeGrip(geometry.samples, point), view.scale);
+      if (region === 'middle') {
         const x = geometry.endX - geometry.x, y = geometry.endY - geometry.y;
         cameraMotion = null;
-        edgeDrag = { edge, pointer: event.pointerId, point, previous: { bends: edge.bends },
-          bend: { original, index, grip, x, y, divisor: Math.max(1, (x * x + y * y) * weight) }, moved: false };
+        edgeDrag = { edge, pointer: event.pointerId, point, previous: { bends: edge.bends, tension: edge.tension },
+          tension: { initial: edgeTension(edge), x, y, spanSquared: Math.max(1, x * x + y * y) }, moved: false };
         return;
       }
+      const atTarget = region === 'end';
+      const endpoint = atTarget ? { x: geometry.endX, y: geometry.endY } : geometry;
+      const item = nodes.get(atTarget ? edge.to : edge.from);
+      const endpointHitRadius = Math.min(20 / view.scale, Math.min(item.width, item.height) * .4);
       if (!id || (id === item.node.id && pointDistance(point, endpoint) <= endpointHitRadius)) {
         const port = atTarget ? [geometry.endNX, geometry.endNY] : [geometry.nx, geometry.ny];
         const portKey = atTarget ? 'endPort' : 'startPort';
@@ -3033,14 +3071,12 @@ function moveDrag(event) {
       activeEdge = state.edge.id;
       focusBoard();
     }
-    if (state.bend) {
-      const { original, index, grip, x, y, divisor } = state.bend;
+    if (state.tension) {
+      const { initial, x, y, spanSquared } = state.tension;
       const dx = point.x - state.point.x, dy = point.y - state.point.y;
-      const bend = { t: grip.t, u: grip.u + (dx * x + dy * y) / divisor,
-        v: grip.v + (dy * x - dx * y) / divisor };
-      const bends = [...original];
-      bends[index < 0 ? bends.length : index] = bend;
-      state.edge.bends = bends;
+      const dragTension = (dy * x - dx * y) / spanSquared;
+      state.edge.tension = clamp(initial + dragTension, -maxEdgeTension, maxEdgeTension);
+      delete state.edge.bends;
     } else moveEdgePort(state, point);
     draw();
     return;

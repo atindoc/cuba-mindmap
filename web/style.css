@@ -294,7 +294,8 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 /* Reading and search panels have their own visual treatment. */
 .board { width: 100%; transition: width .22s ease-out; }
 #recenter { bottom: 34px; right: 22px; width: 39px; height: 39px; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 1px 4px #47362614; background: var(--surface); }
-#recenter svg { width: 20px; height: 20px; }
+#recenter svg { width: 20px; height: 20px; color: #888; }
+#recenter:active svg { color: #000; }
 #sidebar-body[data-mode] { background: white; border-color: #dededb; color: #202124; }
 #sidebar-body[data-mode="web-search"] { font: 14px/1.47 Arial, "Noto Sans CJK SC", sans-serif; }
 #sidebar-body[data-mode="web-search"] .search-result { border-color: #e8eaed; padding: 13px 0 11px; }
