@@ -20,6 +20,9 @@ const icons = {
   tidy: '<path d="m5 20 12-12 3 3L8 23zm9-9 3 3m3-11v4m-2-2h4M6 3v5M3.5 5.5h5M3 12h3m-1.5-1.5v3"/>',
   lasso: '<path d="M10 18c-5 0-7-3-7-7 0-5 5-8 11-8 4 0 7 3 7 7 0 4-4 7-9 7-3 0-5 1-5 3 0 1 1 2 2 2s2-1 2-2-1-2-3-2"/>',
   pen: '<path d="m16 4 4 4-9 9-5 1 1-5zm-3 3 4 4M5 21h14"/>',
+  finePen: '<path d="M7 17 5 20l3-2L20 6l-2-2ZM16 6l2 2"/>',
+  paintBrush: '<path d="M9 13 18 4a1.4 1.4 0 0 1 2 2l-9 9m0 0c1 2 0 5-7 5 1.4-1 1.4-3.3 2-4.5 1-2 3.5-2.6 5-.5Z"/>',
+  highlighter: '<path d="m8 12 9-9 4 4-9 9Zm0 0-3 3 4 4 3-3m-7-1-2 4h6M3 21h7"/>',
   scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 12 12M8 16 20 4"/>',
   focusView: '<path fill="currentColor" stroke="none" d="M18.8 5.4C15.6 2.9 10.3 3 6.8 5.7 2.9 8.7 2.7 14.4 5.9 18 9 21.6 15.1 21.7 18.7 18.3 21.4 15.7 22 11.5 19.9 8.7 21.3 12.3 19.2 16.2 16.5 18 13.2 20.2 8.9 19.2 6.7 16.2 4.3 12.9 5.2 8.9 8.1 6.6 11.1 4.2 15.4 4 18.8 5.4Z"/>',
   locate: '<circle cx="12" cy="12" r="2.3" fill="currentColor" stroke="none"/>',
@@ -223,8 +226,10 @@ let displayedCode = null;
 let activeTag = null;
 let selectionTarget = null;
 const multiple = new Set();
+const selectedStrokes = new Set();
 function clearMultiple() {
   multiple.clear();
+  selectedStrokes.clear();
   selectionTarget = null;
 }
 let selectionMode = false;
@@ -336,7 +341,7 @@ function cssInk(value) {
 
 function nodeFont(node) {
   const font = node?.appearance?.font;
-  return Object.hasOwn(workbenchFonts, font) ? workbenchFonts[font][1] : '';
+  return Object.hasOwn(savedNodeFonts, font) ? savedNodeFonts[font] : '';
 }
 
 const draftLineLimit = 10, draftCharLimit = 600;
@@ -1231,29 +1236,34 @@ const workbenchShapes = {
   rect: '矩形', round: '圆角', capsule: '胶囊', ellipse: '椭圆', diamond: '菱形',
   triangle: '三角形', invertedTriangle: '倒三角', pentagon: '五边形', hexagon: '六边形',
   octagon: '八边形', heart: '心形', star: '五角星', parallelogram: '平行四边形',
-  trapezoid: '梯形', underline: '下划线', plain: '无边框',
+  trapezoid: '梯形',
 };
-const shapeKinds = new Set(Object.keys(workbenchShapes));
-const workbenchFonts = {
-  system: ['无衬线', 'system-ui, sans-serif'],
-  serif: ['衬线', 'Georgia, "Noto Serif CJK SC", serif'],
-  mono: ['等宽', 'ui-monospace, "Noto Sans Mono CJK SC", monospace'],
-  handwritten: ['手写', 'var(--hand)'],
+const shapeKinds = new Set([...Object.keys(workbenchShapes), 'underline', 'plain']);
+const savedNodeFonts = {
+  system: 'system-ui, sans-serif',
+  serif: 'Georgia, "Noto Serif CJK SC", serif',
+  mono: 'ui-monospace, "Noto Sans Mono CJK SC", monospace',
+  handwritten: 'var(--hand)',
 };
 const workbench = $('workbench'), workbenchToggle = $('workbench-toggle');
 const workbenchTools = $('workbench-tools'), workbenchPanel = $('workbench-panel');
 const workbenchColors = [
-  ['墨黑', '#242527'], ['石灰', '#656c77'], ['纸白', '#ffffff'], ['朱红', '#c63943'],
-  ['橙', '#cd6725'], ['金黄', '#e6ad27'], ['青柠', '#78a035'], ['叶绿', '#21845d'],
-  ['湖蓝', '#1b899c'], ['群青', '#3469c7'], ['葡萄紫', '#7a49ad'], ['玫瑰', '#bd487e'],
+  ['墨黑', '#242527'], ['朱红', '#c63943'], ['橙', '#cd6725'], ['金黄', '#e6ad27'],
+  ['叶绿', '#21845d'], ['湖蓝', '#1b899c'], ['群青', '#3469c7'], ['葡萄紫', '#7a49ad'],
 ];
 const penKinds = {
-  pen: { label: '细笔', widths: [2, 4, 7, 11], defaultWidth: 4, opacity: 1 },
-  brush: { label: '画刷', widths: [4, 8, 14, 22], defaultWidth: 8, opacity: .82 },
-  marker: { label: '荧光笔', widths: [8, 14, 22, 32], defaultWidth: 14, opacity: .32 },
+  pen: { label: '细笔', icon: 'finePen', min: 2, max: 11, step: 1, defaultWidth: 4, opacity: 1 },
+  brush: { label: '画刷', icon: 'paintBrush', min: 4, max: 22, step: 2, defaultWidth: 8, opacity: .82 },
+  marker: { label: '荧光笔', icon: 'highlighter', min: 8, max: 32, step: 2, defaultWidth: 14, opacity: .32 },
 };
 const penWidths = Object.fromEntries(Object.entries(penKinds).map(([value, kind]) => [value, kind.defaultWidth]));
-const workbenchChoices = { pen: '#242527', shape: '', color: '', font: '' };
+const workbenchChoices = { pen: '#242527', shape: null, color: null };
+const WORKBENCH_MODE = 'cuba.workbench.mode';
+let lastWorkbenchMode = 'pen';
+try {
+  const savedMode = localStorage.getItem(WORKBENCH_MODE);
+  if (Object.hasOwn(workbenchChoices, savedMode)) lastWorkbenchMode = savedMode;
+} catch { /* Keep the last tool in memory when storage is unavailable. */ }
 let penKind = 'pen', workbenchMode = '', liveStroke = null, strokeFrame = 0, strokeBlocksClick = false;
 const strokePaths = new WeakMap();
 const shapePadding = { ellipse: 1.48, diamond: 2, triangle: 2.5, invertedTriangle: 2.5,
@@ -1329,6 +1339,7 @@ function nodePaint(node, includeLocalColor = true) {
   const shape = theme ? theme.shapes?.[index] ?? theme.shape : global.shape;
   return {
     color: custom || (dark ? scheme.brush[index] : scheme.ink[index]),
+    shadow: scheme.ink[index],
     brush: custom || scheme.brush[index],
     custom: Boolean(custom),
     shape: shapeKinds.has(local.shape) ? local.shape :
@@ -1633,7 +1644,7 @@ function drawNode({ node, width, height }) {
       ctx.globalAlpha = 1;
     }
     if (theme?.shadow && paint.shape !== 'plain') {
-      ctx.fillStyle = paint.color;
+      ctx.fillStyle = paint.shadow;
       outlineNode(paint.shape, x + theme.shadow, y + theme.shadow, width, height);
       ctx.fill();
     }
@@ -3188,16 +3199,41 @@ function setNodeFont(element, font) {
 }
 
 function setWorkbenchOpen(open) {
+  const wasOpen = workbenchToggle.getAttribute('aria-expanded') === 'true';
   workbenchToggle.setAttribute('aria-expanded', String(open));
   workbenchToggle.setAttribute('aria-label', open ? '收起画布工具' : '展开画布工具');
-  workbenchTools.hidden = !open;
-  if (!open) setWorkbenchMode('');
+  if (open) {
+    delete workbench.dataset.closing;
+    workbenchTools.hidden = false;
+    workbenchTools.inert = workbenchPanel.inert = false;
+    setWorkbenchMode(lastWorkbenchMode);
+  } else if (wasOpen) {
+    workbenchTools.inert = workbenchPanel.inert = true;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setWorkbenchMode('');
+      finishWorkbenchClose();
+    } else {
+      workbench.dataset.closing = '';
+      setWorkbenchMode('', true);
+    }
+  }
 }
 
-function setWorkbenchMode(mode) {
+function finishWorkbenchClose() {
+  delete workbench.dataset.closing;
+  workbenchTools.hidden = true;
+  renderWorkbenchPanel();
+}
+
+function setWorkbenchMode(mode, keepPanel = false) {
   if (liveStroke) endStroke(null, true);
   workbenchMode = mode;
   if (mode) {
+    if (mode !== lastWorkbenchMode) {
+      lastWorkbenchMode = mode;
+      try { localStorage.setItem(WORKBENCH_MODE, mode); }
+      catch { /* The active tool is still remembered while the page is open. */ }
+    }
     finishEdit();
     finishCrop(false, false);
     cancelBranchLink();
@@ -3205,10 +3241,12 @@ function setWorkbenchMode(mode) {
     menu.open = false;
     board.dataset.workbench = mode;
   } else delete board.dataset.workbench;
-  for (const button of workbenchTools.querySelectorAll('[data-tool]')) {
-    button.setAttribute('aria-pressed', String(button.dataset.tool === mode));
+  if (!keepPanel) {
+    for (const button of workbenchTools.querySelectorAll('[data-tool]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.tool === mode));
+    }
+    renderWorkbenchPanel();
   }
-  renderWorkbenchPanel();
   draw();
 }
 
@@ -3235,12 +3273,7 @@ function workbenchGroup(label, className = '') {
 }
 
 function chooseWorkbenchValue(value) {
-  const mode = workbenchMode;
-  workbenchChoices[mode] = value;
-  if (mode === 'pen') return;
-  const targets = mode === 'color' && activeEdge ? [edgeById(activeEdge)] :
-    [...(multiple.size ? multiple : new Set([selected]))].map(byId);
-  applyWorkbenchStyle(targets);
+  workbenchChoices[workbenchMode] = value;
 }
 
 function workbenchPalette(mode) {
@@ -3257,20 +3290,49 @@ function workbenchPalette(mode) {
   }
   const customLabel = document.createElement('label');
   customLabel.className = 'workbench-custom';
-  customLabel.textContent = '自定义颜色';
+  customLabel.title = '自定义颜色';
+  const value = workbenchChoices[mode];
+  customLabel.classList.toggle('chosen', Boolean(value) && !workbenchColors.some(([, color]) => color === value));
   const custom = document.createElement('input');
   custom.type = 'color';
-  custom.value = workbenchChoices[mode] || '#242527';
+  custom.setAttribute('aria-label', '自定义颜色');
+  custom.value = value || '#242527';
   custom.addEventListener('change', () => {
     chooseWorkbenchValue(custom.value);
     renderWorkbenchPanel();
     focusBoard();
   });
   customLabel.append(custom);
-  workbenchPanel.append(customLabel);
-  if (mode === 'color') {
-    workbenchPanel.append(workbenchButton('跟随主题', '', workbenchChoices.color, chooseWorkbenchValue));
+  colors.append(customLabel);
+}
+
+function renderPenWidth() {
+  const { min, max, step, opacity } = penKinds[penKind];
+  const widths = workbenchGroup('笔尖粗细', 'workbench-width');
+  const less = document.createElement('button'), more = document.createElement('button');
+  less.type = more.type = 'button';
+  less.textContent = '−';
+  more.textContent = '+';
+  less.setAttribute('aria-label', '减小笔尖');
+  more.setAttribute('aria-label', '增大笔尖');
+  const preview = document.createElement('div');
+  const sample = document.createElement('i');
+  sample.style.background = workbenchChoices.pen;
+  sample.style.opacity = opacity;
+  const size = document.createElement('output');
+  size.setAttribute('aria-live', 'polite');
+  preview.append(sample, size);
+  widths.append(less, preview, more);
+  function update(delta = 0) {
+    const width = penWidths[penKind] = clamp(penWidths[penKind] + delta, min, max);
+    sample.style.height = (2 + (width - min) / (max - min) * 12) + 'px';
+    size.value = width + ' px';
+    less.disabled = width === min;
+    more.disabled = width === max;
   }
+  less.addEventListener('click', () => update(-step));
+  more.addEventListener('click', () => update(step));
+  update();
 }
 
 function renderWorkbenchPanel() {
@@ -3278,32 +3340,20 @@ function renderWorkbenchPanel() {
   workbenchPanel.hidden = !mode;
   workbenchPanel.replaceChildren();
   if (mode === 'pen') {
-    const kinds = workbenchGroup('笔型');
-    for (const [kind, { label }] of Object.entries(penKinds)) {
-      kinds.append(workbenchButton(label, kind, penKind, value => { penKind = value; }));
+    const kinds = workbenchGroup('笔型', 'workbench-pen-kinds');
+    for (const [kind, { label, icon: glyph }] of Object.entries(penKinds)) {
+      const option = workbenchButton('', kind, penKind, value => { penKind = value; });
+      option.innerHTML = icon(glyph);
+      option.setAttribute('aria-label', label);
+      option.title = label;
+      kinds.append(option);
     }
-    const widths = workbenchGroup('笔尖粗细');
-    widths.style.setProperty('--columns', 4);
-    for (const width of penKinds[penKind].widths) {
-      const option = workbenchButton(width + ' px', width, penWidths[penKind], value => { penWidths[penKind] = value; });
-      option.className = 'workbench-width';
-      const sample = document.createElement('i');
-      sample.style.height = (2 + Math.round(width / 4)) + 'px';
-      option.prepend(sample);
-      widths.append(option);
-    }
+    renderPenWidth();
     workbenchPalette(mode);
   } else if (mode === 'color') workbenchPalette(mode);
-  else if (mode === 'font') {
-    const group = workbenchGroup('节点字体', 'workbench-fonts');
-    for (const [name, [label, font]] of Object.entries(workbenchFonts)) {
-      const option = workbenchButton(label, name, workbenchChoices.font, chooseWorkbenchValue);
-      option.style.fontFamily = font;
-      group.append(option);
-    }
-    workbenchPanel.append(workbenchButton('跟随主题', '', workbenchChoices.font, chooseWorkbenchValue));
-  } else if (mode === 'shape') {
+  else if (mode === 'shape') {
     const group = workbenchGroup('节点形状', 'workbench-shapes');
+    const ink = getComputedStyle(workbench).color;
     for (const [shape, label] of Object.entries(workbenchShapes)) {
       const option = workbenchButton(label, shape, workbenchChoices.shape, chooseWorkbenchValue);
       const sample = document.createElement('canvas');
@@ -3311,51 +3361,39 @@ function renderWorkbenchPanel() {
       sample.height = 38;
       sample.setAttribute('aria-hidden', 'true');
       const pen = sample.getContext('2d');
-      pen.strokeStyle = '#32302c';
+      pen.strokeStyle = ink;
       pen.lineWidth = 2.6;
       pen.lineJoin = 'round';
-      if (shape === 'underline' || shape === 'plain') {
-        pen.fillStyle = pen.strokeStyle;
-        pen.font = 'bold 19px sans-serif';
-        pen.textAlign = 'center';
-        pen.fillText('Aa', 24, 24);
-        if (shape === 'underline') pen.fillRect(9, 28, 30, 2);
-      } else {
-        outlineNode(shape, 24, 19, 43, 35, 0, pen);
-        pen.stroke();
-      }
+      outlineNode(shape, 24, 19, 43, 35, 0, pen);
+      pen.stroke();
       option.prepend(sample);
       group.append(option);
     }
-    workbenchPanel.append(workbenchButton('跟随主题', '', workbenchChoices.shape, chooseWorkbenchValue));
+    workbenchPanel.append(workbenchButton('设置默认', '', workbenchChoices.shape, chooseWorkbenchValue));
   }
 }
 
-function applyWorkbenchStyle(targets) {
+function applyWorkbenchStyle(target) {
   const mode = workbenchMode, value = workbenchChoices[mode];
-  const grounded = targets.filter(target => target && (mode === 'color' ||
-    (mode === 'shape' ? isShapeableNode(target) : !target.media && !target.content?.web && !target.content?.code)));
-  let changed = false;
-  for (const target of grounded) {
-    if ((target.appearance?.[mode] ?? '') === value) continue;
-    target.appearance ??= {};
-    if (value) target.appearance[mode] = value;
-    else delete target.appearance[mode];
-    if (mode === 'shape') {
-      acceptDraft(target);
-      for (const edge of map.edges) if (edge.from === target.id || edge.to === target.id) delete edge.routeGuide;
-    }
-    changed = true;
+  if (value === null || (mode === 'shape' && !isShapeableNode(target)) ||
+      (target.appearance?.[mode] ?? '') === value) return false;
+  target.appearance ??= {};
+  if (value) target.appearance[mode] = value;
+  else delete target.appearance[mode];
+  if (mode === 'shape') {
+    acceptDraft(target);
+    for (const edge of map.edges) if (edge.from === target.id || edge.to === target.id) delete edge.routeGuide;
   }
-  if (changed) {
-    render();
-    persist();
-  }
-  return changed;
+  render();
+  persist();
+  return true;
 }
 
 workbenchToggle.addEventListener('click', () => {
   setWorkbenchOpen(workbenchToggle.getAttribute('aria-expanded') !== 'true');
+});
+workbenchTools.addEventListener('animationend', event => {
+  if (event.animationName === 'workbench-dismiss' && workbench.hasAttribute('data-closing')) finishWorkbenchClose();
 });
 workbenchTools.addEventListener('click', event => {
   const button = event.target.closest('[data-tool]');
@@ -3380,6 +3418,7 @@ function strokeGeometry(stroke, preview = false) {
   if (cached) return cached;
   const { points, width, kind } = stroke;
   const path = new Path2D();
+  const samples = [];
   const bounds = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
   let previous;
   for (const [index, point] of points.entries()) {
@@ -3404,22 +3443,77 @@ function strokeGeometry(stroke, preview = false) {
     path.arc(x, y, radius, 0, Math.PI * 2);
     path.closePath();
     previous = { x, y, radius };
+    if (!preview) samples.push(previous);
     bounds.left = Math.min(bounds.left, x - radius);
     bounds.right = Math.max(bounds.right, x + radius);
     bounds.top = Math.min(bounds.top, y - radius);
     bounds.bottom = Math.max(bounds.bottom, y + radius);
   }
-  const geometry = { path, bounds };
+  const geometry = { path, bounds, samples };
   if (!preview) strokePaths.set(stroke, geometry);
   return geometry;
 }
 
 function drawStroke(stroke) {
+  const { path, bounds } = strokeGeometry(stroke, stroke === liveStroke?.stroke);
   ctx.save();
   ctx.globalAlpha = penKinds[stroke.kind].opacity;
   ctx.fillStyle = stroke.color;
-  ctx.fill(strokeGeometry(stroke, stroke === liveStroke?.stroke).path);
+  ctx.fill(path);
+  if (selectedStrokes.has(stroke)) {
+    const pad = 4 / view.scale;
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#8b5bb5';
+    ctx.lineWidth = 1.5 / view.scale;
+    ctx.setLineDash([4 / view.scale, 3 / view.scale]);
+    ctx.strokeRect(bounds.left - pad, bounds.top - pad,
+      bounds.right - bounds.left + pad * 2, bounds.bottom - bounds.top + pad * 2);
+  }
   ctx.restore();
+}
+
+function strokeAt(event, forgiving) {
+  const { x, y } = worldPoint(event);
+  const margin = forgiving ? 6 / view.scale : 0;
+  const strokes = map.strokes ?? [];
+  let hit = null;
+  ctx.save();
+  ctx.resetTransform();
+  if (margin) ctx.lineWidth = margin * 2;
+  ctx.setLineDash([]);
+  for (let index = strokes.length - 1; index >= 0; index--) {
+    const stroke = strokes[index], { path, bounds } = strokeGeometry(stroke);
+    if (x < bounds.left - margin || x > bounds.right + margin ||
+        y < bounds.top - margin || y > bounds.bottom + margin) continue;
+    if (ctx.isPointInPath(path, x, y) || (margin && ctx.isPointInStroke(path, x, y))) {
+      hit = stroke;
+      break;
+    }
+  }
+  ctx.restore();
+  return hit;
+}
+
+function strokeInSelection(stroke, box, polygon) {
+  const { bounds, samples } = strokeGeometry(stroke);
+  if (bounds.left > box.right || bounds.right < box.left ||
+      bounds.top > box.bottom || bounds.bottom < box.top) return false;
+  return samples.some((point, index) => {
+    const previous = samples[index - 1];
+    if (polygon) return previous ? segmentHitsContour(previous, point, polygon) : insidePolygon(point, polygon);
+    const x = clamp(point.x, box.left, box.right), y = clamp(point.y, box.top, box.bottom);
+    if ((point.x - x) ** 2 + (point.y - y) ** 2 <= point.radius ** 2) return true;
+    if (!previous) return false;
+    const pad = Math.max(previous.radius, point.radius);
+    return lineBlocked(previous, point, [{ left: box.left - pad, top: box.top - pad,
+      right: box.right + pad, bottom: box.bottom + pad }]);
+  });
+}
+
+function selectStrokesIn(box, polygon) {
+  for (const stroke of map.strokes ?? []) {
+    if (strokeInSelection(stroke, box, polygon)) selectedStrokes.add(stroke);
+  }
 }
 
 function addStrokePoint(event, last = false) {
@@ -3435,6 +3529,7 @@ function addStrokePoint(event, last = false) {
 
 function startStroke(event) {
   cameraMotion = null;
+  selectedStrokes.clear();
   strokeBlocksClick = true;
   liveStroke = { pointer: event.pointerId, project: map,
     stroke: { kind: penKind, width: penWidths[penKind], color: workbenchChoices.pen, points: [] } };
@@ -3495,23 +3590,35 @@ board.addEventListener('click', event => {
     return;
   }
   if (!pin && event.target.closest(controls)) return;
+  const id = event.target.closest('[data-node]')?.dataset.node;
+  const additive = event.ctrlKey || event.metaKey;
+  if (!branchLink && (additive || (selectionMode && !id)) && (!workbenchMode || workbenchMode === 'pen')) {
+    const stroke = strokeAt(event, !id);
+    if (stroke) {
+      if (selected) multiple.add(selected);
+      if (selectedStrokes.has(stroke)) selectedStrokes.delete(stroke);
+      else selectedStrokes.add(stroke);
+      selected = activeEdge = clickAnchor = selectionTarget = null;
+      render();
+      focusBoard();
+      return;
+    }
+  }
   if (workbenchMode) {
     if (workbenchMode === 'pen') return;
-    const id = event.target.closest('[data-node]')?.dataset.node;
     const edgeId = !id && workbenchMode === 'color' && (event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event));
     const target = id ? byId(id) : edgeId ? edgeById(edgeId) : null;
-    if (target) {
+    if (target && workbenchChoices[workbenchMode] !== null) {
       clearMultiple();
       selected = id ?? null;
       activeEdge = edgeId || null;
-      if (!applyWorkbenchStyle([target])) render();
+      if (!applyWorkbenchStyle(target)) render();
     }
     focusBoard();
     return;
   }
   if (menuSelection) closeSubmenu('selection-choices', 'selection-menu');
   menu.open = false;
-  const id = event.target.closest('[data-node]')?.dataset.node;
   if (isEmptyDraft(id)) return;
   const edge = event.target.closest('[data-edge]')?.dataset.edge ?? (!id && !selectionMode ? edgeAt(event) : null);
   if (branchLink) {
@@ -3796,7 +3903,8 @@ board.addEventListener('pointerdown', event => {
   if (event.pointerType !== 'touch') pastePointer = { clientX: event.clientX, clientY: event.clientY };
   if (event.button !== 0 && event.button !== 1) return;
   if (branchLink || drag || edgeDrag) return;
-  if (workbenchMode && event.button === 0) {
+  const selectingStroke = workbenchMode === 'pen' && (event.ctrlKey || event.metaKey);
+  if (workbenchMode && !selectingStroke && event.button === 0) {
     if (event.target.closest(controls) && !event.target.closest('.sticky-pin')) return;
     event.preventDefault();
     focusBoard();
@@ -3864,7 +3972,8 @@ board.addEventListener('pointerdown', event => {
     scale: view.scale, moved: false, target: null,
     owner: photoOwner(node), draftTitle,
     groupMove, lasso: !groupMove && (selectionMode || (!id && (event.ctrlKey || event.metaKey))),
-    points: selectionMode && selectionTool === 'lasso' ? [worldPoint(event)] : null, base: new Set(multiple) };
+    points: selectionMode && selectionTool === 'lasso' ? [worldPoint(event)] : null,
+    base: new Set(multiple), strokeBase: [...selectedStrokes] };
 });
 
 function insidePolygon(point, polygon) {
@@ -3939,8 +4048,14 @@ function moveDrag(event) {
     if (Math.hypot(point.x - tail.x, point.y - tail.y) > 2 / view.scale) drag.points.push(point);
     clearMultiple();
     for (const id of drag.base) multiple.add(id);
-    if (drag.points.length > 2) for (const [id, item] of nodes) {
-      if (!item.element.hidden && !photoOwner(item.node) && insidePolygon(item.node, drag.points)) multiple.add(id);
+    for (const stroke of drag.strokeBase) selectedStrokes.add(stroke);
+    if (drag.points.length > 2) {
+      const xs = drag.points.map(point => point.x), ys = drag.points.map(point => point.y);
+      selectStrokesIn({ left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) },
+        drag.points);
+      for (const [id, item] of nodes) {
+        if (!item.element.hidden && !photoOwner(item.node) && insidePolygon(item.node, drag.points)) multiple.add(id);
+      }
     }
     selected = activeEdge = null;
     render();
@@ -3956,6 +4071,8 @@ function moveDrag(event) {
     drag.box = [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }];
     clearMultiple();
     for (const id of drag.base) multiple.add(id);
+    for (const stroke of drag.strokeBase) selectedStrokes.add(stroke);
+    selectStrokesIn({ left, top, right, bottom });
     for (const item of nodes.values()) {
       if (item.element.hidden || photoOwner(item.node)) continue;
       const sx = view.x + item.node.x * view.scale;
@@ -4045,7 +4162,7 @@ function endDrag(event, cancel = false) {
     render();
     return;
   }
-  const { node, moved, lasso, base, positions, groupMove, pan, draftTitle } = drag;
+  const { node, moved, lasso, base, strokeBase, positions, groupMove, pan, draftTitle } = drag;
   const target = event.type === 'pointerup' ? drag.target : null;
   drag = null;
   if (!moved) return;
@@ -4053,6 +4170,7 @@ function endDrag(event, cancel = false) {
   if (lasso && cancel) {
     clearMultiple();
     for (const id of base) multiple.add(id);
+    for (const stroke of strokeBase) selectedStrokes.add(stroke);
   }
   preventClick = true;
   setTimeout(() => { preventClick = false; }, 0);
@@ -4411,10 +4529,15 @@ const actions = {
   cut: () => copyNodes(true),
   paste: () => pasteNodes(),
   remove() {
+    const removingStrokes = selectedStrokes.size > 0;
+    if (removingStrokes) {
+      map.strokes = (map.strokes ?? []).filter(stroke => !selectedStrokes.has(stroke));
+      selectedStrokes.clear();
+    }
     if (multiple.size) for (const id of [...multiple]) removeNode(id);
     else if (selected) removeNode(selected);
     else if (activeEdge) return removeEdge(activeEdge);
-    else return;
+    else if (!removingStrokes) return;
     persist();
     render();
   },
@@ -4441,9 +4564,10 @@ document.addEventListener('keydown', event => {
     }
     return;
   }
-  if (event.key === 'Escape' && workbenchMode && !document.querySelector('dialog[open]')) {
+  if (event.key === 'Escape' && workbenchToggle.getAttribute('aria-expanded') === 'true' &&
+      !document.querySelector('dialog[open]')) {
     event.preventDefault();
-    setWorkbenchMode('');
+    setWorkbenchOpen(false);
     focusBoard();
     return;
   }
@@ -4559,6 +4683,7 @@ document.addEventListener('keydown', event => {
     return;
   }
   const action = Object.keys(actions).find(name => keyFor(name) === combination) ??
+    (combination === 'Backspace' && selectedStrokes.size ? 'remove' : null) ??
     (combination === 'Delete' ? 'remove' : combination === 'Meta+C' && keyFor('copy') === 'Ctrl+C' ? 'copy' : null);
   if (action === 'paste' && (combination === 'Ctrl+V' || combination === 'Meta+V')) {
     if (nativeBrowser && document.activeElement === board && event.isTrusted) {
