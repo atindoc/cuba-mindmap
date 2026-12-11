@@ -73,7 +73,6 @@
       <button id="branch-left" aria-label="从左侧添加分支" title="分支向左 (←)" data-icon="branchLeft"></button>
       <button id="branch-right" aria-label="从右侧添加分支" title="分支向右 (→)" data-icon="branchRight"></button>
     </div>
-    <div id="lasso" hidden></div>
     <button class="icon-button" id="recenter" aria-label="返回编辑中心" title="返回编辑中心" data-icon="locate"></button>
   </main>
 
@@ -92,6 +91,20 @@
       <pre id="code-preview-highlight" aria-hidden="true"><code></code></pre>
     </div>
   </section>
+
+  <section id="sticky-editor" aria-label="编辑便签" hidden>
+    <textarea id="sticky-input" aria-label="便签内容" placeholder="写下便签…" spellcheck="false"></textarea>
+    <button id="sticky-save" type="button" title="保存便签（Ctrl+S）">保存</button>
+  </section>
+  <dialog id="sticky-confirm" aria-labelledby="sticky-confirm-title">
+    <h2 id="sticky-confirm-title">保存便签？</h2>
+    <p>这张便签有未保存的修改。</p>
+    <div class="sticky-confirm-actions">
+      <button id="sticky-confirm-save" type="button">保存</button>
+      <button id="sticky-discard" type="button">放弃</button>
+      <button id="sticky-cancel" type="button" autofocus>取消</button>
+    </div>
+  </dialog>
 
   <dialog id="rename-project-dialog" aria-labelledby="rename-project-title">
     <form method="dialog" class="dialog-heading">

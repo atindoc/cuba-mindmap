@@ -109,6 +109,8 @@ const keys = {
   branchLeft: { label: '分支向左', bind: 'ArrowLeft' },
   branchRight: { label: '分支向右', bind: 'ArrowRight' },
   lasso: { label: '套索', bind: 'L' },
+  sticky: { label: '新建便签', bind: 'W' },
+  toCode: { label: '转换为代码块', bind: String.fromCharCode(96) },
   copy: { label: '复制节点', bind: 'Ctrl+C' },
   cut: { label: '剪切知识点', bind: 'Ctrl+X' },
   paste: { label: '粘贴知识点', bind: 'Ctrl+V' },
@@ -237,6 +239,7 @@ let historyBaseline = projectState();
 let pastePointer = null;
 let pendingDelete = null;
 let clipboard = null;
+let stickySession = null;
 let capturingKey = null;
 let drag = null;
 let edgeDrag = null;
@@ -306,58 +309,26 @@ function persist(record = true) {
 function byId(id) { return map.nodes.find(node => node.id === id); }
 function edgeById(id) { return map.edges.find(edge => edge.id === id); }
 function labelOf(node) { return node.title || '未命名'; }
-// Pasted text waits on the board as an unboxed draft: the whole paste is shown
-// as plain text, but not selected. Double-clicking it accepts the paste as a node
-// that still shows everything (a snippet becomes a code card, prose keeps its
-// whole text); Backquote turns a draft into a code card too.
-// The preview is capped so pasting an article cannot stretch the canvas.
+function isTextCard(node) {
+  return typeof node?.content?.note === 'string' && !node.content.code && !node.content.web && !node.media;
+}
+
+function isSticky(node) { return typeof node?.content?.sticky?.text === 'string'; }
+
 const draftLineLimit = 10, draftCharLimit = 600;
 function draftText(node) {
-  const text = String(node?.content?.note ?? node?.title ?? '').trim();
+  const text = String(node?.content?.note ?? node?.title ?? '');
   const lines = text.split('\n');
   if (lines.length <= draftLineLimit && text.length <= draftCharLimit) return text;
   return lines.slice(0, draftLineLimit).join('\n').slice(0, draftCharLimit).trimEnd() + '…';
 }
-// A pasted draft that is obviously code keeps the code look (mono type and
-// its indentation) instead of inheriting the handwriting-style label font.
-// Prose with one stray bracket should stay prose, so a single line needs much
-// stronger evidence than a multi-line snippet.
-function looksLikeCode(text) {
-  const value = String(text ?? '').trim();
-  if (!value) return false;
-  const lines = value.split('\n');
-  const indented = lines.some(line => /^(?:\t| {2,})\S/.test(line));
-  const symbols = (value.match(/[{}()[\];=<>+*/|&]/g) ?? []).length;
-  const syntax = /=>|::|:=|\/\/|#!|\/\*|<!--|<\/?[a-z][\w-]*(?:\s[^>]*)?>|\b(?:function|const|let|var|class|def|import|export|return|async|await|if|else|for|while|switch|case|try|catch|throw|public|private|static|void|int|string|bool|struct|enum|package|using|namespace|SELECT|FROM|WHERE|INSERT|UPDATE|DELETE|JOIN)\b/i.test(value);
-  const layout = /[`$]\{|\b\w+\([^)]*\)\s*[{;]|^[ \t]*[\w-]+\s*:\s*[^;\n]+;/m.test(value);
-  const shell = /^\s*(?:\$|>|#(?:include|define|!))/m.test(value);
-  if (shell || layout) return true;
-  if (lines.length === 1) return Boolean(syntax && symbols >= 2);
-  return Boolean((syntax && (indented || symbols >= 2)) || (indented && symbols >= 3 && /[;{}]/.test(value)));
-}
-function isCodeDraft(node) {
-  return Boolean(node?.draft && looksLikeCode(node.content?.note ?? node.title));
-}
-// Accepting a paste must not shrink it back to its first line: a snippet
-// becomes a full code card, and prose keeps every line inside a normal node.
+
 function acceptDraft(node) {
   if (!node?.draft) return false;
-  const note = String(node.content?.note ?? node.title ?? '').trim();
   delete node.draft;
-  if (!note) return true;
-  if (looksLikeCode(note)) {
-    const content = { ...(node.content ?? {}) };
-    node.content = { ...content, code: { ...content, text: note } };
-    delete node.frameSize;
-    return true;
-  }
-  node.title = note;
-  if (node.main) map.title = note.split('\n')[0];
-  // Long prose gets a readable measure so it wraps instead of running off the
-  // board as one very wide line.
-  if (measure(node, note).width > 420) node.frameSize = { ...(node.frameSize ?? {}), width: 420 };
   return true;
 }
+
 function codeText(node) {
   const code = node?.content?.code;
   if (typeof code?.text === 'string') return code.text;
@@ -477,15 +448,16 @@ function webScale(web) {
   return Number.isFinite(scale) && scale > 0 ? Math.min(scale, 1) : 1;
 }
 
-function measure(node, value = node?.content?.code ? codeText(node) : node?.draft ? draftText(node) : labelOf(node)) {
+function measure(node, value = node?.content?.code ? codeText(node) : isTextCard(node) || node?.draft ? draftText(node) : labelOf(node)) {
+  if (isSticky(node)) return { width: 176, height: 126, textWidth: 144 };
   if (node.media) return {
     width: node.media.width ?? 184,
     height: (node.media.height ?? 135) + videoDetailsHeight(node.media.info),
   };
-  if (node.content?.code) {
+  if (node.content?.code || isTextCard(node)) {
     const text = typeof value === 'string' ? value : codeText(node);
     const lines = text.split('\n');
-    const compact = compactCodeCard(node, text);
+    const compact = !isTextCard(node) && compactCodeCard(node, text);
     const metrics = codeCardMetrics(compact);
     const scale = nodeScale(node);
     const longest = lines.reduce((width, line) => Math.max(width,
@@ -522,11 +494,10 @@ function measure(node, value = node?.content?.code ? codeText(node) : node?.draf
   const minWidth = node.frameSize?.minWidth ?? (usesRootStyle(node) ? 184 : 84);
   const minHeight = node.frameSize?.minHeight ?? (usesRootStyle(node) ? 104 : 45);
   const factor = shape === 'ellipse' ? 1.48 : shape === 'diamond' ? 2 : 1;
-  const key = [mapAppearance().theme, usesRootStyle(node), shape, manualWidth, manualHeight, minWidth, minHeight, scale, isCodeDraft(node), value].join('\0');
+  const key = [mapAppearance().theme, usesRootStyle(node), shape, manualWidth, manualHeight, minWidth, minHeight, scale, value].join('\0');
   const saved = labelSizes.get(node);
   if (saved?.key === key) return saved.size;
   labelProbe.classList.toggle('main', usesRootStyle(node));
-  labelProbe.classList.toggle('code-draft', isCodeDraft(node));
   // A zero-width space also measures the empty final line while typing.
   labelProbe.style.setProperty('--content-scale', scale);
   labelProbe.style.maxWidth = manualWidth ? Math.floor((manualWidth - 26) / factor) + 'px' : '';
@@ -880,10 +851,10 @@ function sideReturnCurve(a, b, target) {
   const flow = Math.sign(rise);
   const room = clamp(16 + run * .06 + Math.abs(rise) * .035, 18, 54);
   const rim = flow > 0 ? target.top : target.bottom;
-  const join = { x: b.x + side * room, y: rim - flow * room * .28 };
+  const join = { x: b.x + side * room, y: rim - flow * (room * .66 + Math.min(22, Math.abs(rise) * .1)) };
   const lip = room * .56;
-  const c1 = { x: a.x + side * run * .46, y: a.y + (join.y - a.y) * .16 };
-  const c2 = { x: join.x, y: join.y - flow * lip };
+  const c1 = { x: a.x + side * run * .46, y: a.y + (join.y - a.y) * .28 };
+  const c2 = { x: join.x, y: join.y - flow * lip * 1.12 };
   const c3 = { x: join.x, y: join.y + flow * lip };
   const c4 = { x: b.x + side * room * .52, y: b.y - flow * room * .28 };
   const length = pointDistance(c4, b);
@@ -894,7 +865,7 @@ function sideReturnCurve(a, b, target) {
 }
 
 const metroCardinals = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-const metroDiagonals = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
+const metroArrivals = [[1, 1], [-1, 1], [-1, -1], [1, -1], ...metroCardinals];
 const trackCross = (a, b) => a.x * b.y - a.y * b.x;
 
 function metroTrack(points) {
@@ -917,14 +888,17 @@ function metroDirect(a, b, boxes) {
     const first = { x, y };
     const facing = x * a.nx + y * a.ny;
     if (facing < .49) continue;
-    for (const [fx, fy] of metroDiagonals) {
-      const last = { x: fx * Math.SQRT1_2, y: fy * Math.SQRT1_2 };
+    for (const [fx, fy] of metroArrivals) {
+      const diagonal = fx !== 0 && fy !== 0;
+      const unit = diagonal ? Math.SQRT1_2 : 1;
+      const last = { x: fx * unit, y: fy * unit };
       const approach = -(last.x * b.nx + last.y * b.ny);
       if (!arrivalFree && approach < .45) continue;
       const divisor = trackCross(first, last);
+      if (Math.abs(divisor) < 1e-7) continue;
       const firstBase = trackCross(delta, last) / divisor, lastBase = trackCross(first, delta) / divisor;
-      const candidates = [0];
-      if (x) {
+      const candidates = x * last.x + y * last.y >= -.001 ? [0] : [];
+      if (x && diagonal) {
         // Vary the length of the final diagonal to find a short vertical middle leg.
         for (const length of [minLeg, minLeg * 2, minLeg * 4, Math.abs(delta.y) * .44, Math.abs(delta.y) * .75]) {
           candidates.push(delta.y - last.y * length);
@@ -937,9 +911,10 @@ function metroDirect(a, b, boxes) {
         if (head < minLeg || tail < minLeg || head > span * 1.35 || tail > span * 1.35) continue;
         const elbow = { x: a.x + head * x, y: a.y + head * y };
         const points = vertical ? [a, elbow, { x: elbow.x, y: elbow.y + vertical }, b] : [a, elbow, b];
-        const score = routeCost({ a, b, samples: points }) + (vertical ? 15 : 0) +
+        if (best && points.length > best.samples.length) continue;
+        const score = routeCost({ a, b, samples: points }) +
           (1 - facing) * 20 + (arrivalFree ? 0 : (1 - approach) * 14);
-        if (score >= bestScore || !clearPath(points, boxes)) continue;
+        if ((best?.samples.length === points.length && score >= bestScore) || !clearPath(points, boxes)) continue;
         best = metroTrack(points);
         bestScore = score;
       }
@@ -1386,8 +1361,8 @@ function drawArrow(edge, { endX, endY, tx, ty, endLead }) {
     ctx.stroke();
     return;
   }
-  const tip = Math.min(7 + paint.width, endLead);
-  const wing = Math.min(3.6, tip * .42);
+  const tip = Math.min(5.8 + paint.width * .42, endLead);
+  const wing = Math.min(3.7, tip * .58);
   ctx.lineWidth = Math.max(1.25, paint.width * .89);
   ctx.beginPath();
   ctx.moveTo(endX - tx * tip - ty * wing, endY - ty * tip + tx * wing);
@@ -1483,7 +1458,7 @@ function drawNode({ node, width, height }) {
   const brushVisible = paint.fill === 'brush' && !usesRootStyle(node) && !node.draft && (paint.shape !== 'underline' || branch || node.pack || active);
   // A draft is only its text (plus the selection ring), with no brush, card or
   // decorations: that is what makes it read as plain text until it is clicked.
-  if (!node.media && !node.content?.web && !node.content?.code && !node.draft) {
+  if (!node.media && !node.content?.web && !node.content?.code && !isTextCard(node) && !isSticky(node) && !node.draft) {
     if (theme?.glow) {
       ctx.strokeStyle = paint.color;
       ctx.globalAlpha = .14;
@@ -1575,7 +1550,7 @@ function drawNode({ node, width, height }) {
       }
     }
   }
-  if (active && node.draft) {
+  if (active && node.draft && !isTextCard(node)) {
     // A selected draft gets one thin solid ring, not the double ring a card
     // gets, so it still reads as text waiting to be turned into a node.
     ctx.save();
@@ -1586,7 +1561,7 @@ function drawNode({ node, width, height }) {
     outlineNode('round', x, y, width, height, 3);
     ctx.stroke();
     ctx.restore();
-  } else if (active && (node.content?.web || node.media?.kind === 'image' || node.content?.code)) {
+  } else if (active && (node.content?.web || node.media?.kind === 'image' || node.content?.code || isTextCard(node) || isSticky(node))) {
     // Attachments paint selection on their own frames, at their displayed scale.
   } else if (active) {
     const drift = theme?.rough === false ? 0 : roughness(node.id);
@@ -1691,9 +1666,10 @@ function draw() {
     ctx.restore();
   }
   if (branchLink || returningBranch) drawBranchGuide(branchLink ?? returningBranch);
-  if (drag?.points?.length > 1) {
+  const selectionOutline = drag?.box ?? drag?.points;
+  if (selectionOutline?.length > 1) {
     ctx.beginPath();
-    drag.points.forEach((point, index) => index ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y));
+    selectionOutline.forEach((point, index) => index ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y));
     ctx.closePath();
     ctx.lineWidth = 1 / view.scale;
     ctx.strokeStyle = '#725984';
@@ -1706,6 +1682,7 @@ function draw() {
   const transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')';
   layer.style.transform = photoLayer.style.transform = transform;
   layoutPhotos();
+  positionStickyEditor();
   const item = nodes.get(selected);
   drawResizeFrame();
   drawBranchDirection();
@@ -2059,7 +2036,7 @@ function positionNode(item, text) {
   // A code card sizes itself to the code it holds. Like a captured web card,
   // offsetHeight is measured in map units before the layer transform, and a
   // frame the user has resized by hand is left alone.
-  if (item.codeContent && !Number.isFinite(node.frameSize?.height)) {
+  if (item.codeContent?.parentElement === element && !Number.isFinite(node.frameSize?.height)) {
     element.style.height = 'auto';
     const rendered = element.offsetHeight;
     if (rendered > 0 && Math.abs(rendered - item.height) > 0.5) item.height = rendered;
@@ -2087,7 +2064,7 @@ function positionNode(item, text) {
 }
 
 function canHoldAttachments(node) {
-  return node && !node.media && !node.content?.web && !node.content?.code;
+  return node && !node.media && !node.content?.web && !node.content?.code && !isSticky(node);
 }
 
 function collectedScale(value) {
@@ -2112,7 +2089,7 @@ function layoutPhotos() {
     const collected = Boolean(owner && !detaching);
     const code = Boolean(item.node.content?.code);
     const open = collected && !code && pulledPhoto === item.node.id;
-    const previewed = code && pulledPhoto === item.node.id;
+    const previewed = collected && code && pulledPhoto === item.node.id;
     if (previewed) preview = item.node;
     const destination = collected && !open ? photoLayer : layer;
     if (item.element.parentNode !== destination) destination.append(item.element);
@@ -2124,7 +2101,7 @@ function layoutPhotos() {
       (item.node.id === selected || multiple.has(item.node.id)));
     item.element.classList.toggle('code-previewed', previewed);
     item.element.style.translate = collected && previewed ? '0 -' + codePreviewLift + 'px' : '';
-    if (code) {
+    if (collected && code) {
       item.element.setAttribute('aria-controls', codePreview.id);
       item.element.setAttribute('aria-expanded', String(previewed));
     } else if (item.element.hasAttribute('aria-controls')) {
@@ -2266,10 +2243,10 @@ function render() {
     element.style.cursor = '';
     item.node = node;
     element.classList.toggle('main', usesRootStyle(node));
-    element.classList.toggle('draft', Boolean(node.draft));
-    element.classList.toggle('code-draft', isCodeDraft(node));
+    element.classList.toggle('draft', Boolean(node.draft) && !isTextCard(node));
+    element.classList.toggle('note-card', isTextCard(node));
+    element.classList.toggle('sticky-card', isSticky(node));
     element.classList.toggle('media', Boolean(node.media));
-    element.classList.toggle('round-media', node.media?.kind === 'image' && node.media.shape === 'circle');
     element.classList.toggle('web-card', Boolean(node.content?.web));
     element.classList.toggle('code-card', Boolean(node.content?.code));
     element.classList.toggle('styled-web-link', Boolean(node.content?.web?.runs?.length));
@@ -2282,10 +2259,10 @@ function render() {
     element.setAttribute('aria-pressed', String(node.id === selected || multiple.has(node.id)));
     element.setAttribute('aria-label', labelOf(node));
     if (edit?.id !== node.id) {
-      title.textContent = node.draft ? draftText(node) : labelOf(node);
+      title.textContent = isSticky(node) ? node.content.sticky.text.trim().slice(0, 210) : node.draft ? draftText(node) : labelOf(node);
       if (node.media) renderMedia(item);
       else if (node.content?.web) renderWebCard(item);
-      else if (node.content?.code) renderCodeCard(item);
+      else if (node.content?.code || isTextCard(node)) renderCodeCard(item);
       else if (title.parentNode !== element) element.replaceChildren(title);
     }
     positionNode(item, edit?.id === node.id ? edit.input.value : undefined);
@@ -2352,11 +2329,11 @@ function selectNode(id) {
 // so pressing the shortcut again is a no-op instead of toggling back.
 function codeAll(ids) {
   const targets = (ids ?? []).map(byId).filter(node =>
-    node && !node.media && !node.content?.web && !node.content?.code && !photoOwner(node));
+    node && !node.media && !node.content?.web && !node.content?.code && !isSticky(node) && !photoOwner(node));
   if (!targets.length) return false;
   for (const node of targets) {
     const content = { ...(node.content ?? {}) };
-    const text = (content.note?.trim() || node.title || '').trim();
+    const text = typeof content.note === 'string' ? content.note : (node.title ?? '');
     node.content = { ...content, code: { ...content, text } };
     delete node.frameSize;
     delete node.draft;
@@ -2489,9 +2466,11 @@ function layoutNode(node) {
 function nodeObstacles(excluded = null) {
   const boxes = [];
   for (const node of map.nodes) {
-    if (node === excluded) continue;
+    if (node === excluded || (excluded instanceof Set && excluded.has(node))) continue;
     const item = nodes.get(node.id);
-    if (photoOwner(node)) {
+    const owner = photoOwner(node);
+    if (owner) {
+      if (excluded instanceof Set && excluded.has(owner)) continue;
       if (item?.photoBounds) boxes.push(item.photoBounds);
       continue;
     }
@@ -2636,8 +2615,132 @@ function startAttachmentTitle(item) {
   draw();
 }
 
+function installCodeIndent(input, update = () => {}) {
+  input.addEventListener('keydown', event => {
+    if (event.isComposing || event.keyCode === 229 || event.key !== 'Tab') return;
+    event.preventDefault();
+    input.setRangeText('\t', input.selectionStart, input.selectionEnd, 'end');
+    update();
+  });
+}
+
+const stickyEditor = $('sticky-editor'), stickyInput = $('sticky-input'), stickyConfirm = $('sticky-confirm');
+
+function positionStickyEditor() {
+  if (!stickySession) return;
+  const { node, fresh } = stickySession;
+  const boardRect = board.getBoundingClientRect();
+  const x = boardRect.left + view.x + node.x * view.scale;
+  const y = boardRect.top + view.y + (node.y - (fresh ? 0 : measure(node).height / 2)) * view.scale;
+  const place = (element, top) => {
+    const { width, height } = element.getBoundingClientRect();
+    element.style.left = clamp(x - width / 2, 10, Math.max(10, innerWidth - width - 10)) + 'px';
+    element.style.top = clamp(top(height), 10, Math.max(10, innerHeight - height - 10)) + 'px';
+  };
+  place(stickyEditor, height => fresh ? y + 8 : y - height - 12);
+  if (stickyConfirm.open) place(stickyConfirm, height => y - height - 10);
+}
+
+function stickyChanged() { return stickySession && stickyInput.value !== stickySession.original; }
+
+function openSticky(node = null) {
+  if (stickySession) {
+    if (!stickyConfirm.open) stickyInput.focus({ preventScroll: true });
+    return;
+  }
+  finishEdit();
+  dismissCodePreview();
+  const fresh = !node;
+  if (fresh) {
+    const point = pastePointer ? worldPoint(pastePointer) : pasteDestination().point;
+    node = { id: uid(), ...point, title: '', color: 0, content: { sticky: { text: '' } } };
+  }
+  stickySession = { node, fresh, original: node.content.sticky.text };
+  stickyInput.value = stickySession.original;
+  stickyEditor.hidden = false;
+  positionStickyEditor();
+  stickyInput.focus({ preventScroll: true });
+}
+
+function finishSticky(save = false, restoreFocus = true) {
+  if (!stickySession) return;
+  const { node, fresh } = stickySession, text = stickyInput.value;
+  const changed = stickyChanged();
+  stickySession = null;
+  if (stickyConfirm.open) stickyConfirm.close();
+  stickyEditor.hidden = true;
+  if (save && changed && (!fresh || text.trim())) {
+    node.content.sticky.text = text;
+    node.title = text.trimStart().split('\n', 1)[0].slice(0, 46);
+    if (fresh) map.nodes.push(node);
+    clearMultiple();
+    selectNode(node.id);
+    persist();
+    render();
+  }
+  if (restoreFocus) focusBoard();
+}
+
+function requestStickyClose() {
+  if (stickyChanged()) {
+    if (!stickyConfirm.open) stickyConfirm.showModal();
+    positionStickyEditor();
+    return false;
+  }
+  finishSticky(false, false);
+  return true;
+}
+
+$('sticky-save').addEventListener('click', () => finishSticky(true));
+$('sticky-confirm-save').addEventListener('click', () => finishSticky(true));
+$('sticky-discard').addEventListener('click', () => finishSticky());
+function cancelStickyClose() {
+  stickyConfirm.close();
+  stickyInput.focus({ preventScroll: true });
+}
+$('sticky-cancel').addEventListener('click', cancelStickyClose);
+stickyConfirm.addEventListener('cancel', event => {
+  event.preventDefault();
+  cancelStickyClose();
+});
+document.addEventListener('pointerdown', event => {
+  if (!stickySession || stickyEditor.contains(event.target) || stickyConfirm.contains(event.target) || stickyConfirm.open ||
+      event.target.closest('[data-node]')?.dataset.node === stickySession.node.id) return;
+  if (requestStickyClose()) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);
+window.addEventListener('beforeunload', event => {
+  if (!stickyChanged()) return;
+  event.preventDefault();
+  event.returnValue = true;
+});
+
+function startInlineSource(node, type, caretOffset = 0) {
+  const item = nodes.get(node.id);
+  if (!item || edit) return;
+  const input = document.createElement('textarea');
+  input.className = 'inline-source';
+  input.setAttribute('aria-label', type === 'code' ? '编辑代码' : '编辑文本');
+  input.value = type === 'code' ? codeText(node) : node.content.note;
+  input.spellcheck = false;
+  input.wrap = type === 'code' ? 'off' : 'soft';
+  edit = { id: node.id, type, input, inline: true };
+  if (type === 'code') installCodeIndent(input);
+  item.element.classList.add('editing');
+  item.element.replaceChildren(input);
+  input.addEventListener('blur', () => { if (edit?.input === input) finishEdit(); });
+  input.focus({ preventScroll: true });
+  if (type === 'code') input.setSelectionRange(caretOffset, caretOffset);
+  else input.select();
+}
+
 function startCode(node, caretOffset = 0) {
   if (!nodes.has(node.id) || edit || !node.content?.code) return;
+  if (!photoOwner(node)) {
+    startInlineSource(node, 'code', caretOffset);
+    return;
+  }
   pulledPhoto = node.id;
   draw();
   const { scrollTop, scrollLeft } = codePreviewReader;
@@ -2658,12 +2761,7 @@ function startCode(node, caretOffset = 0) {
   };
   input.addEventListener('input', highlight);
   input.addEventListener('scroll', () => syncCodeHighlight(input));
-  input.addEventListener('keydown', event => {
-    if (event.isComposing || event.keyCode === 229 || event.key !== 'Tab') return;
-    event.preventDefault();
-    input.setRangeText('\t', input.selectionStart, input.selectionEnd, 'end');
-    highlight();
-  });
+  installCodeIndent(input, highlight);
   input.addEventListener('blur', event => {
     if (edit?.input === input && !codePreview.contains(event.relatedTarget)) finishEdit();
   });
@@ -2689,12 +2787,12 @@ function fitCodePreview(content) {
 }
 
 new ResizeObserver(() => {
-  if (edit?.type === 'code') syncCodeHighlight(edit.input);
+  if (edit?.type === 'code' && !edit.inline) syncCodeHighlight(edit.input);
 }).observe(codePreviewEditor);
 
 const codeContentObserver = new ResizeObserver(() => {
   if (codePreview.hidden) return;
-  fitCodePreview(edit?.type === 'code' ? codePreviewHighlight.firstElementChild : codePreviewContent);
+  fitCodePreview(edit?.type === 'code' && !edit.inline ? codePreviewHighlight.firstElementChild : codePreviewContent);
 });
 codeContentObserver.observe(codePreviewContent);
 codeContentObserver.observe(codePreviewHighlight.firstElementChild);
@@ -2702,7 +2800,9 @@ codeContentObserver.observe(codePreviewHighlight.firstElementChild);
 function startTitle(node, draft = false, renameOnly = false, returnId) {
   const item = nodes.get(node.id);
   if (!item || edit) return;
+  if (isSticky(node)) { openSticky(node); return; }
   if (node.content?.code) { startCode(node); return; }
+  if (isTextCard(node)) { startInlineSource(node, 'text'); return; }
   if (node.media || node.content?.web) { startAttachmentTitle(item); return; }
   const input = document.createElement('textarea');
   input.className = 'node-input';
@@ -2765,11 +2865,12 @@ function removeEdge(id) {
 
 function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
   if (!edit) return false;
-  const { id, input, draft, type, returnId, manuallyPlaced } = edit;
+  const { id, input, draft, type, returnId, manuallyPlaced, inline } = edit;
   const value = input.value.trim();
-  const scroll = type === 'code' ? [input.scrollLeft, input.scrollTop] : null;
+  const scroll = type === 'code' && !inline ? [input.scrollLeft, input.scrollTop] : null;
   edit = null;
-  if (type === 'code') {
+  if (inline) input.remove();
+  if (scroll) {
     input.remove();
     codePreviewEditor.hidden = true;
     codePreviewReader.hidden = false;
@@ -2802,8 +2903,20 @@ function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
       persist();
     }
     render();
-    if (!codePreview.hidden) fitCodePreview(codePreviewContent);
-    codePreviewReader.scrollTo(...scroll);
+    if (scroll) {
+      if (!codePreview.hidden) fitCodePreview(codePreviewContent);
+      codePreviewReader.scrollTo(...scroll);
+    }
+    return !cancel;
+  }
+  if (type === 'text') {
+    if (!cancel && item.content.note !== input.value) {
+      item.content.note = input.value;
+      item.title = input.value.split('\n')[0].trim().slice(0, 46);
+      delete item.draft;
+      persist();
+    }
+    render();
     return !cancel;
   }
   if ((draft && (cancel || !value)) || (removeEmpty && !cancel && !value)) {
@@ -2874,7 +2987,7 @@ board.addEventListener('click', event => {
     const node = byId(id);
     const isPhoto = photoOwner(node);
     const canToggle = node?.content?.code ? event.detail !== 2 || pulledPhoto !== id : event.detail < 2;
-    if ((isPhoto || node?.content?.code) && !event.shiftKey && !event.ctrlKey && !event.metaKey && !selectionMode && canToggle) {
+    if (isPhoto && !event.shiftKey && !event.ctrlKey && !event.metaKey && !selectionMode && canToggle) {
       pulledPhoto = pulledPhoto === id ? null : id;
     } else if (!isPhoto) pulledPhoto = null;
     if (multiple.size > 1 && !multiple.has(id) && !event.shiftKey && !event.ctrlKey && !event.metaKey && event.detail < 2) {
@@ -2897,6 +3010,7 @@ board.addEventListener('click', event => {
       } else clickAnchor = null;
       selectNode(id);
       render();
+      if (isSticky(node) && !event.shiftKey) openSticky(node);
     }
   } else if (edge) {
     pulledPhoto = null;
@@ -2928,14 +3042,7 @@ board.addEventListener('dblclick', event => {
     if (!node) return;
     if (photoOwner(node) && !node.content?.code) pulledPhoto = id;
     selectNode(id);
-    // Double-click commits a pasted draft with its whole content; a second
-    // double-click then edits it like any other node.
-    if (node.draft) {
-      acceptDraft(node);
-      persist();
-      render();
-      return;
-    }
+    if (node.draft) acceptDraft(node);
     startTitle(node, false, true);
   }
   else if (!selectionMode) {
@@ -3012,10 +3119,12 @@ function drawResizeFrame() {
   const attachment = item?.photoBounds;
   const hoverOnly = isResizableAttachment(item);
   resizeFrame.classList.toggle('attachment-resize', hoverOnly);
-  resizeFrame.hidden = !item || item.element.hidden || Boolean(item.element.dataset.imagePending) || Boolean(edit || multiple.size || selectionMode ||
+  resizeFrame.classList.toggle('collected-resize', Boolean(attachment && hoverOnly));
+  resizeFrame.hidden = !item || item.element.hidden || Boolean(item.element.dataset.imagePending) || Boolean(edit || multiple.size || selectionMode || isSticky(item.node) ||
     branchLink || cropEdit || (photoOwner(item.node) && !attachment) || (drag?.moved && !drag.resize) ||
     (hoverOnly && !resizeHover && !drag?.resize));
   item?.element.classList.toggle('attachment-edge-active', hoverOnly && !resizeFrame.hidden);
+  if (hoverOnly && !resizeFrame.hidden) resizeFrame.dataset.resizeCorner = drag?.resize?.corner ?? resizeHover?.corner ?? 'ne';
   if (resizeFrame.hidden) return;
   const left = attachment?.left ?? item.node.x - item.width / 2;
   const top = attachment?.top ?? item.node.y - item.height / 2;
@@ -3027,13 +3136,16 @@ function drawResizeFrame() {
   });
 }
 
-function attachmentBorderSide(bounds, point, scale) {
+function attachmentBorderSide(bounds, point, scale, collected = false) {
   const { left, right, top, bottom } = bounds;
   const gap = 6 / scale;
   const { x, y } = point;
-  const onTop = x >= (left + right) / 2 && x <= right + gap && Math.abs(y - top) <= gap;
-  const onRight = y >= top - gap && y <= (top + bottom) / 2 && Math.abs(x - right) <= gap;
-  return (onTop ? 'n' : '') + (onRight ? 'e' : '');
+  if (x < left - gap || x > right + gap || y < top - gap || y > bottom + gap) return '';
+  const vertical = Math.abs(y - top) <= gap ? 'n' : Math.abs(y - bottom) <= gap ? 's' : '';
+  const horizontal = Math.abs(x - left) <= gap ? 'w' : Math.abs(x - right) <= gap ? 'e' : '';
+  if (!collected) return vertical + horizontal;
+  return (vertical === 'n' && x >= (left + right) / 2 ? 'n' : '') +
+    (horizontal === 'e' && y <= (top + bottom) / 2 ? 'e' : '');
 }
 
 function attachmentResizeHit(event) {
@@ -3047,8 +3159,12 @@ function attachmentResizeHit(event) {
     const { x, y } = item.node;
     const bounds = item.photoBounds ?? { left: x - item.width / 2, right: x + item.width / 2,
       top: y - item.height / 2, bottom: y + item.height / 2 };
-    const side = attachmentBorderSide(bounds, point, view.scale);
-    return side ? { item, side } : null;
+    const collected = Boolean(item.photoBounds);
+    const side = attachmentBorderSide(bounds, point, view.scale, collected);
+    const corner = collected ? 'ne' :
+      (point.y < (bounds.top + bounds.bottom) / 2 ? 'n' : 's') +
+      (point.x < (bounds.left + bounds.right) / 2 ? 'w' : 'e');
+    return side ? { item, side, corner } : null;
   };
   if (target) return hit(nodes.get(target.dataset.node));
   if (resizeFrame.contains(event.target) && resizeFrameItem) return hit(resizeFrameItem);
@@ -3082,7 +3198,7 @@ function contourSide(event) {
 board.addEventListener('pointermove', event => {
   if (drag || edgeDrag) return;
   const next = attachmentResizeHit(event);
-  if (next?.item !== resizeHover?.item) {
+  if (next?.item !== resizeHover?.item || next?.corner !== resizeHover?.corner) {
     resizeHover = next;
     drawResizeFrame();
   }
@@ -3140,7 +3256,7 @@ board.addEventListener('pointerdown', event => {
   if (event.button !== 0 && event.button !== 1) return;
   if (branchLink || drag || edgeDrag) return;
   const handle = event.target.closest('#node-resize-frame [data-side]');
-  const attachmentHit = !handle && attachmentResizeHit(event);
+  const attachmentHit = attachmentResizeHit(event);
   const side = handle?.dataset.side || attachmentHit?.side ||
     (!(event.shiftKey || event.ctrlKey || event.metaKey) && contourSide(event));
   if (side && event.button === 0) {
@@ -3150,7 +3266,7 @@ board.addEventListener('pointerdown', event => {
     cameraMotion = null;
     const { node, width, height } = item;
     drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY, scale: view.scale,
-      resize: { item, side, width, height, x: node.x, y: node.y,
+      resize: { item, side, corner: attachmentHit?.corner ?? resizeHover?.corner, width, height, x: node.x, y: node.y,
         previous: node.media ? { width: node.media.width, height: node.media.height, captionWidth: node.media.captionWidth } : node.frameSize } };
     if (item.photoBounds) {
       drag.resize.attachment = { bounds: item.photoBounds, previousScale: node.attachmentScale };
@@ -3190,8 +3306,8 @@ board.addEventListener('pointerdown', event => {
     }
   }
   cameraMotion = null;
-  if (draftTitle) event.preventDefault();
-  else {
+  event.preventDefault();
+  if (!draftTitle) {
     finishEdit(false, false, true);
     focusBoard();
   }
@@ -3287,9 +3403,9 @@ function moveDrag(event) {
     const x = Math.min(drag.clientX, event.clientX) - rect.left;
     const y = Math.min(drag.clientY, event.clientY) - rect.top;
     const width = Math.abs(dx), height = Math.abs(dy);
-    const outline = $('lasso');
-    outline.hidden = false;
-    Object.assign(outline.style, { left: x + 'px', top: y + 'px', width: width + 'px', height: height + 'px' });
+    const left = (x - view.x) / view.scale, top = (y - view.y) / view.scale;
+    const right = left + width / view.scale, bottom = top + height / view.scale;
+    drag.box = [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }];
     clearMultiple();
     for (const id of drag.base) multiple.add(id);
     for (const item of nodes.values()) {
@@ -3386,7 +3502,6 @@ function endDrag(event, cancel = false) {
   drag = null;
   if (!moved) return;
   board.classList.remove('grabbing');
-  $('lasso').hidden = true;
   if (lasso && cancel) {
     clearMultiple();
     for (const id of base) multiple.add(id);
@@ -3484,7 +3599,7 @@ function keyFor(action) { return workspace.shortcuts[action] ?? keys[action].bin
 const keyGroups = [
   { title: '项目', actions: ['newMap', 'importProject', 'save', 'openFolder'] },
   { title: '画布', actions: ['organize', 'zen', 'branchLeft', 'branchRight', 'lasso'] },
-  { title: '节点', actions: ['edit', 'child', 'parent', 'source', 'comment', 'center', 'search', 'findNode'] },
+  { title: '节点', actions: ['edit', 'child', 'sticky', 'toCode', 'parent', 'source', 'comment', 'center', 'search', 'findNode'] },
   { title: '编辑', actions: ['copy', 'cut', 'paste', 'remove'] },
 ];
 function drawShortcuts() {
@@ -3515,6 +3630,21 @@ function drawShortcuts() {
     }
     list.append(section);
   }
+  const gestures = document.createElement('section');
+  gestures.className = 'shortcut-group';
+  addHeading(gestures, '鼠标操作', 'h2').className = 'shortcut-group-title';
+  for (const [label, gesture] of [['新建节点', '双击空白处'], ['框选节点', 'Ctrl + 拖动空白处'], ['多选节点', 'Ctrl + 单击节点']]) {
+    const row = document.createElement('div');
+    row.className = 'shortcut-row';
+    const term = document.createElement('span'), key = document.createElement('kbd');
+    term.className = 'shortcut-label';
+    key.className = 'shortcut-key shortcut-gesture';
+    term.textContent = label;
+    key.textContent = gesture;
+    row.append(term, key);
+    gestures.append(row);
+  }
+  list.append(gestures);
 }
 
 function applyShortcut(event) {
@@ -3726,6 +3856,8 @@ const actions = {
     syncSearchBar(true);
   },
   lasso: () => activateSelection('lasso', true),
+  sticky: () => openSticky(),
+  toCode: () => codeAll(multiple.size ? [...multiple] : selected ? [selected] : []),
   copy: () => copyNodes(),
   cut: () => copyNodes(true),
   paste: () => pasteNodes(),
@@ -3750,6 +3882,16 @@ document.addEventListener('keydown', event => {
   // has to land in the dialog.
   if ($('key-dialog').open && capturingKey) { applyShortcut(event); return; }
   if (event.isComposing) return;
+  if (stickySession) {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      finishSticky(true);
+    } else if (event.key === 'Escape' && !stickyConfirm.open) {
+      event.preventDefault();
+      requestStickyClose();
+    }
+    return;
+  }
   const emptyInput = edit?.input === event.target && !edit.input.value.trim();
   const emptyEnter = emptyInput && (event.key === 'Enter' || event.code === 'Enter' || event.code === 'NumpadEnter');
   const emptyBackspace = emptyInput && (event.key === 'Backspace' || event.code === 'Backspace');
@@ -3767,10 +3909,12 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (edit?.input === event.target) {
-    if (edit.type === 'code' && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+    if ((edit.type === 'code' || edit.type === 'text') && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
+      const inline = edit.inline;
       finishEdit(false);
-      codePreviewReader.focus({ preventScroll: true });
+      if (inline) focusBoard();
+      else codePreviewReader.focus({ preventScroll: true });
       return;
     }
     if (combination === 'Escape') {
@@ -3878,129 +4022,44 @@ document.addEventListener('keydown', event => {
 function organizeMap() {
   finishEdit();
   const region = multiple.size > 1 ? map.nodes.filter(node => multiple.has(node.id) && !photoOwner(node)) : null;
-  const incoming = region && new Set(map.edges.filter(edge => multiple.has(edge.from)).map(edge => edge.to));
-  const center = region ? region.find(node => !incoming.has(node.id)) ?? region[0] :
+  const targets = region && new Set(map.edges.filter(edge => multiple.has(edge.from)).map(edge => edge.to));
+  const center = region ? region.find(node => !targets.has(node.id)) ?? region[0] :
     byId(selected) ?? byId(multiple.values().next().value) ?? editFocus();
   if (!center) return;
-  const byNodeId = new Map(map.nodes.map(node => [node.id, node]));
-  const incomingToCenter = region ? [] : map.edges.filter(edge => edge.to === center.id && byNodeId.has(edge.from));
-  const parentNode = byNodeId.get(incomingToCenter.find(edge => edge.branch)?.from);
-  const outgoingSide = center.branchSide ?? (parentNode?.x > center.x ? -1 : 1);
-  const outgoing = new Map();
+
+  const direct = childNodes(center).filter(node => node !== center && !photoOwner(node) &&
+    (!region || multiple.has(node.id)));
+  if (!direct.length) return;
+  const moving = new Set(direct);
+  const boxes = nodeObstacles(moving);
+  const parent = layoutNode(center);
+  const changed = new Set();
+  // Keep each child near its own position. Only collisions push a card into a nearby gap.
+  for (const child of direct.toSorted((a, b) => a.y - b.y || a.x - b.x)) {
+    const { width, height, caption } = layoutNode(child);
+    const side = Math.sign(child.x - center.x) || childDirection(center, direct);
+    const size = { width, height: height + caption };
+    const preferred = { x: child.x, y: child.y + caption / 2 };
+    const limit = center.x + side * Math.min(24, parent.width / 3);
+    let slot = openNodeSlot(preferred, size, boxes, { side, limit });
+    if (!slot || pointDistance(preferred, slot) > clamp(Math.max(width, height) * 1.2, 144, 240)) slot = preferred;
+    const y = slot.y - caption / 2;
+    if (Math.abs(child.x - slot.x) > .01 || Math.abs(child.y - y) > .01) changed.add(child.id);
+    Object.assign(child, { x: slot.x, y });
+    boxes.push({ left: slot.x - width / 2, right: slot.x + width / 2,
+      top: y - height / 2, bottom: y + height / 2 + caption });
+  }
+  if (!changed.size) return;
   for (const edge of map.edges) {
-    if (!byNodeId.has(edge.from) || !byNodeId.has(edge.to)) continue;
-    if (region && !(multiple.has(edge.from) && multiple.has(edge.to))) continue;
-    if (!outgoing.has(edge.from)) outgoing.set(edge.from, []);
-    outgoing.get(edge.from).push(edge);
+    if (edge.from === center.id && changed.has(edge.to)) delete edge.routeGuide;
   }
-  const root = { node: center, ...measure(center), children: [], depth: 0 };
-  const tree = [root];
-  const included = new Set([center.id]);
-  for (let index = 0; index < tree.length; index++) {
-    const parent = tree[index];
-    const edges = [...(outgoing.get(parent.node.id) ?? [])].sort((a, b) => Number(Boolean(b.branch)) - Number(Boolean(a.branch)) ||
-      byNodeId.get(a.to).y - byNodeId.get(b.to).y);
-    for (const edge of edges) {
-      if (included.has(edge.to)) continue;
-      const node = byNodeId.get(edge.to);
-      if (photoOwner(node)) continue;
-      const side = parent.depth ? parent.side : incomingToCenter.length ? outgoingSide :
-        Math.sign(node.x - center.x) || edge.startSide || center.branchSide || 1;
-      const child = { node, ...measure(node), children: [], depth: parent.depth + 1, side };
-      parent.children.push(child);
-      tree.push(child);
-      included.add(node.id);
-    }
-    // Disconnected parts of a box selection participate without changing their edges.
-    if (region && index === tree.length - 1) {
-      const remaining = region.find(node => !included.has(node.id) && !incoming.has(node.id)) ??
-        region.find(node => !included.has(node.id));
-      if (remaining) {
-        const component = { node: remaining, ...measure(remaining), children: [], depth: 1,
-          side: Math.sign(remaining.x - center.x) || 1 };
-        tree.push(component);
-        root.children.push(component);
-        included.add(remaining.id);
-      }
-    }
-  }
-
-  for (const edge of incomingToCenter) {
-    const node = byNodeId.get(edge.from);
-    if (edge.branch || included.has(node.id) || photoOwner(node)) continue;
-    const relation = { node, ...measure(node), children: [], depth: 1, side: -outgoingSide };
-    root.children.push(relation);
-    tree.push(relation);
-    included.add(node.id);
-  }
-
-  const siblingGap = (a, b) => clamp(38 + Math.sqrt(Math.min(a.width, b.width)) +
-    Math.sqrt(Math.min(a.span, b.span)), 52, 80);
-  const heightOf = group => group.reduce((sum, item, index) =>
-    sum + item.span + (index ? siblingGap(group[index - 1], item) : 0), 0);
-  for (const item of [...tree].reverse()) {
-    item.children.sort((a, b) => a.node.y - b.node.y || a.node.x - b.node.x);
-    const childHalfSpan = heightOf(item.children) / 2;
-    const soleChild = item.children.length === 1 ? item.children[0] : null;
-    item.above = Math.max(item.height / 2, soleChild?.above ?? childHalfSpan);
-    item.below = Math.max(item.height / 2 + captionSpace(item.node), soleChild?.below ?? childHalfSpan);
-    item.span = item.above + item.below;
-  }
-
-  const unrelated = map.nodes.filter(node => !included.has(node.id) && !photoOwner(node)).map(node => ({ node, ...measure(node) }));
-  for (const side of [-1, 1]) {
-    const positions = [];
-    const pending = [{ parent: root, group: root.children.filter(child => child.side === side), x: center.x, y: center.y }];
-    for (const { parent, group, x, y } of pending) {
-      const halfSpan = heightOf(group) / 2;
-      let top = y - halfSpan;
-      for (const [index, item] of group.entries()) {
-        if (index) top += siblingGap(group[index - 1], item);
-        const positionY = group.length === 1 ? y : top + item.above;
-        // Bring the outer cards forward so their lines clear their inner siblings.
-        const rise = Math.abs(positionY - y);
-        const gap = 54 + (group.length > 1 ? 26 : 0) +
-          clamp(halfSpan * .28, 10, 135) - clamp(rise * .2, 0, 80);
-        const positionX = x + side * ((parent.width + item.width) / 2 + gap);
-        positions.push({ item, x: positionX, y: positionY });
-        pending.push({ parent: item, group: item.children, x: positionX, y: positionY });
-        top += item.span;
-      }
-    }
-
-    const blockedOffsets = [];
-    for (const { item, x, y } of positions) for (const obstacle of unrelated) {
-      const padY = (item.height + obstacle.height) / 2 + 18;
-      const below = y > obstacle.node.y;
-      if (Math.abs(obstacle.node.y - y) >= padY + captionSpace(below ? obstacle.node : item.node)) continue;
-      const padX = (item.width + obstacle.width) / 2 + 26;
-      const distance = (obstacle.node.x - x) * side;
-      blockedOffsets.push([distance - padX, distance + padX]);
-    }
-    let offset = 0;
-    for (const [start, end] of blockedOffsets.sort((a, b) => a[0] - b[0])) {
-      if (start >= offset) break;
-      offset = Math.max(offset, end);
-    }
-    for (const { item, x, y } of positions) Object.assign(item.node, { x: x + offset * side, y });
-  }
-
-  for (const edge of map.edges) {
-    if (included.has(edge.from) && included.has(edge.to)) resetEdgePorts(edge);
-  }
-
-  if (!region) {
-    clearMultiple();
-    selected = center.id;
-  }
+  if (!region) selected = center.id;
   activeEdge = clickAnchor = branchLink = null;
-  persist();
   board.classList.add('organizing');
   render();
-  // Commit the new card and photo positions before restoring collection transitions.
+  persist();
   photoLayer.getBoundingClientRect();
   board.classList.remove('organizing');
-  centerNode(center);
   focusBoard();
 }
 
@@ -5706,14 +5765,17 @@ codePreviewReader.addEventListener('keydown', event => {
 });
 
 function renderCodeCard(item) {
-  const text = codeText(item.node);
+  const note = isTextCard(item.node);
+  const text = note ? draftText(item.node) : codeText(item.node);
   if (!item.codeContent) {
     item.codeContent = document.createElement('div');
     item.codeContent.className = 'code-content';
   }
-  if (item.codeText !== text) {
+  if (item.codeText !== text || item.renderedAsNote !== note) {
     item.codeText = text;
-    renderCodeText(item.codeContent, text);
+    item.renderedAsNote = note;
+    if (note) item.codeContent.textContent = text;
+    else renderCodeText(item.codeContent, text);
   }
   if (item.codeContent.parentElement !== item.element) item.element.replaceChildren(item.codeContent);
 }
@@ -5812,17 +5874,14 @@ function addWebNode(result, { x, y }) {
   focusBoard();
 }
 
-// Plain text or code dropped/pasted onto the board waits as an unboxed draft.
-// Clicking it makes a normal text node; Backquote turns it into a code card.
 function addTextNode(text, mapId, point) {
   const destination = workspace.maps.find(item => item.id === mapId);
-  text = String(text ?? '').trim();
-  if (!destination || !text) return null;
-  const node = { id: uid(), ...point, title: text.split('\n')[0].slice(0, 46), color: 0, draft: true,
+  text = String(text ?? '');
+  if (!destination || !text.trim()) return null;
+  const node = { id: uid(), ...point, title: text.trimStart().split('\n')[0].slice(0, 46), color: 0,
     frameSize: { ...newTextFrame }, content: { note: text } };
   destination.nodes.push(node);
   persist();
-  // A pasted draft stays unselected until it is clicked.
   if (map.id === mapId) render();
   return node;
 }
