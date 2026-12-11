@@ -69,6 +69,7 @@ const menu = $('menu');
 const catalog = globalThis.cubaBlogIndex ?? [];
 const themes = globalThis.cubaThemes ?? {};
 Object.assign(themes, {
+  macintosh: { ...themes.macintosh, routing: 'compact' },
   metro: { ...themes.metro, label: 'Metro · 城市地铁', routing: 'metro' },
   graffiti: {
     label: 'Graffiti · 手绘涂鸦', paper: '#fbf6ea', grid: 'grain', texture: '#ccbd9e', text: '#302b38',
@@ -76,7 +77,7 @@ Object.assign(themes, {
     fill: ['#f8d878', '#b8dfbd', '#f4b4cc', '#a9d8ec', '#e9c5ee'],
     font: '"LXGW WenKai", "Kaiti SC", KaiTi, "Noto Serif CJK SC", cursive',
     shape: 'round', rootShape: 'round', pigment: 'solid', width: 2, outline: 1.65,
-    fillOpacity: .8, shadow: 2, varyColor: true, sketch: true,
+    fillOpacity: .8, shadow: 2, varyColor: true, sketch: true, routing: 'sketch',
   },
 });
 const defaultTheme = 'brutalist';
@@ -679,7 +680,13 @@ function portHeading(port, toward) {
   return Math.atan2(port.ny, port.nx) + angle;
 }
 
-function aestheticRoute(a, b) {
+const curveProfiles = {
+  standard: { reach: .43, parallelReach: .58, offset: .76 },
+  compact: { reach: .36, parallelReach: .49, offset: .62 },
+  sketch: { reach: .49, parallelReach: .63, offset: .82 },
+};
+
+function aestheticRoute(a, b, profile = curveProfiles.standard) {
   const dx = b.x - a.x, dy = b.y - a.y;
   const span = Math.hypot(dx, dy);
   if (span < 1) return null;
@@ -688,7 +695,7 @@ function aestheticRoute(a, b) {
     const along = Math.abs(horizontal >= vertical ? dx : dy);
     const across = Math.abs(horizontal >= vertical ? dy : dx);
     const steepness = across / (along + across);
-    const longitudinal = .58 - .24 * steepness, transverse = .025 + .335 * steepness ** 2;
+    const longitudinal = profile.parallelReach - .24 * steepness, transverse = .025 + .335 * steepness ** 2;
     const hx = dx * (horizontal >= vertical ? longitudinal : transverse);
     const hy = dy * (horizontal >= vertical ? transverse : longitudinal);
     // As a corner normal rotates onto a face, ease into the parallel-face handles.
@@ -696,7 +703,7 @@ function aestheticRoute(a, b) {
     const parallel = align ** 2 * (3 - 2 * align);
     const control = (port, toward, sign) => {
       const angle = portHeading(port, toward);
-      const reach = span * .43;
+      const reach = span * profile.reach;
       const x = Math.cos(angle) * reach * (1 - parallel) + hx * sign * parallel;
       const y = Math.sin(angle) * reach * (1 - parallel) + hy * sign * parallel;
       return { x: port.x + x, y: port.y + y };
@@ -851,40 +858,83 @@ function routingBox({ node, width, height }, inset = 0) {
     top: node.y - height / 2 + inset, bottom: node.y + height / 2 - inset };
 }
 
-function metroRoute(waypoints, boxes, allowDirect = false) {
-  const a = waypoints[0], b = waypoints.at(-1);
-  const points = [a];
-  for (let i = 1; i < waypoints.length; i++) {
-    const from = waypoints[i - 1], to = waypoints[i];
-    const dx = to.x - from.x, dy = to.y - from.y;
-    const horizontal = Math.abs(dx) >= Math.abs(dy);
-    const diagonal = Math.min(Math.abs(dx), Math.abs(dy));
-    const sx = Math.sign(dx), sy = Math.sign(dy);
-    const lead = horizontal ? { x: dx - sx * diagonal, y: 0 } : { x: 0, y: dy - sy * diagonal };
-    let best, score = -Infinity;
-    for (const fraction of [.5, 0, 1]) {
-      const elbow = { x: from.x + lead.x * fraction, y: from.y + lead.y * fraction };
-      const exit = { x: elbow.x + sx * diagonal, y: elbow.y + sy * diagonal };
-      const path = [from, elbow, exit, to].filter((point, index, list) =>
-        index === 0 || pointDistance(point, list[index - 1]) > 1e-6);
-      if (path.length < 2 || !clearPath(path, boxes)) continue;
-      const alignment = (port, neighbor) =>
-        ((neighbor.x - port.x) * port.nx + (neighbor.y - port.y) * port.ny) / pointDistance(port, neighbor);
-      const start = i === 1 ? alignment(a, path[1]) : 0;
-      const end = i === waypoints.length - 1 ? alignment(b, path.at(-2)) : 0;
-      if (start < -.01 || end < -.01 || start + end <= score) continue;
-      best = path;
-      score = start + end;
-    }
-    if (best) points.push(...best.slice(1));
-    else if (allowDirect && !lineBlocked(from, to, boxes)) points.push(to);
-    else return null;
-  }
-  const tail = points.at(-2);
+const metroDirections = Array.from({ length: 8 }, (_, i) => ({
+  x: Math.cos(i * Math.PI / 4), y: Math.sin(i * Math.PI / 4),
+}));
+
+function metroTrack(points) {
+  const a = points[0], b = points.at(-1), tail = points.at(-2);
   const length = pointDistance(tail, b);
   if (!length) return null;
+  let tx = (b.x - tail.x) / length, ty = (b.y - tail.y) / length;
+  if (Math.abs(tx * b.nx + ty * b.ny) < .1) {
+    // An arrow on a nearly parallel approach still points into the station.
+    tx -= b.nx * .38;
+    ty -= b.ny * .38;
+    const norm = Math.hypot(tx, ty);
+    tx /= norm;
+    ty /= norm;
+  }
   return { a, b, samples: points, commands: points.slice(1).map(({ x, y }) => ['lineTo', x, y]),
-    arrival: { tx: (b.x - tail.x) / length, ty: (b.y - tail.y) / length, length } };
+    arrival: { tx, ty, length } };
+}
+
+function metroDirect(a, b, boxes) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const span = Math.hypot(dx, dy);
+  if (span < 1) return null;
+  const ux = dx / span, uy = dy / span;
+  const depart = ux * a.nx + uy * a.ny, approach = -ux * b.nx - uy * b.ny;
+  const onRail = metroDirections.some(dir => dir.x * ux + dir.y * uy > Math.cos(Math.PI / 20));
+  if ((onRail || span < 26) && depart >= -.01 && approach >= -.01 && !lineBlocked(a, b, boxes)) {
+    return metroTrack([a, b]);
+  }
+  const minLeg = clamp(span * .10, 8, 22);
+  let best = null, bestScore = Infinity;
+  for (const start of metroDirections) {
+    const facing = start.x * a.nx + start.y * a.ny;
+    if (facing < -.01) continue;
+    for (const end of metroDirections) {
+      const arriving = end.x * b.nx + end.y * b.ny;
+      const turn = -start.x * end.x - start.y * end.y;
+      const cross = start.x * end.y - start.y * end.x;
+      if (arriving < -.01 || turn < -.01 || Math.abs(cross) < 1e-6) continue;
+      const first = (dx * end.y - dy * end.x) / cross;
+      const last = (dx * start.y - dy * start.x) / cross;
+      if (first < minLeg || last < minLeg) continue;
+      const elbow = { x: a.x + first * start.x, y: a.y + first * start.y };
+      const score = first + last + (1 - turn) * 12 + (1 - facing) * 24 + (1 - arriving) * 16;
+      if (score >= bestScore || !clearPath([a, elbow, b], boxes)) continue;
+      best = metroTrack([a, elbow, b]);
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+function chooseMetroRoute(candidates, boxes, endpoints) {
+  let best = null, score = Infinity;
+  for (const { a, b, rank } of candidates) {
+    const route = metroDirect(a, b, boxes);
+    if (!route) continue;
+    const cost = routeCost(route) + rank * 26 + (route.commands.length - 1) * 18;
+    if (cost < score) { best = route; score = cost; }
+  }
+  if (best) return best;
+  for (const { a, b, rank } of candidates.slice(0, 6)) {
+    for (const padding of [24, 40, 12]) {
+      const path = visibleDetour(a, b, boxes, padding);
+      if (!path) continue;
+      const cost = routeCost({ a, b, samples: path }) + (path.length - 2) * 32 + rank * 26;
+      if (cost < score) { best = metroTrack(path); score = cost; }
+    }
+  }
+  if (best) return best;
+  for (const { a, b } of candidates) {
+    const route = metroDirect(a, b, endpoints);
+    if (route) return route;
+  }
+  return null;
 }
 
 function chooseRoute(edge, from, to, obstacles = []) {
@@ -899,7 +949,6 @@ function chooseRoute(edge, from, to, obstacles = []) {
   const useManual = manual && (edge.startPortPinned || dx * manual[0] + dy * manual[1] > 0);
   const endpoints = [routingBox(from, 2), routingBox(to, 2)];
   const boxes = [...endpoints, ...obstacles];
-  const metro = selectedTheme()?.routing === 'metro';
   const startCorner = cornerPort(from, edge.startCorner, false);
   const endCorner = cornerPort(to, edge.endCorner, true);
   const sides = (x, y) => horiz ? [[x, 0], [0, y], [0, -y], [-x, 0]] : [[0, y], [x, 0], [-x, 0], [0, -y]];
@@ -907,6 +956,19 @@ function chooseRoute(edge, from, to, obstacles = []) {
   const ends = endCorner || edge.endPort ? [edge.endPort ?? sides(-sx, -sy)[0]] : sides(-sx, -sy);
   const pairs = starts.flatMap((ap, i) => ends.map((bp, j) => ({ ap, bp, rank: i + j })))
     .sort((a, b) => a.rank - b.rank);
+  const routing = selectedTheme()?.routing;
+  const profile = curveProfiles[routing] ?? curveProfiles.standard;
+  const automaticOffset = ([nx]) => {
+    const across = nx ? dy : dx, along = nx ? dx : dy;
+    return profile.offset * across / Math.hypot(across, along);
+  };
+  const ports = pairs.map(({ ap, bp, rank }) => ({
+    a: startCorner ?? port(from, ap[0], ap[1], to.node, false, useManual ? edge.startOffset ?? 0 : automaticOffset(ap)),
+    b: endCorner ?? port(to, bp[0], bp[1], from.node, true, edge.endPort ? edge.endOffset ?? 0 : -automaticOffset(bp)),
+    rank,
+  }));
+  if (routing === 'metro') return chooseMetroRoute(ports, boxes, endpoints);
+
   const candidates = [];
   let best = null, bestCost = Infinity;
   const consider = (route, rank) => {
@@ -914,14 +976,8 @@ function chooseRoute(edge, from, to, obstacles = []) {
     const cost = routeCost(route) + rank * 16;
     if (cost < bestCost) { best = route; bestCost = cost; }
   };
-  const automaticOffset = ([nx]) => {
-    const across = nx ? dy : dx, along = nx ? dx : dy;
-    return .76 * across / Math.hypot(across, along);
-  };
-  for (const { ap, bp, rank } of pairs) {
-    const a = startCorner ?? port(from, ap[0], ap[1], to.node, false, useManual ? edge.startOffset ?? 0 : automaticOffset(ap));
-    const b = endCorner ?? port(to, bp[0], bp[1], from.node, true, edge.endPort ? edge.endOffset ?? 0 : -automaticOffset(bp));
-    const route = metro ? metroRoute([a, b], boxes) : aestheticRoute(a, b);
+  for (const { a, b, rank } of ports) {
+    const route = aestheticRoute(a, b, profile);
     const span = pointDistance(a, b);
     if (route && routeCost(route) <= span * 1.18 && clearPath(route.samples, boxes)) return route;
     consider(route, rank);
@@ -931,14 +987,12 @@ function chooseRoute(edge, from, to, obstacles = []) {
     if (pointDistance(a, b) + rank * 16 >= bestCost) continue;
     for (const padding of [32, 56, 16]) {
       const path = visibleDetour(a, b, boxes, padding);
-      if (path) consider(metro ? metroRoute(path, boxes, true) : smoothDetour(path, boxes), rank);
+      if (path) consider(smoothDetour(path, boxes), rank);
     }
   }
   if (best) return best;
   // A card can completely seal a port. Keep the smooth connection visible behind it.
-  return candidates.map(({ a, b, route, rank }) =>
-    ({ route: metro ? metroRoute([a, b], endpoints) : route, rank }))
-    .filter(({ route }) => route && clearPath(route.samples, endpoints))
+  return candidates.filter(({ route }) => route && clearPath(route.samples, endpoints))
     .sort((a, b) => routeCost(a.route) + a.rank * 16 - routeCost(b.route) - b.rank * 16)[0]?.route ?? null;
 }
 
@@ -2875,13 +2929,11 @@ function drawResizeFrame() {
 }
 
 function attachmentBorderSide(bounds, point, scale) {
-  const gap = Math.min(7 / scale, (bounds.right - bounds.left) / 4, (bounds.bottom - bounds.top) / 4);
-  const { left, right, top, bottom } = bounds;
-  const { x, y } = point;
-  if (x < left - gap || x > right + gap || y < top - gap || y > bottom + gap) return '';
-  const vertical = Math.abs(y - top) <= gap ? 'n' : Math.abs(y - bottom) <= gap ? 's' : '';
-  const horizontal = Math.abs(x - left) <= gap ? 'w' : Math.abs(x - right) <= gap ? 'e' : '';
-  return vertical + horizontal;
+  const width = (bounds.right - bounds.left) * scale;
+  const height = (bounds.bottom - bounds.top) * scale;
+  const inside = Math.min(9, width / 3, height / 3);
+  const x = (point.x - bounds.right) * scale, y = (point.y - bounds.top) * scale;
+  return x >= -inside && x <= 5 && y >= -5 && y <= inside ? 'ne' : '';
 }
 
 function attachmentResizeHit(event) {

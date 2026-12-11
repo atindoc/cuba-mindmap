@@ -705,13 +705,11 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   width: 10px; height: 10px; cursor: nwse-resize;
 }
 #node-resize-frame :is([data-side="ne"],[data-side="sw"]) { cursor: nesw-resize; }
-#node-resize-frame.attachment-resize :is([data-side="n"],[data-side="s"]) { height: 14px; left: 7px; right: 7px; }
-#node-resize-frame.attachment-resize :is([data-side="w"],[data-side="e"]) { width: 14px; top: 7px; bottom: 7px; }
-#node-resize-frame.attachment-resize :is([data-side="nw"],[data-side="ne"],[data-side="sw"],[data-side="se"]) { width: 14px; height: 14px; }
-#node-resize-frame.attachment-resize [data-side*="n"] { top: -7px; }
-#node-resize-frame.attachment-resize [data-side*="s"] { bottom: -7px; }
-#node-resize-frame.attachment-resize [data-side*="w"] { left: -7px; }
-#node-resize-frame.attachment-resize [data-side*="e"] { right: -7px; }
+#node-resize-frame.attachment-resize > :not([data-side="ne"]) { display: none; }
+#node-resize-frame.attachment-resize > [data-side="ne"] {
+  top: -5px; right: -5px;
+  width: min(14px, calc(100% / 3 + 5px)); height: min(14px, calc(100% / 3 + 5px));
+}
 .map-node.media.collected-photo, .collected-photo .media-frame { border: 0; background: transparent; box-shadow: none; }
 
 .map-node.media.collected-photo .media-frame { border: 1px solid #fffaf0a6; box-shadow: 0 1px 1px #2c241f44, 1px 3px 6px #211a174a; }
@@ -741,7 +739,10 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
   box-shadow: inset 0 0 0 2px var(--attachment-border, var(--canvas-ink, var(--ink)));
 }
-.map-node.attachment-edge-active { --attachment-border: var(--theme-selection, var(--focus)); }
+.map-node.attachment-edge-active { --attachment-border: #151518; }
+.map-node.media.attachment-edge-active .media-frame:has(> img)::after {
+  box-shadow: inset 0 0 0 3.5px var(--attachment-border);
+}
 
 .board[data-theme] .map-node:not(.media):not(.web-card):not(.code-card):not(.code-draft) {
   font-size: calc(var(--theme-size, 20px) * var(--content-scale, 1));
@@ -815,6 +816,7 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   border-color: var(--attachment-border, var(--code-ink));
   box-shadow: inset 0 0 0 1px var(--attachment-border, var(--code-ink));
 }
+.map-node.code-card.attachment-edge-active { box-shadow: inset 0 0 0 2.5px var(--attachment-border); }
 .map-node.code-card.compact-code {
   padding: 8px 10px;
   font-size: calc((var(--code-size) + 1px) * var(--content-scale, 1));
