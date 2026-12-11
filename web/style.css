@@ -89,11 +89,6 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
   28% { transform: translate(-3px, -64%) scaleY(.69) rotate(8deg); }
   70% { transform: translate(2px, -42%) scaleY(1.07) rotate(-3deg); }
 }
-#workbench[data-closing] #workbench-toggle::before { animation: workbench-retreat .28s ease-out; }
-@keyframes workbench-retreat {
-  34% { transform: translate(5px, -42%) scaleY(.90) rotate(-10deg); }
-  68% { transform: translate(-3px, -58%) scaleY(1.05) rotate(5deg); }
-}
 #workbench-tools, #workbench-panel {
   position: absolute; top: 50%; transform: translateY(-50%);
   background: var(--surface); border: 1px solid var(--line);
@@ -105,11 +100,6 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 }
 @keyframes workbench-reveal {
   from { opacity: 0; transform: translate(-8px, -50%) scale(.94); }
-}
-#workbench[data-closing] :is(#workbench-tools, #workbench-panel) { animation: workbench-dismiss .28s ease-in-out both; }
-@keyframes workbench-dismiss {
-  32% { transform: translate(3px, -50%) rotate(2deg); }
-  to { opacity: 0; transform: translate(-12px, -50%) scale(.94); }
 }
 #workbench-tools button, #workbench-panel button {
   border-radius: 8px; min-height: 33px; padding: 3px 6px; font-size: 12px; line-height: 1.2;
@@ -129,12 +119,13 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
   left: 115px; display: grid; gap: 10px; width: min(224px, calc(100vw - 133px));
   max-height: min(70dvh, 410px); overflow: auto; overscroll-behavior: contain; padding: 10px;
 }
+#workbench-panel:has(.workbench-colors) { width: min(202px, calc(100vw - 133px)); }
 .workbench-choices { display: grid; grid-template-columns: repeat(var(--columns, 3), minmax(0, 1fr)); gap: 4px; }
 .workbench-shapes button { display: grid; place-items: center; gap: 1px; min-width: 0; }
 .workbench-shapes canvas { width: 24px; height: 19px; pointer-events: none; }
 .workbench-pen-kinds button { display: grid; place-items: center; }
 .workbench-pen-kinds svg { width: 22px; height: 22px; pointer-events: none; }
-.workbench-colors { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 2px; align-items: center; }
+.workbench-colors { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; align-items: center; }
 #workbench-panel .workbench-swatch, .workbench-custom { min-height: 26px; display: grid; place-items: center; padding: 2px; }
 .workbench-swatch i, .workbench-custom::before {
   width: 100%; max-width: 19px; aspect-ratio: 1; border-radius: 50%; border: 1px solid var(--line);

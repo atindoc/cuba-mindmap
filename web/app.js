@@ -237,7 +237,12 @@ let menuSelection = false;
 let focusMode = false;
 let focusModeNode = null;
 let visibleNodes = null;
-let selectionTool = 'box';
+const SELECTION_TOOL = 'cuba.selection.tool';
+let selectionTool = 'lasso';
+try {
+  const savedTool = localStorage.getItem(SELECTION_TOOL);
+  if (savedTool === 'box' || savedTool === 'lasso') selectionTool = savedTool;
+} catch { /* Keep the last selection tool in memory when storage is unavailable. */ }
 const undoStack = [];
 const redoStack = [];
 let edit = null;
@@ -1249,7 +1254,7 @@ const savedNodeFonts = {
 const workbench = $('workbench'), workbenchToggle = $('workbench-toggle');
 const workbenchTools = $('workbench-tools'), workbenchPanel = $('workbench-panel');
 const workbenchColors = [
-  ['墨黑', '#242527'], ['朱红', '#c63943'], ['橙', '#cd6725'], ['金黄', '#e6ad27'],
+  ['墨黑', '#242527'], ['朱红', '#c63943'], ['金黄', '#e6ad27'],
   ['叶绿', '#21845d'], ['湖蓝', '#1b899c'], ['群青', '#3469c7'], ['葡萄紫', '#7a49ad'],
 ];
 const penKinds = {
@@ -3204,33 +3209,13 @@ function setNodeFont(element, font) {
 }
 
 function setWorkbenchOpen(open) {
-  const wasOpen = workbenchToggle.getAttribute('aria-expanded') === 'true';
   workbenchToggle.setAttribute('aria-expanded', String(open));
   workbenchToggle.setAttribute('aria-label', open ? '收起画布工具' : '展开画布工具');
-  if (open) {
-    delete workbench.dataset.closing;
-    workbenchTools.hidden = false;
-    workbenchTools.inert = workbenchPanel.inert = false;
-    setWorkbenchMode(lastWorkbenchMode);
-  } else if (wasOpen) {
-    workbenchTools.inert = workbenchPanel.inert = true;
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setWorkbenchMode('');
-      finishWorkbenchClose();
-    } else {
-      workbench.dataset.closing = '';
-      setWorkbenchMode('', true);
-    }
-  }
+  workbenchTools.hidden = !open;
+  setWorkbenchMode(open ? lastWorkbenchMode : '');
 }
 
-function finishWorkbenchClose() {
-  delete workbench.dataset.closing;
-  workbenchTools.hidden = true;
-  renderWorkbenchPanel();
-}
-
-function setWorkbenchMode(mode, keepPanel = false) {
+function setWorkbenchMode(mode) {
   if (liveStroke) endStroke(null, true);
   workbenchMode = mode;
   if (mode) {
@@ -3246,12 +3231,10 @@ function setWorkbenchMode(mode, keepPanel = false) {
     menu.open = false;
     board.dataset.workbench = mode;
   } else delete board.dataset.workbench;
-  if (!keepPanel) {
-    for (const button of workbenchTools.querySelectorAll('[data-tool]')) {
-      button.setAttribute('aria-pressed', String(button.dataset.tool === mode));
-    }
-    renderWorkbenchPanel();
+  for (const button of workbenchTools.querySelectorAll('[data-tool]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.tool === mode));
   }
+  renderWorkbenchPanel();
   draw();
 }
 
@@ -3278,7 +3261,7 @@ function workbenchGroup(label, className = '') {
 }
 
 function chooseWorkbenchValue(value) {
-  workbenchChoices[workbenchMode] = value;
+  workbenchChoices[workbenchMode] = workbenchMode === 'shape' && workbenchChoices.shape === value ? null : value;
 }
 
 function workbenchPalette(mode) {
@@ -3396,9 +3379,6 @@ function applyWorkbenchStyle(target) {
 
 workbenchToggle.addEventListener('click', () => {
   setWorkbenchOpen(workbenchToggle.getAttribute('aria-expanded') !== 'true');
-});
-workbenchTools.addEventListener('animationend', event => {
-  if (event.animationName === 'workbench-dismiss' && workbench.hasAttribute('data-closing')) finishWorkbenchClose();
 });
 workbenchTools.addEventListener('click', event => {
   const button = event.target.closest('[data-tool]');
@@ -3971,13 +3951,14 @@ board.addEventListener('pointerdown', event => {
     finishEdit(false, false, true);
     focusBoard();
   }
-  const groupMove = Boolean(id && multiple.has(id) && multiple.size > 1);
+  const groupMove = Boolean(event.button === 0 && id && multiple.has(id) && multiple.size > 1);
   const node = id && event.button === 0 && (!selectionMode || groupMove) ? byId(id) : null;
+  const areaSelection = event.button === 0 && !groupMove && (selectionMode || (!id && (event.ctrlKey || event.metaKey)));
   drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY, node, x: node?.x ?? view.x, y: node?.y ?? view.y,
     scale: view.scale, moved: false, target: null,
     owner: photoOwner(node), draftTitle,
-    groupMove, lasso: !groupMove && (selectionMode || (!id && (event.ctrlKey || event.metaKey))),
-    points: selectionMode && selectionTool === 'lasso' ? [worldPoint(event)] : null,
+    groupMove, lasso: areaSelection,
+    points: areaSelection && selectionTool === 'lasso' ? [worldPoint(event)] : null,
     base: new Set(multiple), strokeBase: [...selectedStrokes] };
 });
 
@@ -4307,7 +4288,7 @@ function drawShortcuts() {
   const gestures = document.createElement('section');
   gestures.className = 'shortcut-group';
   addHeading(gestures, '鼠标操作', 'h2').className = 'shortcut-group-title';
-  for (const [label, gesture] of [['新建节点', '双击空白处'], ['框选节点', 'Ctrl + 拖动空白处'], ['多选节点', 'Ctrl + 单击节点']]) {
+  for (const [label, gesture] of [['新建节点', '双击空白处'], ['区域选择', 'Ctrl + 拖动空白处'], ['多选节点', 'Ctrl + 单击节点']]) {
     const row = document.createElement('div');
     row.className = 'shortcut-row';
     const term = document.createElement('span'), key = document.createElement('kbd');
@@ -4935,7 +4916,11 @@ function closeSubmenu(id, button) {
 function activateSelection(tool, toggle = false, fromMenu = false) {
   finishEdit();
   const enabled = !toggle || !selectionMode || selectionTool !== tool;
-  selectionTool = tool;
+  if (selectionTool !== tool) {
+    selectionTool = tool;
+    try { localStorage.setItem(SELECTION_TOOL, tool); }
+    catch { /* Selection still follows the chosen tool for this page. */ }
+  }
   setSelectionMode(enabled);
   menuSelection = enabled && fromMenu;
   clickAnchor = null;
@@ -4955,7 +4940,7 @@ $('selection-menu').addEventListener('click', () => {
   closeSubmenu('project-list', 'projects');
   closeSubmenu('export-formats', 'export-menu');
   const choices = $('selection-choices');
-  activateSelection('box', false, true);
+  activateSelection(selectionTool, false, true);
   choices.hidden = false;
   $('selection-menu').setAttribute('aria-expanded', 'true');
 });
