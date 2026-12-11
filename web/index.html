@@ -55,7 +55,12 @@
           <button id="focus-mode" aria-pressed="false"><span data-icon="focusView"></span>Zen mode</button>
           <button id="theme-menu" aria-expanded="false" aria-controls="theme-options"><span data-icon="paper"></span>主题</button>
           <div id="theme-options" hidden>
+            <div class="theme-tabs" role="group" aria-label="主题分类">
+              <button id="canvas-theme-tab" type="button" aria-controls="theme-list" aria-pressed="true">画布主题</button>
+              <button id="code-theme-tab" type="button" aria-controls="code-theme-list" aria-pressed="false">代码区主题</button>
+            </div>
             <div id="theme-list"></div>
+            <div id="code-theme-list" hidden></div>
           </div>
           <button id="shortcuts"><span data-icon="keyboard"></span>快捷键</button>
         </div>
@@ -81,13 +86,15 @@
     <div id="sidebar-body" hidden></div>
   </aside>
 
-  <section id="code-preview" role="region" aria-labelledby="code-preview-title" hidden>
+  <section id="code-preview" role="region" aria-label="代码窗口" data-code-theme="dark" hidden>
     <header class="code-window-header">
-      <h2 id="code-preview-title">代码</h2>
       <button id="code-preview-save" type="button" hidden>保存</button>
       <button id="code-preview-close" class="icon-button" type="button" aria-label="关闭代码窗口" title="关闭代码窗口" data-icon="close"></button>
     </header>
     <pre id="code-preview-reader" tabindex="0" aria-label="代码内容，单击或按 Enter 编辑"><code id="code-preview-content"></code></pre>
+    <div id="code-preview-editor" hidden>
+      <pre id="code-preview-highlight" aria-hidden="true"><code></code></pre>
+    </div>
   </section>
 
   <dialog id="rename-project-dialog" aria-labelledby="rename-project-title">

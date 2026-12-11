@@ -603,7 +603,12 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
   max-height: min(61vh, 405px); overflow: auto; padding: 5px; border: 1px solid #ded6c8;
   border-radius: 8px; background: var(--surface); box-shadow: 2px 3px #e5ddd280;
 }
-#theme-list { display: grid; gap: 1px; }
+#theme-list, #code-theme-list { display: grid; gap: 1px; }
+#theme-options .theme-tabs {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 3px;
+  padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid var(--line);
+}
+#theme-options .theme-tabs button { justify-content: center; font-weight: 600; white-space: nowrap; }
 #theme-folder { margin-top: 4px; border-top: 1px solid var(--line); border-radius: 0 0 5px 5px; }
 #theme-options button {
   display: flex; align-items: center; gap: 7px; width: 100%; padding: 5px 7px; border-radius: 5px;
@@ -614,6 +619,7 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
   content: ''; margin-inline-start: auto; flex: none; width: 5px; height: 9px;
   border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg);
 }
+#theme-options .theme-tabs button::after { content: none; }
 @media (max-width: 520px) {
   #theme-options { left: 0; top: 0; width: min(260px, 80vw); }
 }
@@ -802,31 +808,41 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
 :is(.map-node.code-card, #code-preview) .code-comment { color: var(--code-muted); font-style: normal; }
 
 #code-preview {
+  --editor-ink: #edeaf0;
+  --editor-comment: #a3afbb;
+  --editor-hover: #ffffff16;
+  --editor-selection: #859cd047;
   position: fixed; z-index: 11; top: 66px; right: 22px; display: grid; grid-template-rows: auto minmax(0, 1fr);
   width: min(650px, calc(100vw - 44px)); height: min(68dvh, 520px, calc(100dvh - 88px));
   overflow: hidden; color-scheme: dark;
-  border: 1px solid #e8e5de80; border-radius: 10px;
-  background: #171a20f5; color: #edeaf0; box-shadow: 0 16px 48px #10121845;
+  border: 1px solid #ffffff38; border-radius: 10px;
+  background: #171a20f5; color: var(--editor-ink); box-shadow: 0 16px 48px #10121845;
   backdrop-filter: blur(12px);
+}
+#code-preview[data-code-theme="glass"] {
+  --editor-ink: #161719;
+  --editor-comment: #555b62;
+  --editor-hover: #30374015;
+  --editor-selection: #5577bb36;
+  color-scheme: light;
+  border-color: #fffaf0bb;
+  background: #fffdf6c7;
+  backdrop-filter: blur(20px) saturate(1.2);
+  box-shadow: 0 16px 48px #392c3033, inset 0 1px #ffffffb0;
 }
 @media (max-width: 650px) {
   #code-preview { right: 11px; top: 55px; width: calc(100vw - 22px); }
 }
 #code-preview .code-window-header {
-  display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 8px 5px 15px;
-  border-bottom: 1px solid #e8e5de26; background: #ffffff08;
-}
-.code-window-header h2 {
-  flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: #dbd7df; font: 500 12px/1.4 var(--code-font);
+  display: flex; justify-content: flex-end; align-items: center; gap: 6px; padding: 3px 7px 0;
 }
 #code-preview .code-window-header button {
   width: auto; min-width: 30px; height: 30px; padding-inline: 8px; color: inherit; border-radius: 5px;
 }
-#code-preview .code-window-header button:hover { background: #ffffff16; }
+#code-preview .code-window-header button:hover { background: var(--editor-hover); }
 #code-preview .code-window-header button svg { width: 15px; height: 15px; }
 #code-preview-save { font-size: 12px; }
-#code-preview .code-comment { color: #a3afbb; }
+#code-preview .code-comment { color: var(--editor-comment); }
 #code-preview :is(pre, textarea) {
   width: 100%; height: 100%; min-width: 0; min-height: 0; margin: 0; padding: 15px 17px;
   overflow: auto; overscroll-behavior: contain;
@@ -836,9 +852,21 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
 #code-preview pre > code { font: inherit; }
 #code-preview textarea {
   display: block; border: 0; background: transparent; color: inherit; resize: none;
-  white-space: pre; overflow-wrap: normal;
+  white-space: pre; overflow-wrap: normal; outline: none;
 }
-#code-preview :is(pre, textarea, button):focus-visible { outline: 2px solid #b6c5e2; outline-offset: -2px; }
+#code-preview-editor { position: relative; min-width: 0; min-height: 0; }
+#code-preview #code-preview-highlight {
+  position: absolute; inset: 0 auto auto 0; overflow: hidden; pointer-events: none;
+}
+#code-preview-editor textarea {
+  position: relative; color: transparent; caret-color: var(--editor-ink);
+}
+#code-preview-editor textarea::selection { color: transparent; background: var(--editor-selection); }
+#code-preview :is(#code-preview-reader, button):focus-visible { outline: 1px dashed currentColor; outline-offset: -3px; }
+@media (forced-colors: active) {
+  #code-preview #code-preview-highlight { display: none; }
+  #code-preview-editor textarea { color: CanvasText; }
+}
 
 /* Blog-pop code fence: cream sheet and one 3px black frame. */
 body[data-theme="brutalist"] :is(.map-node.code-card, #code-preview) {

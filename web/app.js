@@ -59,8 +59,9 @@ const board = $('board');
 const codePreview = $('code-preview');
 const codePreviewContent = $('code-preview-content');
 const codePreviewReader = $('code-preview-reader');
-const codePreviewTitle = $('code-preview-title');
 const codePreviewSave = $('code-preview-save');
+const codePreviewEditor = $('code-preview-editor');
+const codePreviewHighlight = $('code-preview-highlight');
 const layer = $('node-layer');
 const photoLayer = $('collected-photo-layer');
 const ink = $('ink');
@@ -536,6 +537,7 @@ function roughness(id) {
 }
 
 const routeCache = new Map();
+let routingObstacles = [];
 const branchColorMemo = new Map();
 function lineBlocked(a, b, boxes) {
   for (const box of boxes) {
@@ -606,10 +608,7 @@ function port(item, nx, ny, toward, arrow = false, offset) {
     x = node.x + nx * (width / 2 - inset + clearance) + (ny ? (offset ?? 0) * (width / 2 - 4) : 0);
     y = node.y + ny * (height / 2 + clearance) + (nx ? (offset ?? 0) * (height / 2 - 4) : 0);
   }
-  return { x, y, nx, ny, offset, escape: {
-    x: nx ? node.x + nx * (width / 2 + 20) : x,
-    y: ny ? node.y + ny * (height / 2 + 20) : y,
-  } };
+  return { x, y, nx, ny, offset };
 }
 
 function cornerPort(item, corner, arrow) {
@@ -625,7 +624,7 @@ function cornerPort(item, corner, arrow) {
   const dx = sx * cos / Math.max(1, rx), dy = sy * sin / Math.max(1, ry);
   const length = Math.hypot(dx, dy);
   const nx = dx / length, ny = dy / length;
-  return { x, y, nx, ny, corner, escape: { x: x + nx * 20, y: y + ny * 20 } };
+  return { x, y, nx, ny, corner };
 }
 
 function projectEdgePort(item, x, y, preferred, arrow) {
@@ -758,167 +757,91 @@ function aestheticRoute(a, b) {
   return { a, b, commands, samples, arrival: { tx, ty, length: scale / 4 } };
 }
 
-function roundedRoute(path) {
-  const clean = path.filter((point, i) => !i || pointDistance(point, path[i - 1]) > .1);
-  const commands = [];
-  const samples = [clean[0]];
-  for (let i = 1; i < clean.length - 1; i++) {
-    const a = clean[i - 1], p = clean[i], b = clean[i + 1];
-    const inLength = pointDistance(a, p), outLength = pointDistance(p, b);
-    const texture = selectedTheme();
-    const radius = Math.min(texture?.angular ? 5 : texture?.curveRadius ?? 11, inLength * .42, outLength * .42);
-    const start = { x: p.x + (a.x - p.x) * radius / inLength, y: p.y + (a.y - p.y) * radius / inLength };
-    const end = { x: p.x + (b.x - p.x) * radius / outLength, y: p.y + (b.y - p.y) * radius / outLength };
-    commands.push(['lineTo', start.x, start.y], ['quadraticCurveTo', p.x, p.y, end.x, end.y]);
-    samples.push(start);
-    for (let j = 1; j <= 6; j++) {
-      const t = j / 6, u = 1 - t;
-      samples.push({ x: u * u * start.x + 2 * u * t * p.x + t * t * end.x, y: u * u * start.y + 2 * u * t * p.y + t * t * end.y });
-    }
-  }
-  const end = clean.at(-1);
-  commands.push(['lineTo', end.x, end.y]);
-  samples.push(end);
-  return { commands, samples };
-}
-
-function smoothDetour(a, path, b, boxes) {
-  const waypoints = simplifyRoute([a, ...path, b]);
-  const points = [a];
-  for (let i = 0; i < waypoints.length - 1;) {
-    let next = waypoints.length - 1;
-    while (next > i + 1 && lineBlocked(waypoints[i], waypoints[next], boxes)) next--;
-    points.push(waypoints[next]);
-    i = next;
-  }
-  if (points.length < 2) return null;
-  const handles = points.map((point, index) => {
+function smoothDetour(points, boxes) {
+  const a = points[0], b = points.at(-1);
+  const headings = points.map((point, index) => {
     const previous = points[index - 1], next = points[index + 1];
-    if (!previous || !next) {
-      const neighbor = previous ?? next;
-      const angle = portHeading(point, neighbor) + (previous ? Math.PI : 0);
-      return { x: Math.cos(angle), y: Math.sin(angle), length: pointDistance(point, neighbor) };
-    }
+    if (!previous || !next) return portHeading(point, previous ?? next) + (previous ? Math.PI : 0);
     const before = pointDistance(previous, point), after = pointDistance(point, next);
-    const x = (point.x - previous.x) / before + (next.x - point.x) / after;
-    const y = (point.y - previous.y) / before + (next.y - point.y) / after;
-    const magnitude = Math.hypot(x, y) || 1;
-    return { x: x / magnitude, y: y / magnitude, length: Math.min(before, after) };
+    return Math.atan2((point.y - previous.y) / before + (next.y - point.y) / after,
+      (point.x - previous.x) / before + (next.x - point.x) / after);
   });
-  for (const tension of [.48, .32, .2]) {
-    const commands = [];
-    const samples = [a];
+  for (const reach of [.37, .26]) {
+    const commands = [], samples = [a];
+    let endLead = 0;
     for (let i = 1; i < points.length; i++) {
       const from = points[i - 1], to = points[i];
-      const first = handles[i - 1], last = handles[i];
-      const c1 = { x: from.x + first.x * first.length * tension, y: from.y + first.y * first.length * tension };
-      const c2 = { x: to.x - last.x * last.length * tension, y: to.y - last.y * last.length * tension };
+      endLead = pointDistance(from, to) * reach;
+      const first = headings[i - 1], last = headings[i];
+      const c1 = { x: from.x + Math.cos(first) * endLead, y: from.y + Math.sin(first) * endLead };
+      const c2 = { x: to.x - Math.cos(last) * endLead, y: to.y - Math.sin(last) * endLead };
       commands.push(['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, to.x, to.y]);
       samples.push(...cubicSamples(from, c1, c2, to).slice(1));
     }
     if (clearPath(samples, boxes)) {
-      const last = handles.at(-1);
-      return { a, b, samples, commands, arrival: { tx: last.x, ty: last.y, length: last.length * tension } };
+      const angle = headings.at(-1);
+      return { a, b, commands, samples, arrival: { tx: Math.cos(angle), ty: Math.sin(angle), length: endLead } };
     }
   }
   return null;
 }
 
-function gridRoute(start, goal, boxes) {
-  const minX = Math.min(start.x, goal.x), maxX = Math.max(start.x, goal.x);
-  const minY = Math.min(start.y, goal.y), maxY = Math.max(start.y, goal.y);
-  const margin = 110;
-  const nearby = boxes.filter(box => box.right > minX - margin && box.left < maxX + margin &&
-    box.bottom > minY - margin && box.top < maxY + margin)
-    .map(box => ({ box, distance: Math.abs((box.left + box.right) / 2 - (minX + maxX) / 2) + Math.abs((box.top + box.bottom) / 2 - (minY + maxY) / 2) }))
-    .sort((a, b) => a.distance - b.distance).slice(0, 40).map(entry => entry.box);
-  if (!nearby.length && !lineBlocked(start, goal, boxes)) return [start, goal];
-  // Outer rails give A* a channel around the whole cluster, so a route always exists.
-  const railLeft = Math.min(start.x, goal.x, ...nearby.map(box => box.left)) - 26;
-  const railRight = Math.max(start.x, goal.x, ...nearby.map(box => box.right)) + 26;
-  const railTop = Math.min(start.y, goal.y, ...nearby.map(box => box.top)) - 26;
-  const railBottom = Math.max(start.y, goal.y, ...nearby.map(box => box.bottom)) + 26;
-  for (const padding of [16, 10, 4]) {
-    const path = gridSearch(start, goal, nearby, padding, { left: railLeft, right: railRight, top: railTop, bottom: railBottom }, 3200);
-    if (path && clearPath(path, boxes)) return path;
-  }
-  return null;
-}
-
-function gridSearch(start, goal, nearby, padding, rails, budget) {
-  // The start and goal often contain fractional coordinates after a drag.
-  const values = pairs => [...new Set(pairs.flat())].sort((x, y) => x - y);
-  const xs = values([[start.x, goal.x, rails.left, rails.right], nearby.flatMap(box => [box.left - padding, box.right + padding])]);
-  const ys = values([[start.y, goal.y, rails.top, rails.bottom], nearby.flatMap(box => [box.top - padding, box.bottom + padding])]);
-  const rows = ys.length;
-  const key = (i, j, direction) => (i * rows + j) * 3 + direction;
-  const h = (x, y) => Math.abs(goal.x - x) + Math.abs(goal.y - y);
-  const heap = [];
-  const push = (entry) => {
-    heap.push(entry);
-    for (let i = heap.length - 1; i > 0;) {
-      const parent = (i - 1) >> 1;
-      if (heap[parent].estimate <= heap[i].estimate) break;
-      [heap[parent], heap[i]] = [heap[i], heap[parent]];
-      i = parent;
+function visibleDetour(a, b, boxes, padding) {
+  const center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const nearby = boxes.map(box => ({ box, distance: Math.hypot(
+    Math.max(box.left - center.x, 0, center.x - box.right),
+    Math.max(box.top - center.y, 0, center.y - box.bottom),
+  ) })).sort((a, b) => a.distance - b.distance).slice(0, 12);
+  const corners = nearby.flatMap(({ box }) => [box.left - padding, box.right + padding].flatMap(x =>
+    [box.top - padding, box.bottom + padding].map(y => ({ x, y }))));
+  const points = [a, b, ...corners.filter(point => !lineBlocked(point, point, boxes))];
+  const costs = points.map(() => Infinity), previous = points.map(() => -1);
+  const visited = new Set();
+  costs[0] = 0;
+  const outward = (port, point) => (point.x - port.x) * port.nx + (point.y - port.y) * port.ny;
+  while (visited.size < points.length) {
+    let current = -1;
+    for (let i = 0; i < points.length; i++) {
+      if (!visited.has(i) && costs[i] < (current < 0 ? Infinity : costs[current])) current = i;
     }
-  };
-  const pop = () => {
-    const top = heap[0], last = heap.pop();
-    if (heap.length) {
-      heap[0] = last;
-      for (let i = 0; ;) {
-        const left = i * 2 + 1, right = left + 1;
-        let small = i;
-        if (left < heap.length && heap[left].estimate < heap[small].estimate) small = left;
-        if (right < heap.length && heap[right].estimate < heap[small].estimate) small = right;
-        if (small === i) break;
-        [heap[small], heap[i]] = [heap[i], heap[small]];
-        i = small;
-      }
+    if (current < 0) return null;
+    if (current === 1) {
+      const path = [];
+      for (let i = 1; i >= 0; i = previous[i]) path.push(points[i]);
+      return path.reverse();
     }
-    return top;
-  };
-  const best = new Map();
-  push({ i: xs.indexOf(start.x), j: ys.indexOf(start.y), direction: 2, cost: 0, estimate: h(start.x, start.y) });
-  for (let steps = 0; heap.length && steps < budget; steps++) {
-    const current = pop();
-    if (current.cost > (best.get(key(current.i, current.j, current.direction)) ?? Infinity)) continue;
-    const point = { x: xs[current.i], y: ys[current.j] };
-    if (point.x === goal.x && point.y === goal.y) {
-      const result = [];
-      for (let item = current; item; item = item.previous) result.push({ x: xs[item.i], y: ys[item.j] });
-      return simplifyRoute(result.reverse());
-    }
-    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const i = current.i + di, j = current.j + dj;
-      if (i < 0 || j < 0 || i >= xs.length || j >= rows) continue;
-      const next = { x: xs[i], y: ys[j] };
-      const direction = di ? 0 : 1;
-      const cost = current.cost + pointDistance(point, next) + (current.direction !== 2 && current.direction !== direction ? 27 : 0);
-      const id = key(i, j, direction);
-      if (cost >= (best.get(id) ?? Infinity) || lineBlocked(point, next, nearby)) continue;
-      best.set(id, cost);
-      push({ i, j, direction, cost, estimate: cost + h(next.x, next.y), previous: current });
+    visited.add(current);
+    const from = points[current];
+    for (let i = 1; i < points.length; i++) {
+      if (visited.has(i) || (current === 0 && i === 1)) continue;
+      const to = points[i];
+      if ((current === 0 && outward(a, to) < 0) || (i === 1 && outward(b, from) < 0)) continue;
+      const distance = pointDistance(from, to);
+      const cost = costs[current] + distance + (i === 1 ? 0 : 14);
+      if (distance < 1 || cost >= costs[i] || lineBlocked(from, to, boxes)) continue;
+      costs[i] = cost;
+      previous[i] = current;
     }
   }
   return null;
 }
 
-function simplifyRoute(path) {
-  const compact = [];
-  for (const point of path) {
-    const last = compact.at(-1);
-    const before = compact.at(-2);
-    if (last && pointDistance(point, last) < .1) continue;
-    if (before && ((before.x === last.x && last.x === point.x && (last.y - before.y) * (point.y - last.y) > 0) ||
-        (before.y === last.y && last.y === point.y && (last.x - before.x) * (point.x - last.x) > 0))) compact.pop();
-    compact.push(point);
+function routeCost({ a, b, samples }) {
+  const dx = b.x - a.x, dy = b.y - a.y, span = Math.hypot(dx, dy) || 1;
+  let cost = 0;
+  for (let i = 1; i < samples.length; i++) {
+    const x = samples[i].x - samples[i - 1].x, y = samples[i].y - samples[i - 1].y;
+    cost += Math.hypot(x, y) + Math.max(0, -(x * dx + y * dy) / span) * 2;
   }
-  return compact;
+  return cost;
 }
 
-function chooseRoute(edge, from, to) {
+function routingBox({ node, width, height }, inset = 0) {
+  return { left: node.x - width / 2 + inset, right: node.x + width / 2 - inset,
+    top: node.y - height / 2 + inset, bottom: node.y + height / 2 - inset };
+}
+
+function chooseRoute(edge, from, to, obstacles = []) {
   const dx = to.node.x - from.node.x, dy = to.node.y - from.node.y;
   if (Math.hypot(dx, dy) < 12) return null;
   const sx = Math.sign(dx) || 1, sy = Math.sign(dy) || 1;
@@ -928,10 +851,8 @@ function chooseRoute(edge, from, to) {
   const horiz = xRoom >= 4 || (yRoom < 4 && Math.abs(dx) >= Math.abs(dy));
   const manual = edge.startPort;
   const useManual = manual && (edge.startPortPinned || dx * manual[0] + dy * manual[1] > 0);
-  const endpoints = [from, to].map(({ node, width, height }) => ({
-    left: node.x - width / 2 + 2, right: node.x + width / 2 - 2,
-    top: node.y - height / 2 + 2, bottom: node.y + height / 2 - 2,
-  }));
+  const endpoints = [routingBox(from, 2), routingBox(to, 2)];
+  const boxes = [...endpoints, ...obstacles];
   const startCorner = cornerPort(from, edge.startCorner, false);
   const endCorner = cornerPort(to, edge.endCorner, true);
   const sides = (x, y) => horiz ? [[x, 0], [0, y], [0, -y], [-x, 0]] : [[0, y], [x, 0], [-x, 0], [0, -y]];
@@ -939,59 +860,60 @@ function chooseRoute(edge, from, to) {
   const ends = endCorner || edge.endPort ? [edge.endPort ?? sides(-sx, -sy)[0]] : sides(-sx, -sy);
   const pairs = starts.flatMap((ap, i) => ends.map((bp, j) => ({ ap, bp, rank: i + j })))
     .sort((a, b) => a.rank - b.rank);
-  const escape = (port, peer) => {
-    for (const fraction of [1, .5, .25]) {
-      const point = { x: port.x + (port.escape.x - port.x) * fraction, y: port.y + (port.escape.y - port.y) * fraction };
-      if (!lineBlocked(point, point, endpoints) && !lineBlocked(port, point, [peer])) return point;
-    }
-    return null;
+  const candidates = [];
+  let best = null, bestCost = Infinity;
+  const consider = (route, rank) => {
+    if (!route || !clearPath(route.samples, boxes)) return;
+    const cost = routeCost(route) + rank * 16;
+    if (cost < bestCost) { best = route; bestCost = cost; }
   };
-  const detours = [];
   const automaticOffset = ([nx]) => {
     const across = nx ? dy : dx, along = nx ? dx : dy;
     return .76 * across / Math.hypot(across, along);
   };
-  for (const { ap, bp } of pairs) {
+  for (const { ap, bp, rank } of pairs) {
     const a = startCorner ?? port(from, ap[0], ap[1], to.node, false, useManual ? edge.startOffset ?? 0 : automaticOffset(ap));
     const b = endCorner ?? port(to, bp[0], bp[1], from.node, true, edge.endPort ? edge.endOffset ?? 0 : -automaticOffset(bp));
-    detours.push({ a, b });
-    const facing = (b.x - a.x) * a.nx + (b.y - a.y) * a.ny;
-    const approaching = (a.x - b.x) * b.nx + (a.y - b.y) * b.ny;
-    if (facing <= 0 || approaching <= 0) continue;
     const route = aestheticRoute(a, b);
-    if (route && clearPath(route.samples, endpoints)) return route;
+    const span = pointDistance(a, b);
+    if (route && routeCost(route) <= span * 1.18 && clearPath(route.samples, boxes)) return route;
+    consider(route, rank);
+    candidates.push({ a, b, rank, route });
   }
-  for (const { a, b } of detours) {
-    const route = aestheticRoute(a, b);
-    if (route && clearPath(route.samples, endpoints)) return route;
+  for (const { a, b, rank } of candidates.slice(0, 6)) {
+    if (pointDistance(a, b) + rank * 16 >= bestCost) continue;
+    for (const padding of [32, 56, 16]) {
+      const path = visibleDetour(a, b, boxes, padding);
+      if (path) consider(smoothDetour(path, boxes), rank);
+    }
   }
-  for (const { a, b } of detours) {
-    const start = escape(a, endpoints[1]), end = escape(b, endpoints[0]);
-    if (!start || !end) continue;
-    const path = gridRoute(start, end, endpoints);
-    if (!path) continue;
-    const spline = smoothDetour(a, path, b, endpoints);
-    if (spline) return spline;
-    const rounded = roundedRoute(path);
-    const smooth = clearPath(rounded.samples, endpoints);
-    return { a, b, samples: [a, ...(smooth ? rounded.samples : path), b], commands: [
-      ['lineTo', start.x, start.y],
-      ...(smooth ? rounded.commands : path.slice(1).map(point => ['lineTo', point.x, point.y])),
-      ['lineTo', b.x, b.y],
-    ] };
-  }
-  return null;
+  if (best) return best;
+  // A card can completely seal a port. Keep the smooth connection visible behind it.
+  return candidates.map(({ route, rank }) => ({ route, rank }))
+    .filter(({ route }) => route && clearPath(route.samples, endpoints))
+    .sort((a, b) => routeCost(a.route) + a.rank * 16 - routeCost(b.route) - b.rank * 16)[0]?.route ?? null;
+}
+
+function edgeNearbyObstacles(from, to) {
+  const x = Math.min(from.node.x, to.node.x), y = Math.min(from.node.y, to.node.y);
+  const dx = Math.abs(from.node.x - to.node.x), dy = Math.abs(from.node.y - to.node.y);
+  const room = clamp(Math.hypot(dx, dy) * .25, 110, 280);
+  const padX = room + Math.max(from.width, to.width) / 2, padY = room + Math.max(from.height, to.height) / 2;
+  return routingObstacles.filter(({ id, box }) => id !== from.node.id && id !== to.node.id &&
+    box.right > x - padX && box.left < x + dx + padX && box.bottom > y - padY && box.top < y + dy + padY);
 }
 
 function edgeGeometry(edge, preview = false) {
   if (!isVisible(edge.from) || !isVisible(edge.to) || (!preview && focusMode && edge.to === focusModeNode)) return null;
   if (photoOwner(byId(edge.from)) || photoOwner(byId(edge.to))) return null;
   const from = nodes.get(edge.from), to = nodes.get(edge.to);
+  if (!from || !to) return null;
+  const nearby = edgeNearbyObstacles(from, to);
   const key = [edge.from, edge.to, from?.routeKey, to?.routeKey, edge.startPort, edge.startOffset, edge.startPortPinned,
-    edge.startCorner, edge.endPort, edge.endOffset, edge.endCorner, mapAppearance().theme].join('/');
+    edge.startCorner, edge.endPort, edge.endOffset, edge.endCorner, mapAppearance().theme, ...nearby.map(item => item.key)].join('/');
   const cached = routeCache.get(edge.id);
   if (cached?.key === key) return cached.geometry;
-  const route = from && to ? chooseRoute(edge, from, to) : null;
+  const route = chooseRoute(edge, from, to, nearby.map(item => item.box));
   let geometry = null;
   if (route) {
     const { a, b, samples, commands, arrival } = route;
@@ -1130,6 +1052,11 @@ function applyTheme() {
     else document.body.style.removeProperty('--' + property);
   }
   for (const button of $('theme-list').querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.value === id));
+  const codeTheme = defaults.codeTheme === 'glass' ? 'glass' : 'dark';
+  codePreview.dataset.codeTheme = codeTheme;
+  for (const button of $('code-theme-list').querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.value === codeTheme));
+  }
   if (nativeBrowser && sentTheme !== id) {
     sentTheme = id;
     nativeBrowser.postMessage(JSON.stringify({ theme: { id, ink: theme?.text, surface: theme?.surface ?? theme?.paper } }));
@@ -1521,6 +1448,8 @@ function dropTargetScale(item) {
 
 function draw() {
   branchColorMemo.clear();
+  routingObstacles = [...nodes.values()].filter(item => isVisible(item.node.id) && !photoOwner(item.node))
+    .map(item => ({ id: item.node.id, key: item.node.id + ':' + item.routeKey, box: routingBox(item, -4) }));
   const { width, height, ratio } = viewport;
   globalThis.cubaAtlas?.draw($('world-art'), mapAppearance().theme, view, viewport);
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -1825,7 +1754,8 @@ function drawBranchGuide(link) {
   if (link === branchLink && link.draft) {
     const edge = { startPort: [side, 0], startPortPinned: true };
     const node = { ...link.draft, id: link.edge.id, title: '', frameSize: link.frameSize };
-    const route = chooseRoute(edge, start, { ...link.draftSize, node });
+    const draft = { ...link.draftSize, node };
+    const route = chooseRoute(edge, start, draft, edgeNearbyObstacles(start, draft).map(item => item.box));
     if (route) {
       const { a, b, arrival, samples, commands } = route;
       drawEdge(link.edge, { x: a.x, y: a.y, samples, commands });
@@ -2507,11 +2437,19 @@ function startCode(node, caretOffset = 0) {
   edit = { id: node.id, type: 'code', input };
   codePreviewReader.hidden = true;
   codePreviewSave.hidden = false;
-  codePreview.append(input);
+  codePreviewEditor.hidden = false;
+  codePreviewEditor.append(input);
+  const highlight = () => {
+    renderCodeText(codePreviewHighlight.firstElementChild, input.value + (input.value.endsWith('\n') ? '\u200b' : ''));
+    syncCodeHighlight(input);
+  };
+  input.addEventListener('input', highlight);
+  input.addEventListener('scroll', () => syncCodeHighlight(input));
   input.addEventListener('keydown', event => {
     if (event.isComposing || event.keyCode === 229 || event.key !== 'Tab') return;
     event.preventDefault();
     input.setRangeText('\t', input.selectionStart, input.selectionEnd, 'end');
+    highlight();
   });
   input.addEventListener('blur', event => {
     if (edit?.input === input && !codePreview.contains(event.relatedTarget)) finishEdit();
@@ -2519,7 +2457,18 @@ function startCode(node, caretOffset = 0) {
   input.focus({ preventScroll: true });
   input.setSelectionRange(caretOffset, caretOffset);
   input.scrollTo(scrollLeft, scrollTop);
+  highlight();
 }
+
+function syncCodeHighlight(input) {
+  codePreviewHighlight.style.width = input.clientWidth + 'px';
+  codePreviewHighlight.style.height = input.clientHeight + 'px';
+  codePreviewHighlight.scrollTo(input.scrollLeft, input.scrollTop);
+}
+
+new ResizeObserver(() => {
+  if (edit?.type === 'code') syncCodeHighlight(edit.input);
+}).observe(codePreviewEditor);
 
 function startTitle(node, draft = false, renameOnly = false, returnId) {
   const item = nodes.get(node.id);
@@ -2593,6 +2542,7 @@ function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
   edit = null;
   if (type === 'code') {
     input.remove();
+    codePreviewEditor.hidden = true;
     codePreviewReader.hidden = false;
     codePreviewSave.hidden = true;
   }
@@ -3971,6 +3921,27 @@ for (const [id, theme] of Object.entries(themes)) {
   });
   choice.dataset.value = id;
   $('theme-list').append(choice);
+}
+for (const [id, label] of [['dark', '深色'], ['glass', '毛玻璃']]) {
+  const choice = actionButton(label, () => {
+    map.appearance ??= {};
+    map.appearance.codeTheme = id;
+    persist();
+    applyTheme();
+  });
+  choice.dataset.value = id;
+  $('code-theme-list').append(choice);
+}
+for (const [tab, other, list, otherList] of [
+  ['canvas-theme-tab', 'code-theme-tab', 'theme-list', 'code-theme-list'],
+  ['code-theme-tab', 'canvas-theme-tab', 'code-theme-list', 'theme-list'],
+]) {
+  $(tab).addEventListener('click', () => {
+    $(tab).setAttribute('aria-pressed', 'true');
+    $(other).setAttribute('aria-pressed', 'false');
+    $(list).hidden = false;
+    $(otherList).hidden = true;
+  });
 }
 if (onlineEdition) {
   const themeFolder = $('theme-folder');
@@ -5446,7 +5417,6 @@ function updateCodePreview(node) {
     displayedCode = null;
     return;
   }
-  codePreviewTitle.textContent = node.title?.split('\n', 1)[0].trim() || '代码';
   const text = codeText(node);
   if (displayedCode?.id === node.id && displayedCode.text === text) return;
   displayedCode = { id: node.id, text };
