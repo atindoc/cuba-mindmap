@@ -688,15 +688,18 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   width: 10px; height: 10px; cursor: nwse-resize;
 }
 #node-resize-frame :is([data-side="ne"],[data-side="sw"]) { cursor: nesw-resize; }
-#node-resize-frame.attachment-resize > :not([data-side="ne"]) { display: none; }
-#node-resize-frame.attachment-resize > [data-side="ne"] {
-  width: 14px; height: 14px; top: -7px; right: -7px;
-  border: 1px solid var(--canvas-tool); border-radius: 3px; background: var(--canvas-paper);
+#node-resize-frame.attachment-resize {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+  border-radius: 4px;
 }
-#node-resize-frame.attachment-resize > [data-side="ne"]::after {
-  content: ''; position: absolute; inset: 3px; border-top: 1.5px solid var(--canvas-tool);
-  border-right: 1.5px solid var(--canvas-tool);
-}
+#node-resize-frame.attachment-resize :is([data-side="n"],[data-side="s"]) { height: 14px; left: 7px; right: 7px; }
+#node-resize-frame.attachment-resize :is([data-side="w"],[data-side="e"]) { width: 14px; top: 7px; bottom: 7px; }
+#node-resize-frame.attachment-resize :is([data-side="nw"],[data-side="ne"],[data-side="sw"],[data-side="se"]) { width: 14px; height: 14px; }
+#node-resize-frame.attachment-resize [data-side*="n"] { top: -7px; }
+#node-resize-frame.attachment-resize [data-side*="s"] { bottom: -7px; }
+#node-resize-frame.attachment-resize [data-side*="w"] { left: -7px; }
+#node-resize-frame.attachment-resize [data-side*="e"] { right: -7px; }
 .map-node.media.collected-photo, .collected-photo .media-frame { border: 0; background: transparent; box-shadow: none; }
 
 .map-node.media.collected-photo .media-frame { border: 1px solid #fffaf0a6; box-shadow: 0 1px 1px #2c241f44, 1px 3px 6px #211a174a; }
@@ -795,43 +798,47 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   padding: 8px 10px;
   font-size: calc((var(--code-size) + 1px) * var(--content-scale, 1));
 }
-/* Editing keeps the same mono type as the card; the code is plain text rather
-   than a title, so it stays left-aligned and Enter inserts a new line. */
-.map-node.code-card > .code-input {
-  display: block; width: 100%; height: 100%; padding: 0; text-align: left; tab-size: 4;
-  white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto;
-}
 /* Only comments step back to grey; every other token stays the theme ink. */
 :is(.map-node.code-card, #code-preview) .code-comment { color: var(--code-muted); font-style: normal; }
 
 #code-preview {
-  position: fixed; z-index: 11; top: 64px; left: 22px; display: flex; flex-direction: column;
-  width: min(570px, calc(100vw - 44px)); max-height: min(66dvh, 466px);
-  border: var(--code-border-width) solid var(--code-border); border-radius: var(--code-radius);
-  background: var(--code-bg); color: var(--code-ink); box-shadow: var(--code-shadow);
+  position: fixed; z-index: 11; top: 66px; right: 22px; display: grid; grid-template-rows: auto minmax(0, 1fr);
+  width: min(650px, calc(100vw - 44px)); height: min(68dvh, 520px, calc(100dvh - 88px));
+  overflow: hidden; color-scheme: dark;
+  border: 1px solid #e8e5de80; border-radius: 10px;
+  background: #171a20f5; color: #edeaf0; box-shadow: 0 16px 48px #10121845;
+  backdrop-filter: blur(12px);
 }
 @media (max-width: 650px) {
-  #code-preview { left: 11px; top: 55px; width: calc(100vw - 22px); }
+  #code-preview { right: 11px; top: 55px; width: calc(100vw - 22px); }
 }
+#code-preview .code-window-header {
+  display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 8px 5px 15px;
+  border-bottom: 1px solid #e8e5de26; background: #ffffff08;
+}
+.code-window-header h2 {
+  flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: #dbd7df; font: 500 12px/1.4 var(--code-font);
+}
+#code-preview .code-window-header button {
+  width: auto; min-width: 30px; height: 30px; padding-inline: 8px; color: inherit; border-radius: 5px;
+}
+#code-preview .code-window-header button:hover { background: #ffffff16; }
+#code-preview .code-window-header button svg { width: 15px; height: 15px; }
+#code-preview-save { font-size: 12px; }
+#code-preview .code-comment { color: #a3afbb; }
 #code-preview :is(pre, textarea) {
-  width: 100%;
-  min-height: 0; margin: 0; padding: var(--code-padding); overflow: auto; overscroll-behavior: contain;
-  padding-top: max(16px, 1em);
-  font: var(--code-weight) var(--code-size)/var(--code-leading) var(--code-font); tab-size: 4;
+  width: 100%; height: 100%; min-width: 0; min-height: 0; margin: 0; padding: 15px 17px;
+  overflow: auto; overscroll-behavior: contain;
+  font: 400 13px/1.6 var(--code-font); tab-size: 4;
 }
-#code-preview pre { cursor: grab; }
-.code-preview-grip {
-  position: absolute; inset: 0 0 auto; height: 15px; cursor: grab; touch-action: none;
-}
-#code-preview:has(textarea) .code-preview-grip { display: none; }
-#code-preview.over-code-text pre { cursor: text; }
-#code-preview.dragging-code, #code-preview.dragging-code pre { cursor: grabbing; user-select: none; }
+#code-preview pre { cursor: text; }
 #code-preview pre > code { font: inherit; }
 #code-preview textarea {
   display: block; border: 0; background: transparent; color: inherit; resize: none;
   white-space: pre; overflow-wrap: normal;
 }
-#code-preview :is(pre, textarea):focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+#code-preview :is(pre, textarea, button):focus-visible { outline: 2px solid #b6c5e2; outline-offset: -2px; }
 
 /* Blog-pop code fence: cream sheet and one 3px black frame. */
 body[data-theme="brutalist"] :is(.map-node.code-card, #code-preview) {

@@ -81,9 +81,13 @@
     <div id="sidebar-body" hidden></div>
   </aside>
 
-  <section id="code-preview" aria-label="代码视框" hidden>
-    <div class="code-preview-grip" aria-hidden="true"></div>
-    <pre id="code-preview-reader" tabindex="0" aria-label="代码内容，按 Enter 编辑"><code id="code-preview-content"></code></pre>
+  <section id="code-preview" role="region" aria-labelledby="code-preview-title" hidden>
+    <header class="code-window-header">
+      <h2 id="code-preview-title">代码</h2>
+      <button id="code-preview-save" type="button" hidden>保存</button>
+      <button id="code-preview-close" class="icon-button" type="button" aria-label="关闭代码窗口" title="关闭代码窗口" data-icon="close"></button>
+    </header>
+    <pre id="code-preview-reader" tabindex="0" aria-label="代码内容，单击或按 Enter 编辑"><code id="code-preview-content"></code></pre>
   </section>
 
   <dialog id="rename-project-dialog" aria-labelledby="rename-project-title">
