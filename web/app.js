@@ -2127,13 +2127,18 @@ function cancelBranchLink() {
   requestAnimationFrame(retract);
 }
 
+function canTargetBranch({ node, element }) {
+  return isVisible(node.id) && !element.hidden && !element.dataset.imagePending &&
+    node.id !== branchLink.from && !photoOwner(node) && !(branchLink.workbench && node.draft) &&
+    !edgeBetween(branchLink.from, node.id);
+}
+
 function branchTarget(point) {
   const previous = branchLink.target;
   let best = null, score = Infinity;
   for (const item of nodes.values()) {
+    if (!canTargetBranch(item)) continue;
     const id = item.node.id;
-    if (!isVisible(id) || item.element.hidden || item.element.dataset.imagePending ||
-        id === branchLink.from || photoOwner(item.node) || edgeBetween(branchLink.from, id)) continue;
     const dx = Math.abs(point.x - item.node.x), dy = Math.abs(point.y - item.node.y);
     const distance = Math.hypot(Math.max(0, dx - item.width / 2), Math.max(0, dy - item.height / 2)) * view.scale;
     if (distance > (id === previous ? 48 : 36)) continue;
@@ -2143,6 +2148,12 @@ function branchTarget(point) {
     if (rank < score) { best = item; score = rank; }
   }
   return best;
+}
+
+function workbenchBranchTarget(id, point) {
+  if (!id) return branchTarget(point) ?? null;
+  const item = nodes.get(id);
+  return item && canTargetBranch(item) ? item : null;
 }
 
 function aimBranch(point, item = branchTarget(point)) {
@@ -2175,7 +2186,7 @@ function finishBranchLink(id, point) {
   const link = branchLink;
   const parent = byId(link?.from);
   if (!parent) { branchLink = null; return; }
-  const item = link.workbench ? nodes.get(id) : branchTarget(point) ?? nodes.get(id);
+  const item = link.workbench ? workbenchBranchTarget(id, point) : branchTarget(point) ?? nodes.get(id);
   id = item?.node.id;
   if (!id && !link.workbench) {
     const position = branchDraftPlacement(parent, point, link.draftSize, link.side);
@@ -2184,8 +2195,7 @@ function finishBranchLink(id, point) {
     createNode(position.x, position.y, { parent, placedSide: link.side, frameSize: link.frameSize });
     return;
   }
-  const unavailable = link.workbench && item && (item.node.draft || photoOwner(item.node) || item.element.dataset.imagePending);
-  if (!id || id === link.from || unavailable || edgeBetween(link.from, id)) {
+  if (!id || id === link.from || edgeBetween(link.from, id)) {
     cancelBranchLink();
     draw();
     return;
@@ -2294,7 +2304,9 @@ board.addEventListener('pointermove', event => {
     return;
   }
   if (drag?.moved) return;
-  aimBranch(worldPoint(event));
+  const point = worldPoint(event);
+  if (branchLink.workbench) aimBranch(point, workbenchBranchTarget(pointerNodeId(event), point));
+  else aimBranch(point);
   draw();
 });
 
