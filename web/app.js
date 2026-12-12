@@ -1612,13 +1612,19 @@ function drawNodeContact({ node, width, height }, scale, theme) {
   const pen = surfacePen;
   const pressure = drag?.moved && drag.node === node ? .45 : 1;
   const outline = attachment ? 0 : theme?.outline ?? 1.6;
+  const bottomShadow = !attachment && theme === themes.brutalist;
   pen.save();
   pen.lineJoin = 'round';
   pen.strokeStyle = theme?.text ?? (canvasPaper() === 'dark' ? '#0e0d11' : '#302823');
   const offset = shadow * scale;
-  outlineNode(shape, x + offset, y + offset + .65, w, h, attachment ? 2 : 0, pen);
+  if (bottomShadow && (shape === 'rect' || shape === 'triangle')) {
+    pen.beginPath();
+    pen.rect(x - w / 2 - 6, y + h / 2 - nodeOutlineInsetY, w + 12, offset + 10);
+    pen.clip();
+  }
+  outlineNode(shape, x + (bottomShadow ? 0 : offset), y + offset + .65, w, h, attachment ? 2 : 0, pen);
   // Seat the underside against the surface, just outside its existing shadow.
-  for (const [rim, opacity] of [[4.6, .045], [2.6, .17]]) {
+  for (const [rim, opacity] of bottomShadow ? [[2.6, .17]] : [[4.6, .045], [2.6, .17]]) {
     pen.globalAlpha = opacity * pressure;
     pen.lineWidth = outline * scale + rim;
     pen.stroke();
@@ -1693,6 +1699,7 @@ function drawNode({ node, width, height }) {
   const { x, y } = node;
   const paint = nodePaint(node);
   const theme = selectedTheme();
+  const brutalist = theme === themes.brutalist;
   const active = node.id === selected || multiple.has(node.id) || (drag?.target === node.id && drag.node?.media?.kind !== 'image') || branchLink?.target === node.id;
   const branch = branchNodes.has(node.id);
   const underline = y + height * .33;
@@ -1711,12 +1718,13 @@ function drawNode({ node, width, height }) {
     }
     if (theme?.shadow && paint.shape !== 'plain') {
       ctx.fillStyle = paint.shadow;
-      outlineNode(paint.shape, x + theme.shadow, y + theme.shadow, width, height);
+      outlineNode(paint.shape, x + (brutalist ? 0 : theme.shadow), y + theme.shadow, width, height);
       ctx.fill();
     }
     if (paint.fill === 'solid') {
       ctx.fillStyle = nodeSurface(theme, paint, node, width, height);
-      ctx.globalAlpha = theme?.fillOpacity ?? (canvasPaper() === 'dark' ? .24 : .45);
+      // The shadow must not show through the face as a second color.
+      ctx.globalAlpha = brutalist ? 1 : theme?.fillOpacity ?? (canvasPaper() === 'dark' ? .24 : .45);
       outlineNode(paint.shape, x, y, width, height);
       ctx.fill();
       ctx.globalAlpha = 1;
@@ -1808,7 +1816,7 @@ function drawNode({ node, width, height }) {
   } else if (active) {
     const drift = theme?.rough === false ? 0 : roughness(node.id);
     ctx.strokeStyle = theme?.selection ?? theme?.ink[1] ?? '#e6ad2c';
-    for (const distance of [3, 5]) {
+    for (const distance of brutalist ? [5] : [3, 5]) {
       ctx.globalAlpha = distance === 3 ? .88 : .3;
       ctx.lineWidth = distance === 3 ? 1.95 : 1.35;
       ctx.shadowColor = distance === 3 ? theme?.selection ?? '#ab761d42' : 'transparent';
