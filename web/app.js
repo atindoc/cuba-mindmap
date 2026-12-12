@@ -1238,6 +1238,7 @@ const shapePolygons = {
   parallelogram: [[-.64, -1], [1, -1], [.64, 1], [-1, 1]],
   trapezoid: [[-.58, -1], [.58, -1], [1, 1], [-1, 1]],
 };
+const DEFAULT_WORKBENCH_SHAPE = 'rect';
 const workbenchShapes = {
   rect: '矩形', round: '圆角', capsule: '胶囊', ellipse: '椭圆', diamond: '菱形',
   triangle: '三角形', invertedTriangle: '倒三角', pentagon: '五边形', hexagon: '六边形',
@@ -2658,20 +2659,17 @@ function newNodeFrame(frameSize, shape = workbenchChoices.shape) {
 
 function createNode(x, y, {
   parent = null, returnId = parent?.id, placedSide = null, frameSize = siblingFrame(parent),
-  shape = workbenchChoices.shape, title = '',
+  shape = workbenchChoices.shape, placeholder = '',
   color = nextNodeColor(parent, childNodes(parent).at(-1) ?? parent ?? map.nodes.at(-1)),
 } = {}) {
-  const node = { id: uid(), x, y, title, color, ...newNodeFrame(frameSize, shape) };
+  const node = { id: uid(), x, y, title: '', color, ...newNodeFrame(frameSize, shape) };
   map.nodes.push(node);
   if (parent) {
     const edge = connect(parent.id, node.id, true);
     if (placedSide) Object.assign(edge, { startSide: placedSide, startPort: [placedSide, 0], startPortPinned: true });
   }
   selectNode(node.id);
-  if (title) {
-    persist();
-    focusBoard();
-  } else startTitle(node, true, Boolean(placedSide), returnId);
+  startTitle(node, true, Boolean(placedSide), returnId, placeholder);
 }
 
 function childDirection(node, children) {
@@ -3067,7 +3065,7 @@ const codeContentObserver = new ResizeObserver(() => {
 codeContentObserver.observe(codePreviewContent);
 codeContentObserver.observe(codePreviewHighlight.firstElementChild);
 
-function startTitle(node, draft = false, renameOnly = false, returnId) {
+function startTitle(node, draft = false, renameOnly = false, returnId, placeholder = '') {
   const item = nodes.get(node.id);
   if (!item || edit) return;
   if (isSticky(node)) { openSticky(node); return; }
@@ -3080,6 +3078,7 @@ function startTitle(node, draft = false, renameOnly = false, returnId) {
   input.rows = 1;
   input.maxLength = 220;
   input.value = node.title;
+  if (placeholder) input.placeholder = placeholder;
   input.spellcheck = false;
   edit = { id: node.id, type: 'node', input, draft, renameOnly, returnId };
   item.element.classList.add('editing');
@@ -3380,6 +3379,12 @@ function renderWorkbenchPanel() {
       const option = workbenchButton(label, shape, workbenchChoices.shape, chooseWorkbenchValue);
       option.dataset.shape = shape;
       option.title = '拖到画布新建' + label;
+      if (shape === DEFAULT_WORKBENCH_SHAPE) {
+        const mark = document.createElement('small');
+        mark.className = 'workbench-default-shape';
+        mark.textContent = '默认形状';
+        option.append(mark);
+      }
       const sample = document.createElement('canvas');
       sample.width = 48;
       sample.height = 38;
@@ -3440,7 +3445,7 @@ function finishShapeDrag(event) {
   if (point) {
     finishEdit();
     clearMultiple();
-    createNode(point.x, point.y, { shape, title: item.node.title, color: item.node.color });
+    createNode(point.x, point.y, { shape, placeholder: '等待输入', color: item.node.color });
   } else draw();
 }
 
@@ -3454,9 +3459,9 @@ window.addEventListener('pointermove', event => {
   if (!shapeDrag.item) {
     if (Math.hypot(event.clientX - shapeDrag.x, event.clientY - shapeDrag.y) < 7) return;
     const { shape } = shapeDrag;
-    const node = { title: workbenchShapes[shape], color: nextNodeColor(null, map.nodes.at(-1)),
+    const node = { title: '', color: nextNodeColor(null, map.nodes.at(-1)),
       ...newNodeFrame(siblingFrame(null), shape) };
-    shapeDrag.item = { node, ...measure(node) };
+    shapeDrag.item = { node, ...measure(node, '') };
     workbenchPanel.setPointerCapture(event.pointerId);
   }
   const point = shapeDropPoint(event);
@@ -3753,9 +3758,11 @@ board.addEventListener('click', event => {
 });
 
 board.addEventListener('dblclick', event => {
-  if (preventClick || strokeBlocksClick || workbenchMode || branchLink || event.target.closest(controls)) return;
+  const useDefaultShape = workbenchMode === 'shape' && workbenchChoices.shape === null;
+  if (preventClick || strokeBlocksClick || (workbenchMode && !useDefaultShape) ||
+      branchLink || event.target.closest(controls)) return;
   const id = event.target.closest('[data-node]')?.dataset.node;
-  if (isEmptyDraft(id)) return;
+  if (isEmptyDraft(id) || (useDefaultShape && id)) return;
   if (id) {
     finishEdit(false, false, true);
     const node = byId(id);
@@ -3768,14 +3775,22 @@ board.addEventListener('dblclick', event => {
   else if (!selectionMode) {
     const edge = event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event);
     if (edge) {
+      if (useDefaultShape) return;
       removeEdge(edge);
       focusBoard();
       return;
     }
     const { x, y } = worldPoint(event);
-    createNode(x, y);
+    createNode(x, y, { shape: useDefaultShape ? DEFAULT_WORKBENCH_SHAPE : workbenchChoices.shape });
   }
 });
+document.addEventListener('contextmenu', event => {
+  if (workbenchToggle.getAttribute('aria-expanded') !== 'true') return;
+  event.preventDefault();
+  event.stopPropagation();
+  setWorkbenchOpen(false);
+  if (!edit) focusBoard();
+}, true);
 board.addEventListener('contextmenu', event => {
   if (branchLink) {
     event.preventDefault();

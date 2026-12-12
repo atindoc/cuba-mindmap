@@ -127,6 +127,7 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 .workbench-shapes button { display: grid; place-items: center; gap: 1px; min-width: 0; cursor: grab; touch-action: pan-y; }
 .workbench-shapes button:active { cursor: grabbing; }
 .workbench-shapes canvas { width: 24px; height: 19px; pointer-events: none; }
+.workbench-default-shape { font-size: 10px; color: var(--muted); }
 .workbench-pen-kinds button { display: grid; place-items: center; }
 .workbench-pen-kinds svg { width: 22px; height: 22px; pointer-events: none; }
 .workbench-colors { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; align-items: center; }
