@@ -3428,12 +3428,6 @@ function renderWorkbenchPanel() {
       const option = workbenchButton(label, shape, workbenchChoices.shape, chooseWorkbenchValue);
       option.dataset.shape = shape;
       option.title = '拖到画布新建' + label;
-      if (shape === DEFAULT_WORKBENCH_SHAPE) {
-        const mark = document.createElement('small');
-        mark.className = 'workbench-default-shape';
-        mark.textContent = '默认形状';
-        option.append(mark);
-      }
       const sample = document.createElement('canvas');
       sample.width = 48;
       sample.height = 38;
@@ -3817,6 +3811,7 @@ board.addEventListener('click', event => {
     focusBoard();
     return;
   }
+  if (isEmptyDraft(id)) return;
   if (workbenchMode) {
     if (workbenchMode === 'pen' || workbenchMode === 'arrow') return;
     const edgeId = !id && workbenchMode === 'color' && (event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event));
@@ -3832,7 +3827,6 @@ board.addEventListener('click', event => {
   }
   if (menuSelection) closeSubmenu('selection-choices', 'selection-menu');
   menu.open = false;
-  if (isEmptyDraft(id)) return;
   const edge = event.target.closest('[data-edge]')?.dataset.edge ?? (!id && !selectionMode ? edgeAt(event) : null);
   if (branchLink) {
     finishBranchLink(id, worldPoint(event));
@@ -4153,6 +4147,7 @@ board.addEventListener('pointerdown', event => {
   if (workbenchMode && !selectingStroke && event.button === 0) {
     if (event.target.closest(controls) && !event.target.closest('.sticky-band')) return;
     event.preventDefault();
+    if (isEmptyDraft(event.target.closest('[data-node]')?.dataset.node)) return;
     focusBoard();
     if ((workbenchMode === 'pen' || workbenchMode === 'arrow') && !liveStroke) startStroke(event);
     return;

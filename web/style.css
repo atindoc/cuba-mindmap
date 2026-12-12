@@ -129,7 +129,6 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 .workbench-shapes button { display: grid; place-items: center; gap: 1px; min-width: 0; cursor: grab; touch-action: pan-y; }
 .workbench-shapes button:active { cursor: grabbing; }
 .workbench-shapes canvas { width: 24px; height: 19px; pointer-events: none; }
-.workbench-default-shape { font-size: 10px; color: var(--muted); }
 .workbench-pen-kinds button { display: grid; place-items: center; }
 .workbench-flat-brush { grid-row: 2; grid-column: 1; }
 .workbench-pen-kinds svg { width: 22px; height: 22px; pointer-events: none; }
@@ -724,7 +723,8 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 /* Code drafts must measure as wide as their longest source line, so the
    preview never wraps and destroys the indentation. */
 .map-node.label-probe.code-draft { max-width: none; }
-.map-node:not(.media) > :is(span,.node-input) { width: var(--label-width); max-width: 100%; }
+.map-node:not(.media) > span { width: var(--label-width); max-width: 100%; }
+.map-node:not(.media) > .node-input { width: max(2em, calc(var(--label-width) + 4px)); max-width: 100%; }
 .map-node[data-triangle-label] { padding-block: 0; }
 .map-node[data-triangle-label] > :is(span, .node-input) { translate: 0 var(--triangle-label-offset); }
 .node-input { letter-spacing: inherit; overflow-wrap: anywhere; }
