@@ -1604,6 +1604,7 @@ function drawArrow(edge, { endX, endY, tx, ty, endLead }) {
 
 const nodeOutlineInsetY = 3;
 const nodeLiftOffset = 2.5;
+const nodeLiftHeight = 4;
 
 function nodeIsActive(node) {
   return node.id === selected || multiple.has(node.id) ||
@@ -1624,14 +1625,14 @@ function outlineNode(shape, x, y, width, height, extra = 0, pen = ctx) {
     shape === 'rect' ? 1 : [8, 10, 7, 9]);
 }
 
-function drawNodeContact({ node, width, height }, scale, theme) {
+function drawNodeContact({ node, width, height }, { scale, lift }, paint, theme) {
   if (node.draft || isInkNode(node) || node.media?.kind === 'image' || theme?.glow || theme?.pipe) return;
   const attachment = !isShapeableNode(node);
-  const shape = attachment ? 'round' : nodePaint(node).shape;
+  const shape = attachment ? 'round' : paint.shape;
   if (shape === 'underline' || shape === 'plain') return;
   const { x, y } = node;
   const brutalist = !attachment && theme === themes.brutalist;
-  const shadow = attachment ? 0 : (theme?.shadow ?? 0) + (brutalist && nodeIsActive(node) ? nodeLiftOffset : 0);
+  const shadow = attachment ? 0 : (theme?.shadow ?? 0) + lift * nodeLiftOffset;
   const w = width * scale, h = height * scale;
   const reach = (Math.max(w, h) / 2 + shadow * scale + 6) * view.scale;
   const screenX = view.x + x * view.scale, screenY = view.y + y * view.scale;
@@ -1718,14 +1719,10 @@ function nodeSurface(theme, paint, node, width, height) {
   return paint.brush;
 }
 
-function drawNode({ node, width, height }) {
+function drawNode({ node, width, height }, { scale, lift }, paint, theme, liftable) {
   const { x, y } = node;
-  const paint = nodePaint(node);
-  const theme = selectedTheme();
   const brutalist = theme === themes.brutalist;
   const active = nodeIsActive(node);
-  const raised = active && brutalist && !node.draft && isShapeableNode(node) &&
-    paint.shape !== 'plain' && paint.shape !== 'underline';
   const branch = branchNodes.has(node.id);
   const underline = y + height * .33;
   const left = x - width * .44, right = x + width * .44;
@@ -1742,12 +1739,12 @@ function drawNode({ node, width, height }) {
       ctx.globalAlpha = 1;
     }
     if (theme?.shadow && paint.shape !== 'plain') {
-      // Increase the distance to the shadow while keeping the face on its anchors.
-      const offset = theme.shadow + (raised ? nodeLiftOffset : 0);
+      const offset = theme.shadow + lift * nodeLiftOffset;
       ctx.fillStyle = paint.shadow;
       outlineNode(paint.shape, x + offset, y + offset, width, height);
       ctx.fill();
     }
+    if (lift) ctx.translate(0, -nodeLiftHeight * lift / scale);
     if (paint.fill === 'solid') {
       ctx.fillStyle = nodeSurface(theme, paint, node, width, height);
       // The shadow must not show through the face as a second color.
@@ -1840,7 +1837,7 @@ function drawNode({ node, width, height }) {
     ctx.restore();
   } else if (active && (node.content?.web || node.media?.kind === 'image' || node.content?.code || isTextCard(node) || isSticky(node))) {
     // Attachments paint selection on their own frames, at their displayed scale.
-  } else if (active && !raised) {
+  } else if (active && !liftable) {
     const drift = theme?.rough === false ? 0 : roughness(node.id);
     ctx.strokeStyle = theme?.selection ?? theme?.ink[1] ?? '#e6ad2c';
     for (const distance of brutalist ? [5] : [3, 5]) {
@@ -1891,25 +1888,32 @@ function edgeAt(event) {
   return found;
 }
 
-const dropFeedback = new Map();
+const nodeFeedback = new WeakMap();
+const restingNode = { scale: 1, lift: 0 };
 let feedbackFrame = 0;
-function dropTargetScale(item) {
+function nodeMotion(item, liftable) {
   const id = item.node.id;
-  const hovered = drag?.target === id;
-  let state = dropFeedback.get(id);
-  if (!hovered && !state) return 1;
+  const lift = liftable && (id === selected || multiple.has(id)) ? 1 : 0;
+  const scale = drag?.target === id ? 1.065 : 1 + lift * .02;
+  let state = nodeFeedback.get(item);
+  if (scale === 1 && !state) return restingNode;
   const now = performance.now();
   if (!state) {
-    state = { from: 1, to: 1, start: now, scale: 1 };
-    dropFeedback.set(id, state);
+    state = { from: restingNode, to: restingNode, current: restingNode, start: now };
+    nodeFeedback.set(item, state);
   }
-  const target = hovered ? 1.065 : 1;
-  if (target !== state.to) Object.assign(state, { from: state.scale, to: target, start: now });
+  if (scale !== state.to.scale || lift !== state.to.lift) {
+    Object.assign(state, { from: state.current, to: { scale, lift }, start: now });
+  }
   const t = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : Math.min(1, (now - state.start) / 150);
-  state.scale = state.to + (state.from - state.to) * (1 - t) ** 3;
+  const remaining = (1 - t) ** 3;
+  state.current = {
+    scale: scale + (state.from.scale - scale) * remaining,
+    lift: lift + (state.from.lift - lift) * remaining,
+  };
   if (t < 1 && !feedbackFrame) feedbackFrame = requestAnimationFrame(() => { feedbackFrame = 0; draw(); });
-  if (t === 1 && !hovered) dropFeedback.delete(id);
-  return state.scale;
+  if (t === 1 && scale === 1) nodeFeedback.delete(item);
+  return state.current;
 }
 
 function draw() {
@@ -1937,8 +1941,13 @@ function draw() {
   }
   for (const item of nodes.values()) {
     if (!isVisible(item.node.id) || photoOwner(item.node) || item.element.dataset.imagePending) continue;
-    const scale = dropTargetScale(item);
-    drawNodeContact(item, scale, theme);
+    const paint = nodePaint(item.node);
+    const liftable = theme === themes.brutalist && !item.node.draft && isShapeableNode(item.node) &&
+      paint.shape !== 'plain' && paint.shape !== 'underline';
+    const motion = nodeMotion(item, liftable);
+    const { scale, lift } = motion;
+    item.lift = lift * nodeLiftHeight;
+    drawNodeContact(item, motion, paint, theme);
     item.element.style.scale = scale === 1 ? '' : String(scale);
     ctx.save();
     if (isInkNode(item.node)) {
@@ -1951,7 +1960,7 @@ function draw() {
       ctx.scale(scale, scale);
       ctx.translate(-item.node.x, -item.node.y);
     }
-    drawNode(item);
+    drawNode(item, motion, paint, theme, liftable);
     ctx.restore();
   }
   if (branchLink || returningBranch) drawBranchGuide(branchLink ?? returningBranch);
@@ -2411,7 +2420,8 @@ function layoutPhotos() {
     item.element.classList.toggle('attachment-selected', isResizableAttachment(item) &&
       (item.node.id === selected || multiple.has(item.node.id)));
     item.element.classList.toggle('code-previewed', previewed);
-    item.element.style.translate = collected && previewed ? '0 -' + codePreviewLift + 'px' : '';
+    const lift = collected ? previewed ? codePreviewLift : 0 : item.lift;
+    item.element.style.translate = lift ? '0 -' + lift + 'px' : '';
     if (collected && code) {
       item.element.setAttribute('aria-controls', codePreview.id);
       item.element.setAttribute('aria-expanded', String(previewed));
