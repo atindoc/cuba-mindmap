@@ -23,7 +23,7 @@ const icons = {
   finePen: '<path d="M7 17 5 20l3-2L20 6l-2-2ZM16 6l2 2"/>',
   paintBrush: '<path d="M9 13 18 4a1.4 1.4 0 0 1 2 2l-9 9m0 0c1 2 0 5-7 5 1.4-1 1.4-3.3 2-4.5 1-2 3.5-2.6 5-.5Z"/>',
   arrow: '<path d="M3 12h17m-6-6 6 6-6 6"/>',
-  flatBrush: '<path transform="rotate(38 12 12)" d="M5 4h14v6H5zM6 10v3h12v-3m-8 3v6a2 2 0 0 0 4 0v-6M8 4v3m8-3v3"/>',
+  flatBrush: '<path transform="rotate(42 12 12)" d="M5 4h14v8H5zM5 9h14M9 4v3m3-3v3m3-3v3M10.5 12v8a1.5 1.5 0 0 0 3 0v-8"/>',
   highlighter: '<path d="m8 12 9-9 4 4-9 9Zm0 0-3 3 4 4 3-3m-7-1-2 4h6M3 21h7"/>',
   scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 12 12M8 16 20 4"/>',
   focusView: '<path fill="currentColor" stroke="none" d="M18.8 5.4C15.6 2.9 10.3 3 6.8 5.7 2.9 8.7 2.7 14.4 5.9 18 9 21.6 15.1 21.7 18.7 18.3 21.4 15.7 22 11.5 19.9 8.7 21.3 12.3 19.2 16.2 16.5 18 13.2 20.2 8.9 19.2 6.7 16.2 4.3 12.9 5.2 8.9 8.1 6.6 11.1 4.2 15.4 4 18.8 5.4Z"/>',
@@ -1279,7 +1279,7 @@ const workbenchColors = [
   ['叶绿', '#2ccd73'], ['湖蓝', '#1ebdca'], ['群青', '#3484e0'], ['葡萄紫', '#b358ca'],
 ];
 const arrowInk = '#242527';
-let arrowStyle = 'solid', arrowWidth = 4;
+let arrowWidth = 4;
 const arrowWidthOptions = { min: 2, max: 16, step: 1 };
 const penWidths = Object.fromEntries(Object.entries(penKinds).map(([value, kind]) => [value, kind.defaultWidth]));
 const workbenchChoices = { pen: '#242527', arrow: null, shape: null, color: null };
@@ -3309,14 +3309,14 @@ function setNodeFont(element, font) {
   else element.style.removeProperty('--workbench-font');
 }
 
-function positionArrowClose() {
-  if (workbenchPanel.hidden || workbenchPanel.dataset.tool !== 'arrow') return;
+function positionWorkbenchClose() {
+  if (workbenchPanel.hidden || workbenchPanel.dataset.tool === 'color') return;
   const center = workbenchPanel.offsetLeft + workbenchPanel.offsetWidth / 2;
-  workbench.style.setProperty('--workbench-arrow-close-x', (center - 10) + 'px');
-  workbench.style.setProperty('--workbench-arrow-close-y', (workbenchPanel.offsetHeight / 2 + 18) + 'px');
+  workbench.style.setProperty('--workbench-panel-close-x', (center - 10) + 'px');
+  workbench.style.setProperty('--workbench-panel-close-y', (workbenchPanel.offsetHeight / 2 + 18) + 'px');
 }
 
-new ResizeObserver(positionArrowClose).observe(workbenchPanel);
+new ResizeObserver(positionWorkbenchClose).observe(workbenchPanel);
 let workbenchToggleMotion = null;
 
 function setWorkbenchOpen(open) {
@@ -3331,7 +3331,7 @@ function setWorkbenchOpen(open) {
 }
 
 function activeWorkbenchMode() {
-  return workbenchMode && (workbenchMode === 'arrow' || workbenchChoices[workbenchMode] !== null) ? workbenchMode : '';
+  return workbenchMode && workbenchChoices[workbenchMode] !== null ? workbenchMode : '';
 }
 
 function setWorkbenchMode(mode, previousTransform = getComputedStyle(workbenchToggle).transform) {
@@ -3354,7 +3354,7 @@ function setWorkbenchMode(mode, previousTransform = getComputedStyle(workbenchTo
     button.setAttribute('aria-pressed', String(button.dataset.tool === mode));
   }
   renderWorkbenchPanel();
-  positionArrowClose();
+  positionWorkbenchClose();
   workbenchToggleMotion?.cancel();
   const transform = getComputedStyle(workbenchToggle).transform;
   if (previousTransform !== transform && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -3391,12 +3391,12 @@ function workbenchGroup(label, className = '') {
 }
 
 function chooseWorkbenchValue(value) {
-  if (workbenchMode !== 'shape') {
-    workbenchChoices[workbenchMode] = value;
-    return;
+  if (workbenchMode === 'shape' || workbenchMode === 'arrow') {
+    value = workbenchChoices[workbenchMode] === value ? null : value;
   }
-  const shape = workbenchChoices.shape === value ? null : value;
-  workbenchChoices.shape = shape;
+  workbenchChoices[workbenchMode] = value;
+  if (workbenchMode !== 'shape') return;
+  const shape = value;
   try {
     if (shape) localStorage.setItem(WORKBENCH_SHAPE, shape);
     else localStorage.removeItem(WORKBENCH_SHAPE);
@@ -3449,23 +3449,16 @@ function renderStrokeWidth(mode) {
   more.textContent = '+';
   less.setAttribute('aria-label', '减小粗细');
   more.setAttribute('aria-label', '增大粗细');
-  const preview = document.createElement('div');
   const sample = document.createElement('i');
   sample.style.background = arrow ? arrowInk : workbenchChoices.pen;
   sample.style.opacity = arrow ? 1 : penOpacity(penKind, workbenchChoices.pen);
   const size = document.createElement('output');
   size.setAttribute('aria-live', 'polite');
-  preview.append(sample, size);
-  widths.append(less, preview, more);
+  widths.append(less, sample, size, more);
   function update(delta = 0) {
     const width = clamp((arrow ? arrowWidth : penWidths[penKind]) + delta, min, max);
-    if (arrow) {
-      arrowWidth = width;
-      if (delta) {
-        applyWorkbenchArrow(edgeById(activeEdge));
-        draw();
-      }
-    } else penWidths[penKind] = width;
+    if (arrow) arrowWidth = width;
+    else penWidths[penKind] = width;
     sample.style.height = (2 + (width - min) / (max - min) * 12) + 'px';
     size.value = width + ' px';
     less.disabled = width === min;
@@ -3499,11 +3492,7 @@ function renderWorkbenchPanel() {
   } else if (mode === 'arrow') {
     const styles = workbenchGroup('箭头线型', 'workbench-arrow-styles');
     for (const [style, { label, dots }] of Object.entries(arrowStyles)) {
-      const option = workbenchButton('', style, arrowStyle, value => {
-        arrowStyle = value;
-        applyWorkbenchArrow(edgeById(activeEdge));
-        draw();
-      });
+      const option = workbenchButton('', style, workbenchChoices.arrow, chooseWorkbenchValue);
       const shaft = dots.length
         ? dots.map(x => '<circle cx="' + x + '" cy="9" r="1" fill="currentColor" stroke="none"/>').join('')
         : '<path d="M4 9h20"/>';
@@ -3539,6 +3528,7 @@ function renderWorkbenchPanel() {
 }
 
 function applyWorkbenchArrow(edge) {
+  const arrowStyle = workbenchChoices.arrow;
   if (!edge || (edge.appearance?.arrowStyle === arrowStyle && edge.appearance.arrowWidth === arrowWidth)) return;
   edge.appearance ??= {};
   Object.assign(edge.appearance, { arrowStyle, arrowWidth });
@@ -3992,11 +3982,11 @@ board.addEventListener('click', event => {
 });
 
 board.addEventListener('dblclick', event => {
-  const useDefaultShape = workbenchMode === 'shape' && workbenchChoices.shape === null;
-  if (preventClick || strokeBlocksClick || activeWorkbenchMode() ||
+  const mode = activeWorkbenchMode();
+  if (preventClick || strokeBlocksClick || (mode && mode !== 'shape') ||
       branchLink || event.target.closest(controls)) return;
   const id = pointerNodeId(event);
-  if (isEmptyDraft(id)) return;
+  if (isEmptyDraft(id) || (id && mode === 'shape')) return;
   if (id) {
     finishEdit(false, false, true);
     const node = byId(id);
@@ -4009,12 +3999,14 @@ board.addEventListener('dblclick', event => {
   else if (!selectionMode) {
     const edge = event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event);
     if (edge) {
+      if (mode === 'shape') return;
       removeEdge(edge);
       focusBoard();
       return;
     }
     const { x, y } = worldPoint(event);
-    createNode(x, y, { shape: useDefaultShape ? DEFAULT_WORKBENCH_SHAPE : workbenchChoices.shape });
+    const shape = workbenchChoices.shape ?? (workbenchMode === 'shape' ? DEFAULT_WORKBENCH_SHAPE : null);
+    createNode(x, y, { shape });
   }
 });
 let draftCanceledByRightClick = false;
