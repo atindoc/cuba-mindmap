@@ -4314,18 +4314,20 @@ board.addEventListener('pointerdown', event => {
   const mode = activeWorkbenchMode();
   const drawingTool = mode === 'pen';
   const selectingStroke = drawingTool && (event.ctrlKey || event.metaKey);
-  if (mode && !selectingStroke && event.button === 0) {
+  const id = pointerNodeId(event);
+  const stylingNode = id && (mode === 'color' || mode === 'shape');
+  if (mode && !selectingStroke && !stylingNode && event.button === 0) {
     if (event.target.closest(controls) && !event.target.closest('.sticky-band')) return;
     event.preventDefault();
-    if (isEmptyDraft(event.target.closest('[data-node]')?.dataset.node)) return;
+    if (isEmptyDraft(id)) return;
     focusBoard();
     if (drawingTool && !liveStroke) startStroke(event);
     return;
   }
-  const handle = !resizeFrame.hidden && event.target.closest('#node-resize-frame [data-side]');
-  const attachmentHit = attachmentResizeHit(event);
+  const handle = mode || resizeFrame.hidden ? null : event.target.closest('#node-resize-frame [data-side]');
+  const attachmentHit = mode ? null : attachmentResizeHit(event);
   const side = attachmentHit?.side || handle?.dataset.side ||
-    (!(event.shiftKey || event.ctrlKey || event.metaKey) && contourSide(event));
+    (!mode && !(event.shiftKey || event.ctrlKey || event.metaKey) && contourSide(event));
   if (side && event.button === 0) {
     const item = nodes.get(selected);
     if (!item) return;
@@ -4341,11 +4343,10 @@ board.addEventListener('pointerdown', event => {
     drawResizeFrame();
     return;
   }
-  const id = pointerNodeId(event);
   const draftTitle = isEmptyDraft(id);
   if (event.target.closest(controls) && !(draftTitle && event.target === edit.input) &&
       !(event.target.closest('.sticky-band') && (selectionMode || event.shiftKey || event.ctrlKey || event.metaKey))) return;
-  if (!draftTitle && event.button === 0 && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+  if (!mode && !draftTitle && event.button === 0 && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
     const edge = edgeById(event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event));
     const geometry = edge && edgeGeometry(edge);
     if (geometry) {
