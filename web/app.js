@@ -129,7 +129,7 @@ const penKinds = {
   pen: { label: '细笔', icon: 'finePen', min: 2, max: 11, step: 1, defaultWidth: 4, opacity: 1 },
   brush: { label: '画刷', icon: 'paintBrush', min: 4, max: 22, step: 2, defaultWidth: 8, opacity: .82 },
   marker: { label: '荧光笔', icon: 'highlighter', min: 8, max: 32, step: 2, defaultWidth: 14, opacity: .32 },
-  flat: { label: '油漆刷', icon: 'flatBrush', min: 4, max: 32, step: 2, defaultWidth: 12, opacity: 1 },
+  flat: { label: '油漆刷', icon: 'flatBrush', min: 4, max: 32, step: 2, defaultWidth: 12, opacity: .73 },
 };
 const arrowStyles = {
   solid: { label: '实线箭头', dots: [], spacing: 0 },
@@ -3357,6 +3357,7 @@ function setWorkbenchOpen(open) {
 }
 
 function activeWorkbenchMode() {
+  if (workbenchMode === 'pen') return penKind ? 'pen' : '';
   return workbenchMode && workbenchChoices[workbenchMode] !== null ? workbenchMode : '';
 }
 
@@ -3495,14 +3496,17 @@ function renderWorkbenchPanel() {
   if (mode === 'pen') {
     const kinds = workbenchGroup('笔型', 'workbench-pen-kinds');
     for (const [kind, { label, icon: glyph }] of Object.entries(penKinds)) {
-      const option = workbenchButton('', kind, penKind, value => { penKind = value; });
+      const option = workbenchButton('', kind, penKind, value => {
+        if (liveStroke) endStroke(null, true);
+        penKind = penKind === value ? null : value;
+      });
       option.innerHTML = icon(glyph);
       option.setAttribute('aria-label', label);
       option.title = label;
       if (kind === 'flat') option.classList.add('workbench-flat-brush');
       kinds.append(option);
     }
-    renderStrokeWidth(mode);
+    if (penKind) renderStrokeWidth(mode);
     workbenchPalette(mode);
   } else if (mode === 'arrow') {
     const styles = workbenchGroup('箭头线型', 'workbench-arrow-styles');
@@ -3712,6 +3716,50 @@ function arrowGeometry({ points, width, style }) {
   }, samples: [{ x, y, radius }, { x: endX, y: endY, radius }] };
 }
 
+function paintBristles(samples, width) {
+  const grain = new Path2D(), streaks = new Path2D();
+  const frames = [];
+  let distance = 0;
+  for (const [index, sample] of samples.entries()) {
+    const before = samples[index - 1] ?? sample, after = samples[index + 1] ?? sample;
+    distance += Math.hypot(sample.x - before.x, sample.y - before.y);
+    // Use the local direction so the bristle marks follow the curve of the stroke.
+    const dx = after.x - before.x, dy = after.y - before.y;
+    const length = Math.hypot(dx, dy) || 1;
+    frames.push({ ...sample, distance, nx: -dy / length, ny: dx / length });
+  }
+  for (const [index, offset] of [-.84, -.67, -.46, -.24, -.03, .22, .42, .62, .81].entries()) {
+    const path = index % 3 === 1 ? streaks : grain;
+    const start = width * (index % 4) * .08;
+    const end = distance - width * ((index * 3) % 5) * .12;
+    if (end <= start) continue;
+    let previous = null;
+    const pointAt = (before, after, position) => {
+      const span = after.distance - before.distance;
+      const t = (position - before.distance) / span;
+      const drift = .055 * Math.sin(position / (width * 1.8) + index * 2.4);
+      const shift = (offset + drift) * (before.radius + (after.radius - before.radius) * t);
+      return {
+        x: before.x + (after.x - before.x) * t + (before.nx + (after.nx - before.nx) * t) * shift,
+        y: before.y + (after.y - before.y) * t + (before.ny + (after.ny - before.ny) * t) * shift,
+      };
+    };
+    for (let i = 1; i < frames.length; i++) {
+      const before = frames[i - 1], after = frames[i];
+      if (after.distance <= start || before.distance >= end || after.distance === before.distance) continue;
+      if (!previous) {
+        previous = pointAt(before, after, Math.max(start, before.distance));
+        path.moveTo(previous.x, previous.y);
+      }
+      const next = pointAt(before, after, Math.min(end, after.distance));
+      path.quadraticCurveTo(previous.x, previous.y, (previous.x + next.x) / 2, (previous.y + next.y) / 2);
+      previous = next;
+    }
+    if (previous) path.lineTo(previous.x, previous.y);
+  }
+  return { grain, streaks };
+}
+
 function strokeGeometry(stroke, preview = false) {
   const cached = strokePaths.get(stroke);
   if (cached) return cached;
@@ -3730,7 +3778,7 @@ function strokeGeometry(stroke, preview = false) {
     const [x, y, pressure] = index && index < points.length - 1
       ? point.map((value, axis) => value * .6 + (before[axis] + after[axis]) * .2)
       : point;
-    const radius = width / 2 * (kind === 'marker' || kind === 'flat' ? 1 :
+    const radius = width / 2 * (kind === 'marker' ? 1 : kind === 'flat' ? .84 + pressure * .24 :
       kind === 'brush' ? .28 + pressure * 1.05 : .65 + pressure * .55);
     if (previous) {
       const length = Math.hypot(x - previous.x, y - previous.y);
@@ -3743,30 +3791,38 @@ function strokeGeometry(stroke, preview = false) {
         path.closePath();
       }
     }
-    if (kind === 'flat') path.rect(x - radius, y - radius, width, width);
-    else {
-      path.moveTo(x + radius, y);
-      path.arc(x, y, radius, 0, Math.PI * 2);
-      path.closePath();
-    }
+    path.moveTo(x + radius, y);
+    path.arc(x, y, radius, 0, Math.PI * 2);
+    path.closePath();
     previous = { x, y, radius };
-    if (!preview) samples.push(previous);
+    if (!preview || kind === 'flat') samples.push(previous);
     bounds.left = Math.min(bounds.left, x - radius);
     bounds.right = Math.max(bounds.right, x + radius);
     bounds.top = Math.min(bounds.top, y - radius);
     bounds.bottom = Math.max(bounds.bottom, y + radius);
   }
   const geometry = { path, bounds, samples };
+  if (kind === 'flat' && samples.length > 1) geometry.bristles = paintBristles(samples, width);
   if (!preview) strokePaths.set(stroke, geometry);
   return geometry;
 }
 
 function drawStroke(stroke, color = stroke.color) {
-  const { path } = strokeGeometry(stroke, stroke === liveStroke?.stroke);
+  const { path, bristles } = strokeGeometry(stroke, stroke === liveStroke?.stroke);
   ctx.save();
   ctx.globalAlpha = stroke.kind === 'arrow' ? 1 : penOpacity(stroke.kind, color);
   ctx.fillStyle = color;
   ctx.fill(path);
+  if (bristles) {
+    ctx.strokeStyle = color;
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = .30;
+    ctx.lineWidth = stroke.width * .035;
+    ctx.stroke(bristles.grain);
+    ctx.globalAlpha = .46;
+    ctx.lineWidth = stroke.width * .075;
+    ctx.stroke(bristles.streaks);
+  }
   ctx.restore();
 }
 
