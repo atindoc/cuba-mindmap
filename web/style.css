@@ -109,6 +109,13 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
   border-radius: 8px; min-height: var(--workbench-row); padding: 3px 6px; font-size: 12px; line-height: 1.2;
 }
 #workbench-tools button { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+#workbench-tools #workbench-close {
+  position: absolute; bottom: calc(100% + 6px); right: 2px;
+  display: grid; place-items: center; width: 30px; height: 30px; min-height: 0; padding: 0;
+  border: 1px solid var(--line); border-radius: 50%; background: var(--surface);
+  box-shadow: 0 2px 6px #231c1614;
+}
+#workbench-tools #workbench-close:hover { background: var(--menu-hover, #efe5d9); }
 #workbench-tools :is([data-icon], .workbench-color-icon) { width: 18px; flex: 0 0 18px; }
 .workbench-color-icon {
   height: 18px; border: 1px solid var(--line); border-radius: 50%;

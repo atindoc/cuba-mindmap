@@ -3264,6 +3264,10 @@ function setWorkbenchOpen(open) {
   setWorkbenchMode(open ? lastWorkbenchMode : '');
 }
 
+function activeWorkbenchMode() {
+  return workbenchMode && (workbenchMode === 'arrow' || workbenchChoices[workbenchMode] !== null) ? workbenchMode : '';
+}
+
 function setWorkbenchMode(mode) {
   if (liveStroke) endStroke(null, true);
   if (shapeDrag) finishShapeDrag();
@@ -3279,8 +3283,7 @@ function setWorkbenchMode(mode) {
     cancelBranchLink();
     setSelectionMode(false);
     menu.open = false;
-    board.dataset.workbench = mode;
-  } else delete board.dataset.workbench;
+  }
   for (const button of workbenchTools.querySelectorAll('[data-tool]')) {
     button.setAttribute('aria-pressed', String(button.dataset.tool === mode));
   }
@@ -3393,6 +3396,9 @@ function renderStrokeWidth(mode) {
 
 function renderWorkbenchPanel() {
   const mode = workbenchMode;
+  const active = activeWorkbenchMode();
+  if (active) board.dataset.workbench = active;
+  else delete board.dataset.workbench;
   workbenchPanel.hidden = !mode;
   workbenchPanel.dataset.tool = mode;
   workbenchPanel.replaceChildren();
@@ -3517,6 +3523,10 @@ workbenchPanel.addEventListener('lostpointercapture', finishShapeDrag);
 
 workbenchToggle.addEventListener('click', () => {
   setWorkbenchOpen(workbenchToggle.getAttribute('aria-expanded') !== 'true');
+});
+$('workbench-close').addEventListener('click', () => {
+  setWorkbenchOpen(false);
+  focusBoard();
 });
 workbenchTools.addEventListener('click', event => {
   const button = event.target.closest('[data-tool]');
@@ -3792,8 +3802,9 @@ function toggleSelection(id) {
 
 board.addEventListener('click', event => {
   if (preventClick || strokeBlocksClick) return;
+  const mode = activeWorkbenchMode();
   const band = event.target.closest('.sticky-band');
-  if (band && !workbenchMode && !branchLink && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+  if (band && !mode && !branchLink && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
     const node = byId(band.closest('[data-node]')?.dataset.node);
     if (isSticky(node) && !stickySession) {
       clearMultiple();
@@ -3805,17 +3816,17 @@ board.addEventListener('click', event => {
   }
   if (!band && event.target.closest(controls)) return;
   const id = pointerNodeId(event);
-  if ((workbenchMode === 'pen' || workbenchMode === 'arrow') && (event.ctrlKey || event.metaKey) && isInkNode(byId(id))) {
+  if ((mode === 'pen' || mode === 'arrow') && (event.ctrlKey || event.metaKey) && isInkNode(byId(id))) {
     toggleSelection(id);
     focusBoard();
     return;
   }
   if (isEmptyDraft(id)) return;
-  if (workbenchMode) {
-    if (workbenchMode === 'pen' || workbenchMode === 'arrow') return;
-    const edgeId = !id && workbenchMode === 'color' && (event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event));
+  if (mode) {
+    if (mode === 'pen' || mode === 'arrow') return;
+    const edgeId = !id && mode === 'color' && (event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event));
     const target = id ? byId(id) : edgeId ? edgeById(edgeId) : null;
-    if (target && workbenchChoices[workbenchMode] !== null) {
+    if (target) {
       clearMultiple();
       selected = id ?? null;
       activeEdge = edgeId || null;
@@ -3884,10 +3895,10 @@ board.addEventListener('click', event => {
 
 board.addEventListener('dblclick', event => {
   const useDefaultShape = workbenchMode === 'shape' && workbenchChoices.shape === null;
-  if (preventClick || strokeBlocksClick || (workbenchMode && !useDefaultShape) ||
+  if (preventClick || strokeBlocksClick || activeWorkbenchMode() ||
       branchLink || event.target.closest(controls)) return;
   const id = pointerNodeId(event);
-  if (isEmptyDraft(id) || (useDefaultShape && id)) return;
+  if (isEmptyDraft(id)) return;
   if (id) {
     finishEdit(false, false, true);
     const node = byId(id);
@@ -3900,7 +3911,6 @@ board.addEventListener('dblclick', event => {
   else if (!selectionMode) {
     const edge = event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event);
     if (edge) {
-      if (useDefaultShape) return;
       removeEdge(edge);
       focusBoard();
       return;
@@ -4078,7 +4088,7 @@ function contourSide(event) {
 }
 
 board.addEventListener('pointermove', event => {
-  if (workbenchMode || drag || edgeDrag) return;
+  if (activeWorkbenchMode() || drag || edgeDrag) return;
   const next = attachmentResizeHit(event);
   if (next?.item !== resizeHover?.item || next?.corner !== resizeHover?.corner || next?.side !== resizeHover?.side) {
     resizeHover = next;
@@ -4142,13 +4152,15 @@ board.addEventListener('pointerdown', event => {
   if (event.pointerType !== 'touch') pastePointer = { clientX: event.clientX, clientY: event.clientY };
   if (event.button !== 0 && event.button !== 1) return;
   if (branchLink || drag || edgeDrag) return;
-  const selectingStroke = (workbenchMode === 'pen' || workbenchMode === 'arrow') && (event.ctrlKey || event.metaKey);
-  if (workbenchMode && !selectingStroke && event.button === 0) {
+  const mode = activeWorkbenchMode();
+  const drawingTool = mode === 'pen' || mode === 'arrow';
+  const selectingStroke = drawingTool && (event.ctrlKey || event.metaKey);
+  if (mode && !selectingStroke && event.button === 0) {
     if (event.target.closest(controls) && !event.target.closest('.sticky-band')) return;
     event.preventDefault();
     if (isEmptyDraft(event.target.closest('[data-node]')?.dataset.node)) return;
     focusBoard();
-    if ((workbenchMode === 'pen' || workbenchMode === 'arrow') && !liveStroke) startStroke(event);
+    if (drawingTool && !liveStroke) startStroke(event);
     return;
   }
   const handle = event.target.closest('#node-resize-frame [data-side]');
