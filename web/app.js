@@ -686,11 +686,8 @@ function port(item, nx, ny, toward, arrow = false, offset) {
     const angle = Number.isFinite(offset) ? Math.asin(offset) : nx
       ? clamp(Math.atan2(aimY / ry, Math.max(.15, Math.abs(aimX) / rx)), -.51, .51)
       : clamp(Math.atan2(aimX / rx, Math.max(.15, Math.abs(aimY) / ry)), -.49, .49);
-    const localX = nx ? nx * (rx + clearance) * Math.cos(angle) : rx * Math.sin(angle);
-    const localY = ny ? ny * (ry + clearance) * Math.cos(angle) : ry * Math.sin(angle);
-    const lean = -.045;
-    x = node.x + localX * Math.cos(lean) - localY * Math.sin(lean);
-    y = node.y + localX * Math.sin(lean) + localY * Math.cos(lean);
+    x = node.x + (nx ? nx * (rx + clearance) * Math.cos(angle) : rx * Math.sin(angle));
+    y = node.y + (ny ? ny * (ry + clearance) * Math.cos(angle) : ry * Math.sin(angle));
   } else {
     const inset = node.media || node.content?.web || node.content?.code ? 0 : shape === 'underline' ? 6 : 2;
     x = node.x + nx * (width / 2 - inset + clearance) + (ny ? (offset ?? 0) * (width / 2 - 4) : 0);
@@ -958,12 +955,9 @@ function routingBox({ node, width, height }, inset = 0) {
   if (Object.hasOwn(shapePolygons, shape)) {
     box.contour = shapePolygons[shape].map(([x, y]) => ({ x: node.x + x * w, y: node.y + y * h }));
   } else if (shape === 'ellipse') {
-    const lean = -.045;
     box.contour = Array.from({ length: 28 }, (_, index) => {
       const angle = index / 28 * Math.PI * 2;
-      const x = Math.cos(angle) * w, y = Math.sin(angle) * h;
-      return { x: node.x + x * Math.cos(lean) - y * Math.sin(lean),
-        y: node.y + x * Math.sin(lean) + y * Math.cos(lean) };
+      return { x: node.x + Math.cos(angle) * w, y: node.y + Math.sin(angle) * h };
     });
   } else if (shape === 'capsule') {
     box.contour = Array.from({ length: 24 }, (_, index) => {
@@ -1614,7 +1608,7 @@ function outlineNode(shape, x, y, width, height, extra = 0, pen = ctx) {
   const w = Math.max(2, width / 2 - 2 + extra);
   const h = Math.max(2, height / 2 - nodeOutlineInsetY + extra);
   pen.beginPath();
-  if (shape === 'ellipse') pen.ellipse(x, y, w, h, -.045, 0, 2 * Math.PI);
+  if (shape === 'ellipse') pen.ellipse(x, y, w, h, 0, 0, 2 * Math.PI);
   else if (Object.hasOwn(shapePolygons, shape)) {
     const [[sx, sy], ...points] = shapePolygons[shape];
     pen.moveTo(x + sx * w, y + sy * h);
@@ -4201,35 +4195,37 @@ function drawResizeFrame() {
   if (resizeHover && resizeHover.item !== item) resizeHover = null;
   if (resizeFrameItem !== item) resizeFrameItem?.element.classList.remove('attachment-edge-active');
   resizeFrameItem = item;
-  const attachment = item?.photoBounds;
   const isAttachment = isResizableAttachment(item);
   const resize = drag?.resize;
   const grip = resize && resize.item === item ? resize : resizeHover;
-  resizeFrame.classList.toggle('attachment-resize', isAttachment);
   resizeFrame.classList.toggle('ink-resize', isInkNode(item?.node));
-  resizeFrame.hidden = !item || item.element.hidden || Boolean(item.element.dataset.imagePending) || Boolean(edit || multiple.size || selectionMode || isSticky(item.node) ||
-    branchLink || cropEdit || (photoOwner(item.node) && !attachment) || (drag?.moved && !drag.resize) ||
-    (isAttachment && !grip));
-  item?.element.classList.toggle('attachment-edge-active', isAttachment && !resizeFrame.hidden);
-  if (isAttachment && !resizeFrame.hidden) {
-    resizeFrame.dataset.resizeCorner = grip.corner;
+  const visible = item && !item.element.hidden && !item.element.dataset.imagePending && !isSticky(item.node) &&
+    !(edit || multiple.size || selectionMode || branchLink || cropEdit || (drag?.moved && !resize));
+  const attachment = item?.photoBounds;
+  const activeAttachment = Boolean(visible && isAttachment && grip && !activeWorkbenchMode() &&
+    (!photoOwner(item.node) || attachment));
+  item?.element.classList.toggle('attachment-edge-active', activeAttachment);
+  board.classList.toggle('resizing-attachment', Boolean(activeAttachment && resize));
+  if (activeAttachment) {
+    const scale = attachment ? (attachment.right - attachment.left) / item.width : 1;
+    item.element.dataset.resizeCorner = grip.corner;
+    item.element.style.setProperty('--attachment-marker-size', 4 / (view.scale * scale) + 'px');
     board.dataset.attachmentResizeSide = grip.side;
   } else delete board.dataset.attachmentResizeSide;
+  resizeFrame.hidden = !visible || isAttachment;
   if (resizeFrame.hidden) return;
-  const left = attachment?.left ?? item.node.x - item.width / 2;
-  const top = attachment?.top ?? item.node.y - item.height / 2;
-  const width = attachment ? attachment.right - left : item.width;
-  const height = attachment ? attachment.bottom - top : item.height;
+  const { node, width, height } = item;
+  const left = node.x - width / 2, top = node.y - height / 2;
   Object.assign(resizeFrame.style, {
     left: view.x + left * view.scale + 'px', top: view.y + top * view.scale + 'px',
     width: width * view.scale + 'px', height: height * view.scale + 'px',
   });
 }
 
-function attachmentBorderSide(bounds, point, scale, collected = false) {
+function attachmentBorderSide(bounds, event, collected) {
   const { left, right, top, bottom } = bounds;
-  const gap = 6 / scale;
-  const { x, y } = point;
+  const gap = 6;
+  const { clientX: x, clientY: y } = event;
   if (x < left - gap || x > right + gap || y < top - gap || y > bottom + gap) return '';
   const midX = (left + right) / 2, midY = (top + bottom) / 2;
   const vertical = y <= midY ? (Math.abs(y - top) <= gap ? 'n' : '') : (Math.abs(y - bottom) <= gap ? 's' : '');
@@ -4246,15 +4242,12 @@ function attachmentResizeHit(event) {
   const target = event.target.closest('[data-node]');
   if (target && target !== item.element) return null;
   if (!target && event.target.closest(controls) && !resizeFrame.contains(event.target)) return null;
-  const point = worldPoint(event);
-  const { x, y } = item.node;
-  const bounds = item.photoBounds ?? { left: x - item.width / 2, right: x + item.width / 2,
-    top: y - item.height / 2, bottom: y + item.height / 2 };
   const collected = Boolean(item.photoBounds);
-  const side = attachmentBorderSide(bounds, point, view.scale, collected);
+  const bounds = item.element.getBoundingClientRect();
+  const side = attachmentBorderSide(bounds, event, collected);
   const corner = collected ? 'ne' :
-    (point.y <= (bounds.top + bounds.bottom) / 2 ? 'n' : 's') +
-    (point.x < (bounds.left + bounds.right) / 2 ? 'w' : 'e');
+    (event.clientY <= (bounds.top + bounds.bottom) / 2 ? 'n' : 's') +
+    (event.clientX < (bounds.left + bounds.right) / 2 ? 'w' : 'e');
   return side ? { item, side, corner } : null;
 }
 
@@ -4265,11 +4258,7 @@ function contourSide(event) {
   const shape = nodePaint(item.node).shape;
   if (shape !== 'ellipse' && shape !== 'diamond') return '';
   const point = worldPoint(event);
-  let x = point.x - item.node.x, y = point.y - item.node.y;
-  if (shape === 'ellipse') {
-    const cos = Math.cos(.045), sin = Math.sin(.045);
-    [x, y] = [x * cos - y * sin, x * sin + y * cos];
-  }
+  const x = point.x - item.node.x, y = point.y - item.node.y;
   const rx = item.width / 2 - 2, ry = item.height / 2 - 3;
   const nx = x / rx, ny = y / ry;
   const radius = shape === 'ellipse' ? Math.hypot(nx, ny) : Math.abs(nx) + Math.abs(ny);

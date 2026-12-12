@@ -652,7 +652,8 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 @media (prefers-reduced-motion: reduce) {
   .map-node.code-card.collected-photo { transition: none; }
 }
-.board:is(.grabbing, .organizing) .map-node.collected-photo { transition: none; }
+.board:is(.grabbing, .organizing) .map-node.collected-photo,
+.board.resizing-attachment .map-node.collected-photo.attachment-edge-active { transition: none; }
 .map-node.collected-photo { filter: drop-shadow(0 2px 3px #38271b45); }
 .map-node.collected-photo:not(.pulled-photo) :is(.media-tools, .media-caption:not(:has(input))) { visibility: hidden; }
 .map-node.collected-photo .media-tools { display: none; }
@@ -819,7 +820,6 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   content: ""; position: absolute; inset: 2px; background: var(--surface);
   border: 1px solid #8b5bb5; border-radius: 2px;
 }
-#node-resize-frame.attachment-resize > i { display: none; }
 .board:is([data-attachment-resize-side="n"], [data-attachment-resize-side="s"]) { --attachment-cursor: ns-resize; }
 .board:is([data-attachment-resize-side="w"], [data-attachment-resize-side="e"]) { --attachment-cursor: ew-resize; }
 .board:is([data-attachment-resize-side="nw"], [data-attachment-resize-side="se"]) { --attachment-cursor: nwse-resize; }
@@ -1122,22 +1122,22 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
 }
 .map-node.playing .video-duration { display: none; }
 
-#node-resize-frame.attachment-resize::before,
-#node-resize-frame.attachment-resize::after {
-  content: ''; position: absolute; background: #151518; border-radius: 2px;
-}
-#node-resize-frame.attachment-resize::before {
-  width: 50%; height: 4px;
+/* Keep the corner on the attachment through its own transforms. */
+.map-node.attachment-edge-active::before,
+.map-node.attachment-edge-active::after {
+  content: ''; position: absolute; z-index: 1; pointer-events: none;
+  background: #151518; border-radius: 2px;
   top: var(--resize-top, 0); bottom: var(--resize-bottom, auto);
   left: var(--resize-left, auto); right: var(--resize-right, 0);
 }
-#node-resize-frame.attachment-resize::after {
-  width: 4px; height: 50%;
-  top: var(--resize-top, 0); bottom: var(--resize-bottom, auto);
-  left: var(--resize-left, auto); right: var(--resize-right, 0);
+.map-node.attachment-edge-active::before {
+  width: 50%; height: var(--attachment-marker-size);
 }
-#node-resize-frame[data-resize-corner^="s"] { --resize-top: auto; --resize-bottom: 0; }
-#node-resize-frame[data-resize-corner$="w"] { --resize-left: 0; --resize-right: auto; }
+.map-node.attachment-edge-active::after {
+  width: var(--attachment-marker-size); height: 50%;
+}
+.map-node[data-resize-corner^="s"] { --resize-top: auto; --resize-bottom: 0; }
+.map-node[data-resize-corner$="w"] { --resize-left: 0; --resize-right: auto; }
 
 .board[data-theme] .map-node.note-card {
   display: block; padding: 10px 14px; border: 1px solid var(--canvas-ink, var(--ink));
