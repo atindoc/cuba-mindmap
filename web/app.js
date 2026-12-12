@@ -3907,11 +3907,22 @@ board.addEventListener('dblclick', event => {
     createNode(x, y, { shape: useDefaultShape ? DEFAULT_WORKBENCH_SHAPE : workbenchChoices.shape });
   }
 });
+let draftCanceledByRightClick = false;
+document.addEventListener('pointerdown', event => {
+  draftCanceledByRightClick = event.button === 2 && Boolean(edit?.draft);
+  if (!draftCanceledByRightClick) return;
+  // Secondary clicks can blur the title before the browser dispatches contextmenu.
+  event.preventDefault();
+  finishEdit(true);
+  focusBoard();
+}, true);
 document.addEventListener('contextmenu', event => {
-  if (edit?.draft) {
+  const canceledDraft = draftCanceledByRightClick;
+  draftCanceledByRightClick = false;
+  if (canceledDraft || edit?.draft) {
     event.preventDefault();
     event.stopPropagation();
-    finishEdit(true);
+    if (edit?.draft) finishEdit(true);
     focusBoard();
     return;
   }
