@@ -27,7 +27,6 @@ const icons = {
   highlighter: '<path d="m8 12 9-9 4 4-9 9Zm0 0-3 3 4 4 3-3m-7-1-2 4h6M3 21h7"/>',
   scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 12 12M8 16 20 4"/>',
   focusView: '<path fill="currentColor" stroke="none" d="M18.8 5.4C15.6 2.9 10.3 3 6.8 5.7 2.9 8.7 2.7 14.4 5.9 18 9 21.6 15.1 21.7 18.7 18.3 21.4 15.7 22 11.5 19.9 8.7 21.3 12.3 19.2 16.2 16.5 18 13.2 20.2 8.9 19.2 6.7 16.2 4.3 12.9 5.2 8.9 8.1 6.6 11.1 4.2 15.4 4 18.8 5.4Z"/>',
-  locate: '<circle cx="12" cy="12" r="2.3" fill="currentColor" stroke="none"/>',
   crop: '<path d="M6 3v15h15M3 6h15v15"/>',
   select: '<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M4 12h.01M12 4h.01M20 12h.01M12 20h.01"/>',
   undo: '<path d="m8 5-5 5 5 5m-5-5h11a5 5 0 0 1 0 10h-3"/>',
@@ -4904,7 +4903,7 @@ const actions = {
     else menu.querySelector('summary').focus();
   },
   source: toggleSource,
-  center: () => recenter(true),
+  center: setEditCenter,
   comment: toggleComment,
   branchLeft: () => setBranchDirection(-1),
   branchRight: () => setBranchDirection(1),
@@ -6223,10 +6222,10 @@ function centerNode(node, animate = false) {
   }
 }
 
-function recenter(setCenter = false) {
+function setEditCenter() {
   finishEdit();
-  const node = (setCenter && byId(selected)) || editFocus();
-  if (setCenter && node && map.focusId !== node.id) {
+  const node = byId(selected) || editFocus();
+  if (node && map.focusId !== node.id) {
     map.focusId = node.id;
     persist();
   }
@@ -6237,7 +6236,6 @@ function recenter(setCenter = false) {
   selectNode(node?.id ?? null);
   focusBoard();
 }
-$('recenter').addEventListener('click', () => recenter());
 
 function textEditor(parent, label, value, onChange) {
   const editor = document.createElement('textarea');
