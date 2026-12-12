@@ -30,8 +30,8 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
   background-position: center;
 }
 .board.grabbing, .board.grabbing .map-node { cursor: grabbing; }
-#ink, .node-layer { position: absolute; inset: 0; pointer-events: none; }
-#ink { width: 100%; height: 100%; }
+#ink, #node-surface, .node-layer { position: absolute; inset: 0; pointer-events: none; }
+#ink, #node-surface { width: 100%; height: 100%; }
 .node-layer { transform-origin: 0 0; }
 .map-node { position: absolute; pointer-events: auto; }
 .map-node {
@@ -557,6 +557,11 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 .board[data-paper="mint"] { --canvas-paper: #edf6ee; --canvas-grid: #cdddce; --canvas-ink: #253b2d; }
 .board[data-paper="dark"] { --canvas-paper: #26272d; --canvas-grid: #41434a; --canvas-ink: #f7f0e5; --canvas-tool: #e7dccd; }
 .board[data-grid="blank"] { background-image: none; }
+.board[data-theme="brutalist"][data-grid="blank"] {
+  background-image: radial-gradient(ellipse at 47% 38%, #fffef440, transparent 68%),
+    radial-gradient(circle, color-mix(in srgb, var(--canvas-grid) 23%, transparent) .45px, transparent .8px);
+  background-size: 100% 100%, 8px 9px;
+}
 .board[data-grid="lines"] {
   background-image: linear-gradient(var(--canvas-grid) 1px, transparent 1px), linear-gradient(90deg, var(--canvas-grid) 1px, transparent 1px);
 }
@@ -844,7 +849,7 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   border: 0; background: transparent; box-shadow: none; filter: none;
 }
 .board .media-frame:has(> img) {
-  filter: drop-shadow(0 1px .5px #fff8e6b8) drop-shadow(0 1.5px 1px #392a2060) drop-shadow(1px 4px 4px #281d1845) !important;
+  filter: drop-shadow(0 1px 1px #392a2059) drop-shadow(0 2px 2px #281d182a) !important;
 }
 .map-node.media:is(.attachment-selected:not(.attachment-edge-active), .pulled-photo:not(.attachment-edge-active)) .media-frame:has(> img)::after {
   content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;

@@ -68,6 +68,8 @@ const codePreviewEditor = $('code-preview-editor');
 const codePreviewHighlight = $('code-preview-highlight');
 const layer = $('node-layer');
 const photoLayer = $('collected-photo-layer');
+const nodeSurfaceLayer = $('node-surface');
+const surfacePen = nodeSurfaceLayer.getContext('2d');
 const ink = $('ink');
 const ctx = ink.getContext('2d');
 const menu = $('menu');
@@ -1588,6 +1590,59 @@ function outlineNode(shape, x, y, width, height, extra = 0, pen = ctx) {
     shape === 'rect' ? 1 : [8, 10, 7, 9]);
 }
 
+function drawNodeFootprint({ node, width, height }, scale, theme) {
+  if (node.draft || isInkNode(node) || theme?.glow || theme?.pipe) return;
+  const attachment = node.media || node.content?.code || isTextCard(node) || isSticky(node) || node.content?.web;
+  const paint = nodePaint(node);
+  if (!attachment && (paint.shape === 'underline' || paint.shape === 'plain')) return;
+  const { x, y } = node;
+  const spread = clamp(Math.min(width, height) * .16, 5, 11);
+  const reach = Math.max(width, height) * scale / 2 + spread * 3;
+  const screenX = view.x + x * view.scale, screenY = view.y + y * view.scale;
+  const margin = reach * view.scale;
+  if (margin < .5 || screenX + margin < 0 || screenX - margin > viewport.width ||
+      screenY + margin < 0 || screenY - margin > viewport.height) return;
+
+  const pen = surfacePen;
+  const drift = roughness(node.id);
+  const w = width * scale, h = height * scale;
+  const polygon = !attachment && Object.hasOwn(shapePolygons, paint.shape);
+  const oval = node.media?.shape === 'circle' || (!attachment && ['ellipse', 'capsule'].includes(paint.shape));
+  const neutral = theme?.text ?? (canvasPaper() === 'dark' ? '#e4dacb' : '#796753');
+  pen.save();
+  pen.lineJoin = 'round';
+  pen.strokeStyle = attachment ? neutral : paint.brush;
+  // Fade the pigment into the board. The contours widen on one side like a shoreline.
+  for (const [band, opacity] of [[2.1, .035], [1.65, .045], [1.15, .075], [.7, .085]]) {
+    const dx = drift * spread * band * .46;
+    const dy = spread * band * .18;
+    if (polygon || oval) {
+      const shape = node.media?.shape === 'circle' ? 'ellipse' : paint.shape;
+      outlineNode(shape, x + dx, y + dy, w, h, 0, pen);
+    } else {
+      const corner = Math.min(h * .27, w * .28, 18);
+      pen.beginPath();
+      pen.roundRect(x - w / 2 + dx, y - h / 2 + dy, w, h,
+        [corner * .8, corner * (1.25 + drift * .25), corner, corner * (1.45 - drift * .25)]);
+    }
+    pen.globalAlpha = attachment ? opacity * .42 : opacity;
+    if (attachment && band === 2.1) {
+      pen.fillStyle = neutral;
+      pen.fill();
+    }
+    pen.lineWidth = spread * band * 2;
+    pen.stroke();
+  }
+  if (!attachment && theme?.shadow && board.dataset.theme === 'brutalist') {
+    pen.strokeStyle = paint.shadow;
+    pen.globalAlpha = .21;
+    pen.lineWidth = 3.3;
+    outlineNode(paint.shape, x, y + 1.15 * scale, w, h, 0, pen);
+    pen.stroke();
+  }
+  pen.restore();
+}
+
 function drawThemeMarks(finish, node, paint, width, height) {
   if (!finish) return;
   const { x, y } = node;
@@ -1671,7 +1726,7 @@ function drawNode({ node, width, height }) {
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
-    if (theme?.shadow && paint.shape !== 'plain') {
+    if (theme?.shadow && board.dataset.theme !== 'brutalist' && paint.shape !== 'plain') {
       ctx.fillStyle = paint.shadow;
       outlineNode(paint.shape, x + theme.shadow, y + theme.shadow, width, height);
       ctx.fill();
@@ -1843,6 +1898,11 @@ function draw() {
   branchColorMemo.clear();
   const { width, height, ratio } = viewport;
   globalThis.cubaAtlas?.draw($('world-art'), mapAppearance().theme, view, viewport);
+  surfacePen.setTransform(ratio, 0, 0, ratio, 0, 0);
+  surfacePen.clearRect(0, 0, width, height);
+  surfacePen.translate(view.x, view.y);
+  surfacePen.scale(view.scale, view.scale);
+  const theme = selectedTheme();
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, width, height);
   ctx.translate(view.x, view.y);
@@ -1860,6 +1920,7 @@ function draw() {
   for (const item of nodes.values()) {
     if (!isVisible(item.node.id) || photoOwner(item.node) || item.element.dataset.imagePending) continue;
     const scale = dropTargetScale(item);
+    drawNodeFootprint(item, scale, theme);
     item.element.style.scale = scale === 1 ? '' : String(scale);
     ctx.save();
     if (isInkNode(item.node)) {
@@ -8092,6 +8153,8 @@ new ResizeObserver(() => {
   viewport = { width, height, ratio };
   ink.width = Math.round(width * ratio);
   ink.height = Math.round(height * ratio);
+  nodeSurfaceLayer.width = ink.width;
+  nodeSurfaceLayer.height = ink.height;
   if (first) fit();
   else draw();
 }).observe(board);
