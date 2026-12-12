@@ -1924,6 +1924,7 @@ function draw() {
   surfacePen.translate(view.x, view.y);
   surfacePen.scale(view.scale, view.scale);
   const theme = selectedTheme();
+  const liftSelection = theme === themes.brutalist || theme === themes.macintosh;
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, width, height);
   ctx.translate(view.x, view.y);
@@ -1941,7 +1942,7 @@ function draw() {
   for (const item of nodes.values()) {
     if (!isVisible(item.node.id) || photoOwner(item.node) || item.element.dataset.imagePending) continue;
     const paint = nodePaint(item.node);
-    const liftable = theme === themes.brutalist && !item.node.draft && isShapeableNode(item.node) &&
+    const liftable = liftSelection && !item.node.draft && isShapeableNode(item.node) &&
       paint.shape !== 'plain' && paint.shape !== 'underline';
     const motion = nodeMotion(item, liftable);
     const { scale, lift } = motion;
