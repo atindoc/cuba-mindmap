@@ -1905,7 +1905,8 @@ function nodeMotion(item, liftable) {
   if (scale !== state.to.scale || lift !== state.to.lift) {
     Object.assign(state, { from: state.current, to: { scale, lift }, start: now });
   }
-  const t = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : Math.min(1, (now - state.start) / 150);
+  const duration = lift < state.from.lift ? 100 : 150;
+  const t = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : Math.min(1, (now - state.start) / duration);
   const remaining = (1 - t) ** 3;
   state.current = {
     scale: scale + (state.from.scale - scale) * remaining,
