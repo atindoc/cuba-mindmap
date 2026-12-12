@@ -171,6 +171,7 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 }
 .board[data-workbench] { cursor: crosshair; }
 .board[data-workbench] .map-node { cursor: crosshair !important; }
+.board[data-workbench="shape"].grabbing { cursor: grabbing; }
 .board[data-workbench] :is(#branch-direction, #node-resize-frame) { display: none !important; }
 .board[data-theme] .map-node[data-workbench-text-color] { color: var(--workbench-node-color); }
 .board[data-theme] .map-node[data-workbench-color] { box-shadow: inset 0 0 0 2px var(--workbench-node-color); }

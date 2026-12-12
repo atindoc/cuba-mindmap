@@ -2102,9 +2102,11 @@ function setBranchDirection(side, startLink = false) {
 function cancelBranchLink() {
   const link = branchLink;
   branchLink = null;
-  const node = byId(link?.from);
-  if (!node) return;
+  if (!link) return;
   routeCache.delete(link.edge.id);
+  if (link.workbench) return;
+  const node = byId(link.from);
+  if (!node) return;
   const end = branchArrowPoint(node, link.side);
   delete link.target;
   const origin = link.point;
@@ -2142,6 +2144,8 @@ function branchTarget(point) {
 }
 
 function aimBranch(point, item = branchTarget(point)) {
+  const origin = byId(branchLink.from);
+  if (branchLink.workbench) branchLink.side = Math.sign((item?.node.x ?? point.x) - origin.x) || branchLink.side;
   const { edge, side: startSide } = branchLink;
   const previous = branchLink.target === item?.node.id ? edge.endPort : null;
   branchLink.target = item?.node.id;
@@ -2150,7 +2154,6 @@ function aimBranch(point, item = branchTarget(point)) {
     delete edge.to;
     return;
   }
-  const origin = byId(branchLink.from);
   const dx = point.x - item.node.x, dy = point.y - item.node.y;
   const fromX = origin.x - item.node.x, fromY = origin.y - item.node.y;
   const approach = Math.abs(fromX / item.width) >= Math.abs(fromY / item.height)
@@ -2170,16 +2173,17 @@ function finishBranchLink(id, point) {
   const link = branchLink;
   const parent = byId(link?.from);
   if (!parent) { branchLink = null; return; }
-  const item = branchTarget(point) ?? nodes.get(id);
+  const item = link.workbench ? nodes.get(id) : branchTarget(point) ?? nodes.get(id);
   id = item?.node.id;
-  if (!id) {
+  if (!id && !link.workbench) {
     const position = branchDraftPlacement(parent, point, link.draftSize, link.side);
     routeCache.delete(link.edge.id);
     branchLink = returningBranch = hoveredBranchNode = null;
     createNode(position.x, position.y, { parent, placedSide: link.side, frameSize: link.frameSize });
     return;
   }
-  if (id === link.from || edgeBetween(link.from, id)) {
+  const unavailable = link.workbench && item && (item.node.draft || photoOwner(item.node) || item.element.dataset.imagePending);
+  if (!id || id === link.from || unavailable || edgeBetween(link.from, id)) {
     cancelBranchLink();
     draw();
     return;
@@ -2192,6 +2196,7 @@ function finishBranchLink(id, point) {
   if (added) {
     const { startPort, startPortPinned, endPort, endOffset, endCorner } = link.edge;
     Object.assign(added, { startSide: link.side, startPort, startPortPinned, endPort, endOffset, endCorner });
+    if (link.workbench) added.appearance = link.edge.appearance;
     planConnectionGuide(added);
     persist();
   }
@@ -3364,6 +3369,7 @@ function activeWorkbenchMode() {
 function setWorkbenchMode(mode) {
   if (liveStroke) endStroke(null, true);
   if (shapeDrag) finishShapeDrag();
+  if (branchLink?.workbench) cancelBranchLink();
   workbenchMode = mode;
   if (mode) {
     if (mode !== lastWorkbenchMode) {
@@ -3411,6 +3417,11 @@ function chooseWorkbenchValue(value) {
     value = workbenchChoices[workbenchMode] === value ? null : value;
   }
   workbenchChoices[workbenchMode] = value;
+  if (workbenchMode === 'arrow' && branchLink?.workbench) {
+    if (value) branchLink.edge.appearance.arrowStyle = value;
+    else cancelBranchLink();
+    draw();
+  }
   if (workbenchMode !== 'shape') return;
   const shape = value;
   try {
@@ -3475,6 +3486,10 @@ function renderStrokeWidth(mode) {
     const width = clamp((arrow ? arrowWidth : penWidths[penKind]) + delta, min, max);
     if (arrow) arrowWidth = width;
     else penWidths[penKind] = width;
+    if (arrow && delta && branchLink?.workbench) {
+      branchLink.edge.appearance.arrowWidth = width;
+      draw();
+    }
     sample.style.height = (2 + (width - min) / (max - min) * 12) + 'px';
     size.value = width + ' px';
     less.disabled = width === min;
@@ -3559,6 +3574,18 @@ function applyWorkbenchArrow(edge) {
   edge.appearance ??= {};
   Object.assign(edge.appearance, { arrowStyle, arrowWidth });
   persist();
+}
+
+function startWorkbenchArrow(id) {
+  const node = byId(id);
+  if (!node || node.draft || photoOwner(node) || nodes.get(id)?.element.dataset.imagePending) return;
+  const side = node.branchSide || 1;
+  returningBranch = null;
+  branchLink = { from: id, side, point: branchArrowPoint(node, side), workbench: true,
+    edge: { id: uid(), from: id, appearance: { arrowStyle: workbenchChoices.arrow, arrowWidth } } };
+  clearMultiple();
+  selectNode(id);
+  draw();
 }
 
 function applyWorkbenchStyle(target) {
@@ -3979,8 +4006,10 @@ board.addEventListener('click', event => {
   if (mode) {
     if (mode === 'pen') return;
     if (mode === 'arrow') {
-      const edge = !id && edgeById(event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event));
-      if (edge) {
+      const edge = !branchLink && !id && edgeById(event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event));
+      if (branchLink?.workbench) finishBranchLink(id, worldPoint(event));
+      else if (id) startWorkbenchArrow(id);
+      else if (edge) {
         clearMultiple();
         selected = clickAnchor = null;
         activeEdge = edge.id;
@@ -4318,8 +4347,8 @@ board.addEventListener('pointerdown', event => {
   const drawingTool = mode === 'pen';
   const selectingStroke = drawingTool && (event.ctrlKey || event.metaKey);
   const id = pointerNodeId(event);
-  const stylingNode = id && (mode === 'color' || mode === 'shape');
-  if (mode && !selectingStroke && !stylingNode && event.button === 0) {
+  const stylingNode = id && mode === 'color';
+  if (mode && mode !== 'shape' && !selectingStroke && !stylingNode && event.button === 0) {
     if (event.target.closest(controls) && !event.target.closest('.sticky-band')) return;
     event.preventDefault();
     if (isEmptyDraft(id)) return;
@@ -4973,7 +5002,10 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && workbenchToggle.getAttribute('aria-expanded') === 'true' &&
       !document.querySelector('dialog[open]')) {
     event.preventDefault();
-    setWorkbenchOpen(false);
+    if (branchLink?.workbench) {
+      cancelBranchLink();
+      draw();
+    } else setWorkbenchOpen(false);
     focusBoard();
     return;
   }
