@@ -1572,9 +1572,11 @@ function drawArrow(edge, { endX, endY, tx, ty, endLead }) {
   ctx.stroke();
 }
 
+const nodeOutlineInsetY = 3;
+
 function outlineNode(shape, x, y, width, height, extra = 0, pen = ctx) {
   const w = Math.max(2, width / 2 - 2 + extra);
-  const h = Math.max(2, height / 2 - 3 + extra);
+  const h = Math.max(2, height / 2 - nodeOutlineInsetY + extra);
   pen.beginPath();
   if (shape === 'ellipse') pen.ellipse(x, y, w, h, -.045, 0, 2 * Math.PI);
   else if (Object.hasOwn(shapePolygons, shape)) {
@@ -2278,6 +2280,13 @@ function positionNode(item, text) {
     element.style.height = item.height + 'px';
   }
   const { width, height } = item;
+  const triangleLabel = isShapeableNode(node) && (paint.shape === 'triangle' || paint.shape === 'invertedTriangle');
+  element.toggleAttribute('data-triangle-label', triangleLabel);
+  if (triangleLabel) {
+    // The centroid sits one third of the outline's half-height toward the base.
+    const offset = Math.max(2, height / 2 - nodeOutlineInsetY) / 3;
+    element.style.setProperty('--triangle-label-offset', (paint.shape === 'triangle' ? offset : -offset) + 'px');
+  } else element.style.removeProperty('--triangle-label-offset');
   const routeKey = [node.x, node.y, width, height, paint.shape, node.appearance?.shape, Boolean(node.media)].join('/');
   item.routeKey = routeKey;
   if (!photoOwner(node) || (drag?.moved && drag.node === node && !drag.groupMove)) {

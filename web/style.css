@@ -725,6 +725,8 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
    preview never wraps and destroys the indentation. */
 .map-node.label-probe.code-draft { max-width: none; }
 .map-node:not(.media) > :is(span,.node-input) { width: var(--label-width); max-width: 100%; }
+.map-node[data-triangle-label] { padding-block: 0; }
+.map-node[data-triangle-label] > :is(span, .node-input) { translate: 0 var(--triangle-label-offset); }
 .node-input { letter-spacing: inherit; overflow-wrap: anywhere; }
 .board[data-theme]:not([data-theme="cuba"]) { --canvas-ink: var(--theme-ink); }
 .board[data-themed-paper="true"] { --canvas-paper: var(--theme-paper); --canvas-grid: var(--theme-grid); }
