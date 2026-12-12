@@ -1364,7 +1364,7 @@ function nodePaint(node, includeLocalColor = true) {
   const dark = !theme && canvasPaper() === 'dark';
   const shape = theme ? theme.shapes?.[index] ?? theme.shape : global.shape;
   return {
-    color: custom || (dark ? scheme.brush[index] : scheme.ink[index]),
+    color: (!theme && custom) || (dark ? scheme.brush[index] : scheme.ink[index]),
     shadow: scheme.ink[index],
     brush: custom || scheme.brush[index],
     custom: Boolean(custom),

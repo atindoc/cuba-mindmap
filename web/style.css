@@ -94,7 +94,6 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
   transform: translate(calc(var(--workbench-tools-left) + var(--workbench-tools-width) / 2 - 10px),
     calc(-1 * (var(--workbench-tools-height) / 2 + 10px))) rotate(-90deg);
 }
-#workbench:has(#workbench-panel[data-tool="color"]:not([hidden])) #workbench-toggle { visibility: hidden; }
 #workbench-toggle[aria-expanded="true"]::before { width: 7px; }
 #workbench-toggle:active::before {
   background: #171717;
