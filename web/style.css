@@ -71,6 +71,8 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 #workbench {
   position: absolute; z-index: 6; top: 50%; left: 8px; transform: translateY(-50%);
   width: 30px; height: 56px; color: var(--ink);
+  --workbench-row: 33px;
+  --workbench-row-gap: 2px;
   --workbench-spectrum: conic-gradient(#f65e49, #f7d32f, #39d780, #32aaff, #c568dc, #f65e49);
 }
 #workbench-toggle { position: absolute; inset: -8px -10px -8px 0; padding: 0; border-radius: 10px; }
@@ -95,14 +97,14 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
   border-radius: 14px; box-shadow: 0 8px 26px #231c161a, 0 2px 4px #231c160d;
 }
 #workbench-tools {
-  left: 35px; width: 72px; padding: 4px; display: grid; gap: 2px;
+  left: 35px; width: 72px; padding: 4px; display: grid; gap: var(--workbench-row-gap);
   animation: workbench-reveal .25s ease both;
 }
 @keyframes workbench-reveal {
   from { opacity: 0; transform: translate(-8px, -50%) scale(.94); }
 }
 #workbench-tools button, #workbench-panel button {
-  border-radius: 8px; min-height: 33px; padding: 3px 6px; font-size: 12px; line-height: 1.2;
+  border-radius: 8px; min-height: var(--workbench-row); padding: 3px 6px; font-size: 12px; line-height: 1.2;
 }
 #workbench-tools button { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
 #workbench-tools :is([data-icon], .workbench-color-icon) { width: 18px; flex: 0 0 18px; }
@@ -120,8 +122,10 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
   max-height: min(70dvh, 410px); overflow: auto; overscroll-behavior: contain; padding: 10px;
 }
 #workbench-panel:has(.workbench-colors) { width: min(202px, calc(100vw - 133px)); }
+#workbench-panel[data-tool="color"] { top: calc(50% + var(--workbench-row) + var(--workbench-row-gap)); }
 .workbench-choices { display: grid; grid-template-columns: repeat(var(--columns, 3), minmax(0, 1fr)); gap: 4px; }
-.workbench-shapes button { display: grid; place-items: center; gap: 1px; min-width: 0; }
+.workbench-shapes button { display: grid; place-items: center; gap: 1px; min-width: 0; cursor: grab; touch-action: pan-y; }
+.workbench-shapes button:active { cursor: grabbing; }
 .workbench-shapes canvas { width: 24px; height: 19px; pointer-events: none; }
 .workbench-pen-kinds button { display: grid; place-items: center; }
 .workbench-pen-kinds svg { width: 22px; height: 22px; pointer-events: none; }

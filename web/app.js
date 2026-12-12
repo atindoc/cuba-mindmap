@@ -1265,12 +1265,16 @@ const penKinds = {
 const penWidths = Object.fromEntries(Object.entries(penKinds).map(([value, kind]) => [value, kind.defaultWidth]));
 const workbenchChoices = { pen: '#242527', shape: null, color: null };
 const WORKBENCH_MODE = 'cuba.workbench.mode';
+const WORKBENCH_SHAPE = 'cuba.workbench.shape';
 let lastWorkbenchMode = 'pen';
 try {
   const savedMode = localStorage.getItem(WORKBENCH_MODE);
   if (Object.hasOwn(workbenchChoices, savedMode)) lastWorkbenchMode = savedMode;
+  const savedShape = localStorage.getItem(WORKBENCH_SHAPE);
+  if (Object.hasOwn(workbenchShapes, savedShape)) workbenchChoices.shape = savedShape;
 } catch { /* Keep the last tool in memory when storage is unavailable. */ }
 let penKind = 'pen', workbenchMode = '', liveStroke = null, strokeFrame = 0, strokeBlocksClick = false;
+let shapeDrag = null;
 const strokePaths = new WeakMap();
 const shapePadding = { ellipse: 1.48, diamond: 2, triangle: 2.5, invertedTriangle: 2.5,
   heart: 1.75, star: 2.9, pentagon: 1.55, hexagon: 1.35, octagon: 1.25,
@@ -1850,6 +1854,7 @@ function draw() {
     ctx.restore();
   }
   if (branchLink || returningBranch) drawBranchGuide(branchLink ?? returningBranch);
+  if (shapeDrag?.preview) drawShapePreview(shapeDrag.preview);
   const selectionOutline = drag?.box ?? drag?.points;
   if (selectionOutline?.length > 1) {
     ctx.beginPath();
@@ -1976,7 +1981,7 @@ function setBranchDirection(side, startLink = false) {
     if (branchLink) routeCache.delete(branchLink.edge.id);
     const frameSize = siblingFrame(node);
     branchLink = { from: node.id, side, point: branchArrowPoint(node, side), frameSize,
-      draftSize: measure({ frameSize }, ''),
+      draftSize: measure(newNodeFrame(frameSize), ''),
       edge: { id: uid(), from: node.id, startPort: [side, 0], startPortPinned: true } };
   } else cancelBranchLink();
   draw();
@@ -2060,7 +2065,7 @@ function finishBranchLink(id, point) {
     const position = branchDraftPlacement(parent, point, link.draftSize, link.side);
     routeCache.delete(link.edge.id);
     branchLink = returningBranch = hoveredBranchNode = null;
-    createNode(position.x, position.y, parent, parent.id, link.side, link.frameSize);
+    createNode(position.x, position.y, { parent, placedSide: link.side, frameSize: link.frameSize });
     return;
   }
   if (id === link.from || edgeBetween(link.from, id)) {
@@ -2647,16 +2652,26 @@ function nextNodeColor(parent, previous) {
   return choices[Math.floor(Math.random() * choices.length)];
 }
 
-function createNode(x, y, parent = null, returnId = parent?.id, placedSide = null, frameSize = siblingFrame(parent)) {
-  const previous = childNodes(parent).at(-1) ?? parent ?? map.nodes.at(-1);
-  const node = { id: uid(), x, y, title: '', color: nextNodeColor(parent, previous), frameSize };
+function newNodeFrame(frameSize, shape = workbenchChoices.shape) {
+  return { frameSize, ...(shape && { appearance: { shape } }) };
+}
+
+function createNode(x, y, {
+  parent = null, returnId = parent?.id, placedSide = null, frameSize = siblingFrame(parent),
+  shape = workbenchChoices.shape, title = '',
+  color = nextNodeColor(parent, childNodes(parent).at(-1) ?? parent ?? map.nodes.at(-1)),
+} = {}) {
+  const node = { id: uid(), x, y, title, color, ...newNodeFrame(frameSize, shape) };
   map.nodes.push(node);
   if (parent) {
     const edge = connect(parent.id, node.id, true);
     if (placedSide) Object.assign(edge, { startSide: placedSide, startPort: [placedSide, 0], startPortPinned: true });
   }
   selectNode(node.id);
-  startTitle(node, true, Boolean(placedSide), returnId);
+  if (title) {
+    persist();
+    focusBoard();
+  } else startTitle(node, true, Boolean(placedSide), returnId);
 }
 
 function childDirection(node, children) {
@@ -2774,7 +2789,7 @@ function addRelative(child) {
   }
   const parent = child ? previous : branchParent(previous);
   const frameSize = siblingFrame(parent, child ? null : previous);
-  const size = measure({ frameSize }, '');
+  const size = measure(newNodeFrame(frameSize), '');
   const boxes = nodeObstacles();
   let position;
   if (child) {
@@ -2790,7 +2805,7 @@ function addRelative(child) {
     const tip = { x: position.x - side * (size.width / 2 + 4), y: position.y };
     position = branchDraftPlacement(parent, tip, size, side, boxes);
   }
-  createNode(position.x, position.y, parent, previous.id, null, frameSize);
+  createNode(position.x, position.y, { parent, returnId: previous.id, frameSize });
 }
 
 function settleNewNode(node) {
@@ -3225,6 +3240,7 @@ function setWorkbenchOpen(open) {
 
 function setWorkbenchMode(mode) {
   if (liveStroke) endStroke(null, true);
+  if (shapeDrag) finishShapeDrag();
   workbenchMode = mode;
   if (mode) {
     if (mode !== lastWorkbenchMode) {
@@ -3269,7 +3285,16 @@ function workbenchGroup(label, className = '') {
 }
 
 function chooseWorkbenchValue(value) {
-  workbenchChoices[workbenchMode] = workbenchMode === 'shape' && workbenchChoices.shape === value ? null : value;
+  if (workbenchMode !== 'shape') {
+    workbenchChoices[workbenchMode] = value;
+    return;
+  }
+  const shape = workbenchChoices.shape === value ? null : value;
+  workbenchChoices.shape = shape;
+  try {
+    if (shape) localStorage.setItem(WORKBENCH_SHAPE, shape);
+    else localStorage.removeItem(WORKBENCH_SHAPE);
+  } catch { /* The current shape still applies for this page. */ }
 }
 
 function workbenchPalette(mode) {
@@ -3334,6 +3359,7 @@ function renderPenWidth() {
 function renderWorkbenchPanel() {
   const mode = workbenchMode;
   workbenchPanel.hidden = !mode;
+  workbenchPanel.dataset.tool = mode;
   workbenchPanel.replaceChildren();
   if (mode === 'pen') {
     const kinds = workbenchGroup('笔型', 'workbench-pen-kinds');
@@ -3352,6 +3378,8 @@ function renderWorkbenchPanel() {
     const ink = getComputedStyle(workbench).color;
     for (const [shape, label] of Object.entries(workbenchShapes)) {
       const option = workbenchButton(label, shape, workbenchChoices.shape, chooseWorkbenchValue);
+      option.dataset.shape = shape;
+      option.title = '拖到画布新建' + label;
       const sample = document.createElement('canvas');
       sample.width = 48;
       sample.height = 38;
@@ -3365,17 +3393,14 @@ function renderWorkbenchPanel() {
       option.prepend(sample);
       group.append(option);
     }
-    workbenchPanel.append(workbenchButton('设置默认', '', workbenchChoices.shape, chooseWorkbenchValue));
   }
 }
 
 function applyWorkbenchStyle(target) {
   const mode = workbenchMode, value = workbenchChoices[mode];
-  if (value === null || (mode === 'shape' && !isShapeableNode(target)) ||
-      (target.appearance?.[mode] ?? '') === value) return false;
+  if (!value || (mode === 'shape' && !isShapeableNode(target)) || target.appearance?.[mode] === value) return false;
   target.appearance ??= {};
-  if (value) target.appearance[mode] = value;
-  else delete target.appearance[mode];
+  target.appearance[mode] = value;
   if (mode === 'shape') {
     acceptDraft(target);
     for (const edge of map.edges) if (edge.from === target.id || edge.to === target.id) delete edge.routeGuide;
@@ -3384,6 +3409,64 @@ function applyWorkbenchStyle(target) {
   persist();
   return true;
 }
+
+function shapeDropPoint(event) {
+  const target = document.elementFromPoint(event.clientX, event.clientY);
+  if (!target || !board.contains(target) || target.closest('#workbench, .toolbar, #map-tags')) return null;
+  return worldPoint(event);
+}
+
+function drawShapePreview({ node, width, height }) {
+  const paint = nodePaint(node);
+  const theme = selectedTheme();
+  ctx.save();
+  ctx.globalAlpha = .72;
+  ctx.fillStyle = nodeSurface(theme, paint, node, width, height);
+  ctx.strokeStyle = paint.color;
+  ctx.lineWidth = theme?.outline ?? 1.5;
+  outlineNode(paint.shape, node.x, node.y, width, height);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+function finishShapeDrag(event) {
+  if (!shapeDrag || (event && event.pointerId !== shapeDrag.pointer)) return;
+  const { pointer, shape, item } = shapeDrag;
+  shapeDrag = null;
+  if (workbenchPanel.hasPointerCapture(pointer)) workbenchPanel.releasePointerCapture(pointer);
+  if (!item) return;
+  const point = event?.type === 'pointerup' && shapeDropPoint(event);
+  if (point) {
+    finishEdit();
+    clearMultiple();
+    createNode(point.x, point.y, { shape, title: item.node.title, color: item.node.color });
+  } else draw();
+}
+
+workbenchPanel.addEventListener('pointerdown', event => {
+  const option = event.target.closest('button[data-shape]');
+  if (!option || shapeDrag || event.button !== 0 || !event.isPrimary) return;
+  shapeDrag = { shape: option.dataset.shape, pointer: event.pointerId, x: event.clientX, y: event.clientY };
+});
+window.addEventListener('pointermove', event => {
+  if (event.pointerId !== shapeDrag?.pointer) return;
+  if (!shapeDrag.item) {
+    if (Math.hypot(event.clientX - shapeDrag.x, event.clientY - shapeDrag.y) < 7) return;
+    const { shape } = shapeDrag;
+    const node = { title: workbenchShapes[shape], color: nextNodeColor(null, map.nodes.at(-1)),
+      ...newNodeFrame(siblingFrame(null), shape) };
+    shapeDrag.item = { node, ...measure(node) };
+    workbenchPanel.setPointerCapture(event.pointerId);
+  }
+  const point = shapeDropPoint(event);
+  shapeDrag.preview = point ? shapeDrag.item : null;
+  if (point) Object.assign(shapeDrag.item.node, point);
+  draw();
+});
+window.addEventListener('pointerup', finishShapeDrag);
+window.addEventListener('pointercancel', finishShapeDrag);
+workbenchPanel.addEventListener('lostpointercapture', finishShapeDrag);
 
 workbenchToggle.addEventListener('click', () => {
   setWorkbenchOpen(workbenchToggle.getAttribute('aria-expanded') !== 'true');
