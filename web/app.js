@@ -1290,7 +1290,8 @@ try {
   const savedShape = localStorage.getItem(WORKBENCH_SHAPE);
   if (Object.hasOwn(workbenchShapes, savedShape)) workbenchChoices.shape = savedShape;
 } catch { /* Keep the last tool in memory when storage is unavailable. */ }
-let penKind = 'pen', workbenchMode = '', liveStroke = null, strokeFrame = 0, strokeBlocksClick = false;
+let penKind = 'pen', penActive = true;
+let workbenchMode = '', liveStroke = null, strokeFrame = 0, strokeBlocksClick = false;
 let shapeDrag = null;
 const shapePadding = { ellipse: 1.48, diamond: 2, triangle: 2.5, invertedTriangle: 2.5,
   heart: 1.75, star: 2.9, pentagon: 1.55, hexagon: 1.35, octagon: 1.25,
@@ -3356,7 +3357,7 @@ function setWorkbenchOpen(open) {
 }
 
 function activeWorkbenchMode() {
-  if (workbenchMode === 'pen') return penKind ? 'pen' : '';
+  if (workbenchMode === 'pen') return penActive ? 'pen' : '';
   return workbenchMode && workbenchChoices[workbenchMode] !== null ? workbenchMode : '';
 }
 
@@ -3495,9 +3496,10 @@ function renderWorkbenchPanel() {
   if (mode === 'pen') {
     const kinds = workbenchGroup('笔型', 'workbench-pen-kinds');
     for (const [kind, { label, icon: glyph }] of Object.entries(penKinds)) {
-      const option = workbenchButton('', kind, penKind, value => {
+      const option = workbenchButton('', kind, penActive ? penKind : null, value => {
         if (liveStroke) endStroke(null, true);
-        penKind = penKind === value ? null : value;
+        penActive = !penActive || penKind !== value;
+        penKind = value;
       });
       option.innerHTML = icon(glyph);
       option.setAttribute('aria-label', label);
@@ -3505,7 +3507,7 @@ function renderWorkbenchPanel() {
       if (kind === 'flat') option.classList.add('workbench-flat-brush');
       kinds.append(option);
     }
-    if (penKind) renderStrokeWidth(mode);
+    renderStrokeWidth(mode);
     workbenchPalette(mode);
   } else if (mode === 'arrow') {
     const styles = workbenchGroup('箭头线型', 'workbench-arrow-styles');
