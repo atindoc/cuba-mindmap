@@ -3301,21 +3301,32 @@ function setNodeFont(element, font) {
   else element.style.removeProperty('--workbench-font');
 }
 
+function positionArrowClose() {
+  if (workbenchPanel.hidden || workbenchPanel.dataset.tool !== 'arrow') return;
+  const center = workbenchPanel.offsetLeft + workbenchPanel.offsetWidth / 2;
+  workbench.style.setProperty('--workbench-arrow-close-x', (center - 10) + 'px');
+  workbench.style.setProperty('--workbench-arrow-close-y', (workbenchPanel.offsetHeight / 2 + 18) + 'px');
+}
+
+new ResizeObserver(positionArrowClose).observe(workbenchPanel);
+let workbenchToggleMotion = null;
+
 function setWorkbenchOpen(open) {
+  const previousTransform = getComputedStyle(workbenchToggle).transform;
   workbenchTools.hidden = !open;
   if (open) workbench.style.setProperty('--workbench-tools-height', workbenchTools.offsetHeight + 'px');
   const label = open ? '收起画布工具' : '展开画布工具';
   workbenchToggle.setAttribute('aria-expanded', String(open));
   workbenchToggle.setAttribute('aria-label', label);
   workbenchToggle.title = label;
-  setWorkbenchMode(open ? lastWorkbenchMode : '');
+  setWorkbenchMode(open ? lastWorkbenchMode : '', previousTransform);
 }
 
 function activeWorkbenchMode() {
   return workbenchMode && (workbenchMode === 'arrow' || workbenchChoices[workbenchMode] !== null) ? workbenchMode : '';
 }
 
-function setWorkbenchMode(mode) {
+function setWorkbenchMode(mode, previousTransform = getComputedStyle(workbenchToggle).transform) {
   if (liveStroke) endStroke(null, true);
   if (shapeDrag) finishShapeDrag();
   workbenchMode = mode;
@@ -3335,6 +3346,17 @@ function setWorkbenchMode(mode) {
     button.setAttribute('aria-pressed', String(button.dataset.tool === mode));
   }
   renderWorkbenchPanel();
+  positionArrowClose();
+  workbenchToggleMotion?.cancel();
+  const transform = getComputedStyle(workbenchToggle).transform;
+  if (previousTransform !== transform && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    workbenchToggleMotion = workbenchToggle.animate([
+      { transform: previousTransform, opacity: 1 },
+      { transform: previousTransform, opacity: 0, offset: .46 },
+      { transform, opacity: 0, offset: .46 },
+      { transform, opacity: 1 },
+    ], { duration: 240, easing: 'ease-in-out' });
+  }
   draw();
 }
 
