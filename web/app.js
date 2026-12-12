@@ -2452,21 +2452,21 @@ function render() {
     if (isSticky(node)) {
       element.dataset.stickyColor = stickyColor(node);
       element.removeAttribute('role');
-      if (!item.stickyPin) {
-        const pin = document.createElement('button');
-        pin.className = 'sticky-pin';
-        pin.type = 'button';
-        pin.title = '展开便签';
-        pin.setAttribute('aria-controls', 'sticky-editor');
-        item.stickyPin = pin;
+      if (!item.stickyBand) {
+        const band = document.createElement('button');
+        band.className = 'sticky-band';
+        band.type = 'button';
+        band.title = '展开便签';
+        band.setAttribute('aria-controls', 'sticky-editor');
+        item.stickyBand = band;
       }
-      item.stickyPin.setAttribute('aria-label', '展开便签：' + (labelOf(node) || '空便签'));
-      item.stickyPin.setAttribute('aria-expanded', String(stickySession?.node.id === node.id));
-      if (item.stickyPin.parentNode !== element) element.replaceChildren(title, item.stickyPin);
-    } else if (item.stickyPin) {
+      item.stickyBand.setAttribute('aria-label', '展开便签：' + (labelOf(node) || '空便签'));
+      item.stickyBand.setAttribute('aria-expanded', String(stickySession?.node.id === node.id));
+      if (item.stickyBand.parentNode !== element) element.replaceChildren(title, item.stickyBand);
+    } else if (item.stickyBand) {
       delete element.dataset.stickyColor;
-      item.stickyPin.remove();
-      delete item.stickyPin;
+      item.stickyBand.remove();
+      delete item.stickyBand;
       element.setAttribute('role', 'button');
     }
     element.classList.toggle('media', Boolean(node.media));
@@ -2922,7 +2922,7 @@ function openSticky(node = null) {
   }
   stickySession = { node, fresh, original: node.content.sticky.text };
   stickyEditor.dataset.stickyColor = stickyColor(node);
-  nodes.get(node.id)?.stickyPin?.setAttribute('aria-expanded', 'true');
+  nodes.get(node.id)?.stickyBand?.setAttribute('aria-expanded', 'true');
   stickyInput.value = stickySession.original;
   stickyEditor.hidden = false;
   positionStickyEditor();
@@ -2936,7 +2936,7 @@ function finishSticky(save = false, restoreFocus = true) {
   stickySession = null;
   if (stickyDrag && stickyGrip.hasPointerCapture(stickyDrag.pointer)) stickyGrip.releasePointerCapture(stickyDrag.pointer);
   stickyDrag = null;
-  nodes.get(node.id)?.stickyPin?.setAttribute('aria-expanded', 'false');
+  nodes.get(node.id)?.stickyBand?.setAttribute('aria-expanded', 'false');
   if (stickyConfirm.open) stickyConfirm.close();
   stickyEditor.hidden = true;
   if (save && changed && (!fresh || text.trim())) {
@@ -3654,9 +3654,9 @@ function toggleSelection(id) {
 
 board.addEventListener('click', event => {
   if (preventClick || strokeBlocksClick) return;
-  const pin = event.target.closest('.sticky-pin');
-  if (pin && !workbenchMode && !branchLink && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
-    const node = byId(pin.closest('[data-node]')?.dataset.node);
+  const band = event.target.closest('.sticky-band');
+  if (band && !workbenchMode && !branchLink && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+    const node = byId(band.closest('[data-node]')?.dataset.node);
     if (isSticky(node) && !stickySession) {
       clearMultiple();
       selectNode(node.id);
@@ -3665,7 +3665,7 @@ board.addEventListener('click', event => {
     }
     return;
   }
-  if (!pin && event.target.closest(controls)) return;
+  if (!band && event.target.closest(controls)) return;
   const id = event.target.closest('[data-node]')?.dataset.node;
   const additive = event.ctrlKey || event.metaKey;
   if (!branchLink && (additive || (selectionMode && !id)) && (!workbenchMode || workbenchMode === 'pen')) {
@@ -3759,7 +3759,7 @@ board.addEventListener('dblclick', event => {
   if (id) {
     finishEdit(false, false, true);
     const node = byId(id);
-    if (!node || isSticky(node)) return;
+    if (!node || (isSticky(node) && (selectionMode || event.shiftKey || event.ctrlKey || event.metaKey))) return;
     if (photoOwner(node) && !node.content?.code) pulledPhoto = id;
     selectNode(id);
     if (node.draft) acceptDraft(node);
@@ -3981,7 +3981,7 @@ board.addEventListener('pointerdown', event => {
   if (branchLink || drag || edgeDrag) return;
   const selectingStroke = workbenchMode === 'pen' && (event.ctrlKey || event.metaKey);
   if (workbenchMode && !selectingStroke && event.button === 0) {
-    if (event.target.closest(controls) && !event.target.closest('.sticky-pin')) return;
+    if (event.target.closest(controls) && !event.target.closest('.sticky-band')) return;
     event.preventDefault();
     focusBoard();
     if (workbenchMode === 'pen' && !liveStroke) startStroke(event);
@@ -4009,7 +4009,7 @@ board.addEventListener('pointerdown', event => {
   const id = event.target.closest('[data-node]')?.dataset.node;
   const draftTitle = isEmptyDraft(id);
   if (event.target.closest(controls) && !(draftTitle && event.target === edit.input) &&
-      !(event.target.closest('.sticky-pin') && (selectionMode || event.shiftKey || event.ctrlKey || event.metaKey))) return;
+      !(event.target.closest('.sticky-band') && (selectionMode || event.shiftKey || event.ctrlKey || event.metaKey))) return;
   if (!draftTitle && event.button === 0 && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
     const edge = edgeById(event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event));
     const geometry = edge && edgeGeometry(edge);
