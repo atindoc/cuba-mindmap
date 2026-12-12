@@ -120,6 +120,7 @@ const keys = {
   remove: { label: '删除选中项', bind: 'D' },
 };
 const uid = () => crypto.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
+const strokePaths = new WeakMap();
 
 function blank(title) {
   return { id: uid(), title, nodes: [], edges: [] };
@@ -226,10 +227,8 @@ let displayedCode = null;
 let activeTag = null;
 let selectionTarget = null;
 const multiple = new Set();
-const selectedStrokes = new Set();
 function clearMultiple() {
   multiple.clear();
-  selectedStrokes.clear();
   selectionTarget = null;
 }
 let selectionMode = false;
@@ -327,6 +326,7 @@ function isTextCard(node) {
 }
 
 function isSticky(node) { return typeof node?.content?.sticky?.text === 'string'; }
+function isInkNode(node) { return Boolean(node?.content?.ink); }
 
 const stickyColors = ['yellow', 'pink', 'mint', 'blue', 'lilac'];
 
@@ -338,7 +338,7 @@ function stickyColor(node) {
 
 function isShapeableNode(node) {
   return Boolean(node && !node.media && !node.content?.web && !node.content?.code &&
-    !isTextCard(node) && !isSticky(node));
+    !isTextCard(node) && !isSticky(node) && !isInkNode(node));
 }
 
 function cssInk(value) {
@@ -484,6 +484,11 @@ function webScale(web) {
 }
 
 function measure(node, value = node?.content?.code ? codeText(node) : isTextCard(node) || node?.draft ? draftText(node) : labelOf(node)) {
+  if (isInkNode(node)) {
+    const { left, right, top, bottom } = strokeGeometry(node.content.ink).bounds;
+    const scale = inkScale(node);
+    return { width: Math.max(24, right - left) * scale, height: Math.max(24, bottom - top) * scale };
+  }
   if (isSticky(node)) return { width: 176, height: 126, textWidth: 144 };
   if (node.media) return {
     width: node.media.width ?? 184,
@@ -1276,7 +1281,6 @@ try {
 } catch { /* Keep the last tool in memory when storage is unavailable. */ }
 let penKind = 'pen', workbenchMode = '', liveStroke = null, strokeFrame = 0, strokeBlocksClick = false;
 let shapeDrag = null;
-const strokePaths = new WeakMap();
 const shapePadding = { ellipse: 1.48, diamond: 2, triangle: 2.5, invertedTriangle: 2.5,
   heart: 1.75, star: 2.9, pentagon: 1.55, hexagon: 1.35, octagon: 1.25,
   parallelogram: 1.35, trapezoid: 1.35, capsule: 1.25 };
@@ -1353,7 +1357,7 @@ function nodePaint(node, includeLocalColor = true) {
     shadow: scheme.ink[index],
     brush: custom || scheme.brush[index],
     custom: Boolean(custom),
-    shape: shapeKinds.has(local.shape) ? local.shape :
+    shape: isInkNode(node) ? 'rect' : shapeKinds.has(local.shape) ? local.shape :
       usesRootStyle(node) ? theme?.rootShape ?? 'ellipse' : shapeKinds.has(shape) ? shape : 'underline',
     fill: (shapeKinds.has(local.shape) && local.shape !== 'underline' && local.shape !== 'plain' ? 'solid' : null) ??
       theme?.pigment ?? local.fill ?? global.fill ?? 'brush',
@@ -1832,7 +1836,6 @@ function draw() {
   ctx.scale(view.scale, view.scale);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  for (const stroke of map.strokes ?? []) drawStroke(stroke);
   if (liveStroke) drawStroke(liveStroke.stroke);
   for (const edge of map.edges) {
     const geometry = edgeGeometry(edge);
@@ -1846,6 +1849,11 @@ function draw() {
     const scale = dropTargetScale(item);
     item.element.style.scale = scale === 1 ? '' : String(scale);
     ctx.save();
+    if (isInkNode(item.node)) {
+      drawInkNode(item);
+      ctx.restore();
+      continue;
+    }
     if (scale !== 1) {
       ctx.translate(item.node.x, item.node.y);
       ctx.scale(scale, scale);
@@ -2226,7 +2234,7 @@ function positionNode(item, text) {
   setNodeFont(element, nodeFont(node));
   const paint = nodePaint(node);
   const accent = cssInk(node.appearance?.color);
-  element.toggleAttribute('data-workbench-color', Boolean(accent) && !isShapeableNode(node));
+  element.toggleAttribute('data-workbench-color', Boolean(accent) && !isShapeableNode(node) && !isInkNode(node));
   const textColor = Boolean(accent) && paint.shape === 'plain' && isShapeableNode(node);
   element.toggleAttribute('data-workbench-text-color', textColor);
   if (textColor) element.style.setProperty('--workbench-text-color', accent);
@@ -2268,7 +2276,7 @@ function positionNode(item, text) {
 }
 
 function canHoldAttachments(node) {
-  return node && !node.media && !node.content?.web && !node.content?.code && !isSticky(node);
+  return node && !node.media && !node.content?.web && !node.content?.code && !isSticky(node) && !isInkNode(node);
 }
 
 function collectedScale(value) {
@@ -2449,6 +2457,7 @@ function render() {
     element.classList.toggle('main', usesRootStyle(node));
     element.classList.toggle('draft', Boolean(node.draft) && !isTextCard(node));
     element.classList.toggle('note-card', isTextCard(node));
+    element.classList.toggle('ink-node', isInkNode(node));
     element.classList.toggle('sticky-card', isSticky(node));
     if (isSticky(node)) {
       element.dataset.stickyColor = stickyColor(node);
@@ -2506,7 +2515,6 @@ function fit() {
     left: item.node.x - item.width / 2, right: item.node.x + item.width / 2,
     top: item.node.y - item.height / 2, bottom: item.node.y + item.height / 2 + captionSpace(item.node),
   });
-  if (!focusMode) for (const stroke of map.strokes ?? []) all.push(strokeGeometry(stroke).bounds);
   if (!all.length) {
     view = { x: width / 2, y: height / 2, scale: 1 };
   } else {
@@ -2555,7 +2563,7 @@ function selectNode(id) {
 // so pressing the shortcut again is a no-op instead of toggling back.
 function codeAll(ids) {
   const targets = (ids ?? []).map(byId).filter(node =>
-    node && !node.media && !node.content?.web && !node.content?.code && !isSticky(node) && !photoOwner(node));
+    node && !node.media && !node.content?.web && !node.content?.code && !isSticky(node) && !isInkNode(node) && !photoOwner(node));
   if (!targets.length) return false;
   for (const node of targets) {
     const content = { ...(node.content ?? {}) };
@@ -2637,7 +2645,7 @@ function childNodes(parent) {
 }
 
 function siblingFrame(parent, preferred = null) {
-  const siblings = childNodes(parent).filter(node => !node.draft && !node.media && !node.content?.web && !node.content?.code);
+  const siblings = childNodes(parent).filter(node => !node.draft && !node.media && !node.content?.web && !node.content?.code && !isInkNode(node));
   const previous = siblings.includes(preferred) ? preferred : siblings.at(-1);
   if (!previous) return { ...newTextFrame };
   const { width, height } = nodes.get(previous.id) ?? measure(previous);
@@ -3067,7 +3075,7 @@ codeContentObserver.observe(codePreviewHighlight.firstElementChild);
 
 function startTitle(node, draft = false, renameOnly = false, returnId, placeholder = '') {
   const item = nodes.get(node.id);
-  if (!item || edit) return;
+  if (!item || edit || isInkNode(node)) return;
   if (isSticky(node)) { openSticky(node); return; }
   if (node.content?.code) { startCode(node); return; }
   if (isTextCard(node)) { startInlineSource(node, 'text'); return; }
@@ -3481,17 +3489,35 @@ workbenchTools.addEventListener('click', event => {
   if (button) setWorkbenchMode(workbenchMode === button.dataset.tool ? '' : button.dataset.tool);
 });
 
-function normalizeStrokes(project) {
-  if (!Array.isArray(project.strokes)) {
-    delete project.strokes;
-    return;
-  }
-  project.strokes = project.strokes.filter(stroke => stroke &&
+function validStroke(stroke) {
+  return stroke &&
     ['pen', 'brush', 'marker'].includes(stroke.kind) && cssInk(stroke.color) &&
     Number.isFinite(stroke.width) && stroke.width > 0 && stroke.width <= 32 &&
     Array.isArray(stroke.points) && stroke.points.length > 0 && stroke.points.length <= 16000 &&
     stroke.points.every(point => Array.isArray(point) && point.length === 3 &&
-      point.every(Number.isFinite) && point[2] >= 0 && point[2] <= 1));
+      point.every(Number.isFinite) && point[2] >= 0 && point[2] <= 1);
+}
+
+function inkNodeFromStroke(stroke) {
+  const { left, right, top, bottom } = strokeGeometry(stroke).bounds;
+  const x = (left + right) / 2, y = (top + bottom) / 2;
+  const points = stroke.points.map(([px, py, pressure]) => [px - x, py - y, pressure]);
+  return { id: uid(), x, y, title: '笔迹', color: 0, content: { ink: { ...stroke, points } } };
+}
+
+function normalizeStrokes(project) {
+  for (const node of project.nodes ?? []) {
+    if (isInkNode(node) && !validStroke(node.content.ink)) delete node.content.ink;
+  }
+  if (Array.isArray(project.strokes) && Array.isArray(project.nodes)) {
+    for (const stroke of project.strokes) if (validStroke(stroke)) project.nodes.push(inkNodeFromStroke(stroke));
+  }
+  delete project.strokes;
+}
+
+function inkScale(node) {
+  const value = node.frameSize?.scale;
+  return Number.isFinite(value) ? clamp(value, .15, 12) : 1;
 }
 
 function strokeGeometry(stroke, preview = false) {
@@ -3535,39 +3561,50 @@ function strokeGeometry(stroke, preview = false) {
   return geometry;
 }
 
-function drawStroke(stroke) {
-  const { path, bounds } = strokeGeometry(stroke, stroke === liveStroke?.stroke);
+function drawStroke(stroke, color = stroke.color) {
+  const { path } = strokeGeometry(stroke, stroke === liveStroke?.stroke);
   ctx.save();
   ctx.globalAlpha = penKinds[stroke.kind].opacity;
-  ctx.fillStyle = stroke.color;
+  ctx.fillStyle = color;
   ctx.fill(path);
-  if (selectedStrokes.has(stroke)) {
-    const pad = 4 / view.scale;
-    ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+function drawInkNode({ node, width, height }) {
+  const scale = inkScale(node);
+  ctx.save();
+  ctx.translate(node.x, node.y);
+  ctx.scale(scale, scale);
+  drawStroke(node.content.ink, cssInk(node.appearance?.color) || node.content.ink.color);
+  ctx.restore();
+  if (node.id === selected || multiple.has(node.id)) {
+    ctx.save();
     ctx.strokeStyle = '#8b5bb5';
     ctx.lineWidth = 1.5 / view.scale;
     ctx.setLineDash([4 / view.scale, 3 / view.scale]);
-    ctx.strokeRect(bounds.left - pad, bounds.top - pad,
-      bounds.right - bounds.left + pad * 2, bounds.bottom - bounds.top + pad * 2);
+    ctx.strokeRect(node.x - width / 2, node.y - height / 2, width, height);
+    ctx.restore();
   }
-  ctx.restore();
 }
 
 function strokeAt(event, forgiving) {
   const { x, y } = worldPoint(event);
   const margin = forgiving ? 6 / view.scale : 0;
-  const strokes = map.strokes ?? [];
+  const items = [...nodes.values()];
   let hit = null;
   ctx.save();
   ctx.resetTransform();
-  if (margin) ctx.lineWidth = margin * 2;
   ctx.setLineDash([]);
-  for (let index = strokes.length - 1; index >= 0; index--) {
-    const stroke = strokes[index], { path, bounds } = strokeGeometry(stroke);
-    if (x < bounds.left - margin || x > bounds.right + margin ||
-        y < bounds.top - margin || y > bounds.bottom + margin) continue;
-    if (ctx.isPointInPath(path, x, y) || (margin && ctx.isPointInStroke(path, x, y))) {
-      hit = stroke;
+  for (let index = items.length - 1; index >= 0; index--) {
+    const { node, width, height, element } = items[index];
+    if (!isInkNode(node) || element.hidden || Math.abs(x - node.x) > width / 2 + margin ||
+        Math.abs(y - node.y) > height / 2 + margin) continue;
+    const scale = inkScale(node);
+    const px = (x - node.x) / scale, py = (y - node.y) / scale;
+    const { path } = strokeGeometry(node.content.ink);
+    if (margin) ctx.lineWidth = margin * 2 / scale;
+    if (ctx.isPointInPath(path, px, py) || (margin && ctx.isPointInStroke(path, px, py))) {
+      hit = node.id;
       break;
     }
   }
@@ -3575,13 +3612,23 @@ function strokeAt(event, forgiving) {
   return hit;
 }
 
-function strokeInSelection(stroke, box, polygon) {
-  const { bounds, samples } = strokeGeometry(stroke);
+function pointerNodeId(event) {
+  const id = event.target.closest('[data-node]')?.dataset.node;
+  if (id && !event.ctrlKey && !event.metaKey) return id;
+  return strokeAt(event, !id) ?? id;
+}
+
+function strokeInSelection(node, region, polygon) {
+  const { bounds, samples } = strokeGeometry(node.content.ink);
+  const scale = inkScale(node);
+  const box = { left: (region.left - node.x) / scale, right: (region.right - node.x) / scale,
+    top: (region.top - node.y) / scale, bottom: (region.bottom - node.y) / scale };
   if (bounds.left > box.right || bounds.right < box.left ||
       bounds.top > box.bottom || bounds.bottom < box.top) return false;
+  const contour = polygon?.map(point => ({ x: (point.x - node.x) / scale, y: (point.y - node.y) / scale }));
   return samples.some((point, index) => {
     const previous = samples[index - 1];
-    if (polygon) return previous ? segmentHitsContour(previous, point, polygon) : insidePolygon(point, polygon);
+    if (contour) return previous ? segmentHitsContour(previous, point, contour) : insidePolygon(point, contour);
     const x = clamp(point.x, box.left, box.right), y = clamp(point.y, box.top, box.bottom);
     if ((point.x - x) ** 2 + (point.y - y) ** 2 <= point.radius ** 2) return true;
     if (!previous) return false;
@@ -3589,12 +3636,6 @@ function strokeInSelection(stroke, box, polygon) {
     return lineBlocked(previous, point, [{ left: box.left - pad, top: box.top - pad,
       right: box.right + pad, bottom: box.bottom + pad }]);
   });
-}
-
-function selectStrokesIn(box, polygon) {
-  for (const stroke of map.strokes ?? []) {
-    if (strokeInSelection(stroke, box, polygon)) selectedStrokes.add(stroke);
-  }
 }
 
 function addStrokePoint(event, last = false) {
@@ -3610,7 +3651,6 @@ function addStrokePoint(event, last = false) {
 
 function startStroke(event) {
   cameraMotion = null;
-  selectedStrokes.clear();
   strokeBlocksClick = true;
   liveStroke = { pointer: event.pointerId, project: map,
     stroke: { kind: penKind, width: penWidths[penKind], color: workbenchChoices.pen, points: [] } };
@@ -3628,10 +3668,10 @@ function endStroke(event, cancel = false) {
   strokeFrame = 0;
   if (board.hasPointerCapture(pointer)) board.releasePointerCapture(pointer);
   if (!cancel && project === map) {
-    (map.strokes ??= []).push(stroke);
+    map.nodes.push(inkNodeFromStroke(stroke));
     persist();
-  }
-  draw();
+    render();
+  } else draw();
 }
 
 board.addEventListener('pointermove', event => {
@@ -3671,19 +3711,11 @@ board.addEventListener('click', event => {
     return;
   }
   if (!band && event.target.closest(controls)) return;
-  const id = event.target.closest('[data-node]')?.dataset.node;
-  const additive = event.ctrlKey || event.metaKey;
-  if (!branchLink && (additive || (selectionMode && !id)) && (!workbenchMode || workbenchMode === 'pen')) {
-    const stroke = strokeAt(event, !id);
-    if (stroke) {
-      if (selected) multiple.add(selected);
-      if (selectedStrokes.has(stroke)) selectedStrokes.delete(stroke);
-      else selectedStrokes.add(stroke);
-      selected = activeEdge = clickAnchor = selectionTarget = null;
-      render();
-      focusBoard();
-      return;
-    }
+  const id = pointerNodeId(event);
+  if (workbenchMode === 'pen' && (event.ctrlKey || event.metaKey) && isInkNode(byId(id))) {
+    toggleSelection(id);
+    focusBoard();
+    return;
   }
   if (workbenchMode) {
     if (workbenchMode === 'pen') return;
@@ -3761,7 +3793,7 @@ board.addEventListener('dblclick', event => {
   const useDefaultShape = workbenchMode === 'shape' && workbenchChoices.shape === null;
   if (preventClick || strokeBlocksClick || (workbenchMode && !useDefaultShape) ||
       branchLink || event.target.closest(controls)) return;
-  const id = event.target.closest('[data-node]')?.dataset.node;
+  const id = pointerNodeId(event);
   if (isEmptyDraft(id) || (useDefaultShape && id)) return;
   if (id) {
     finishEdit(false, false, true);
@@ -3785,6 +3817,13 @@ board.addEventListener('dblclick', event => {
   }
 });
 document.addEventListener('contextmenu', event => {
+  if (edit?.draft) {
+    event.preventDefault();
+    event.stopPropagation();
+    finishEdit(true);
+    focusBoard();
+    return;
+  }
   if (workbenchToggle.getAttribute('aria-expanded') !== 'true') return;
   event.preventDefault();
   event.stopPropagation();
@@ -3854,6 +3893,7 @@ function drawResizeFrame() {
   const attachment = item?.photoBounds;
   const hoverOnly = isResizableAttachment(item);
   resizeFrame.classList.toggle('attachment-resize', hoverOnly);
+  resizeFrame.classList.toggle('ink-resize', isInkNode(item?.node));
   resizeFrame.hidden = !item || item.element.hidden || Boolean(item.element.dataset.imagePending) || Boolean(edit || multiple.size || selectionMode || isSticky(item.node) ||
     branchLink || cropEdit || (photoOwner(item.node) && !attachment) || (drag?.moved && !drag.resize) ||
     (hoverOnly && !resizeHover && !drag?.resize));
@@ -3965,7 +4005,11 @@ function resizeFromBorder(state, dx, dy) {
     draw();
     return;
   }
-  if (node.media) {
+  if (isInkNode(node)) {
+    const run = horizontal * width, rise = vertical * height;
+    const factor = 1 + (run * dx + rise * dy) / (run * run + rise * rise);
+    node.frameSize = { scale: clamp(inkScale({ frameSize: state.previous }) * factor, .15, 12) };
+  } else if (node.media) {
     const round = node.media.kind === 'image' && node.media.shape === 'circle';
     const ratio = round ? 1 : (height - videoDetailsHeight(node.media.info)) / width;
     const change = horizontal && vertical ? (horizontal * dx + vertical * dy * ratio) / (1 + ratio * ratio)
@@ -4021,7 +4065,7 @@ board.addEventListener('pointerdown', event => {
     drawResizeFrame();
     return;
   }
-  const id = event.target.closest('[data-node]')?.dataset.node;
+  const id = pointerNodeId(event);
   const draftTitle = isEmptyDraft(id);
   if (event.target.closest(controls) && !(draftTitle && event.target === edit.input) &&
       !(event.target.closest('.sticky-band') && (selectionMode || event.shiftKey || event.ctrlKey || event.metaKey))) return;
@@ -4065,7 +4109,7 @@ board.addEventListener('pointerdown', event => {
     owner: photoOwner(node), draftTitle,
     groupMove, lasso: areaSelection,
     points: areaSelection && selectionTool === 'lasso' ? [worldPoint(event)] : null,
-    base: new Set(multiple), strokeBase: [...selectedStrokes] };
+    base: new Set(multiple) };
 });
 
 function insidePolygon(point, polygon) {
@@ -4140,13 +4184,13 @@ function moveDrag(event) {
     if (Math.hypot(point.x - tail.x, point.y - tail.y) > 2 / view.scale) drag.points.push(point);
     clearMultiple();
     for (const id of drag.base) multiple.add(id);
-    for (const stroke of drag.strokeBase) selectedStrokes.add(stroke);
     if (drag.points.length > 2) {
       const xs = drag.points.map(point => point.x), ys = drag.points.map(point => point.y);
-      selectStrokesIn({ left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) },
-        drag.points);
+      const region = { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
       for (const [id, item] of nodes) {
-        if (!item.element.hidden && !photoOwner(item.node) && insidePolygon(item.node, drag.points)) multiple.add(id);
+        if (item.element.hidden || photoOwner(item.node)) continue;
+        const hit = isInkNode(item.node) ? strokeInSelection(item.node, region, drag.points) : insidePolygon(item.node, drag.points);
+        if (hit) multiple.add(id);
       }
     }
     selected = activeEdge = null;
@@ -4163,10 +4207,12 @@ function moveDrag(event) {
     drag.box = [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }];
     clearMultiple();
     for (const id of drag.base) multiple.add(id);
-    for (const stroke of drag.strokeBase) selectedStrokes.add(stroke);
-    selectStrokesIn({ left, top, right, bottom });
     for (const item of nodes.values()) {
       if (item.element.hidden || photoOwner(item.node)) continue;
+      if (isInkNode(item.node)) {
+        if (strokeInSelection(item.node, { left, top, right, bottom })) multiple.add(item.node.id);
+        continue;
+      }
       const sx = view.x + item.node.x * view.scale;
       const sy = view.y + item.node.y * view.scale;
       const hx = item.width * view.scale / 2;
@@ -4254,7 +4300,7 @@ function endDrag(event, cancel = false) {
     render();
     return;
   }
-  const { node, moved, lasso, base, strokeBase, positions, groupMove, pan, draftTitle } = drag;
+  const { node, moved, lasso, base, positions, groupMove, pan, draftTitle } = drag;
   const target = event.type === 'pointerup' ? drag.target : null;
   drag = null;
   if (!moved) return;
@@ -4262,7 +4308,6 @@ function endDrag(event, cancel = false) {
   if (lasso && cancel) {
     clearMultiple();
     for (const id of base) multiple.add(id);
-    for (const stroke of strokeBase) selectedStrokes.add(stroke);
   }
   preventClick = true;
   setTimeout(() => { preventClick = false; }, 0);
@@ -4616,15 +4661,10 @@ const actions = {
   copy: () => copyNodes(),
   cut: () => copyNodes(true),
   remove() {
-    const removingStrokes = selectedStrokes.size > 0;
-    if (removingStrokes) {
-      map.strokes = (map.strokes ?? []).filter(stroke => !selectedStrokes.has(stroke));
-      selectedStrokes.clear();
-    }
     if (multiple.size) for (const id of [...multiple]) removeNode(id);
     else if (selected) removeNode(selected);
     else if (activeEdge) return removeEdge(activeEdge);
-    else if (!removingStrokes) return;
+    else return;
     persist();
     render();
   },
@@ -4787,7 +4827,7 @@ document.addEventListener('keydown', event => {
     return;
   }
   const action = Object.keys(actions).find(name => keyFor(name) === combination) ??
-    (combination === 'Backspace' && selectedStrokes.size ? 'remove' : null) ??
+    (combination === 'Backspace' && (isInkNode(byId(selected)) || [...multiple].some(id => isInkNode(byId(id)))) ? 'remove' : null) ??
     (combination === 'Delete' ? 'remove' : combination === 'Meta+C' && keyFor('copy') === 'Ctrl+C' ? 'copy' : null);
   if (!action) return;
   if (action === 'child' && combination === 'Tab' && document.activeElement !== board) return;

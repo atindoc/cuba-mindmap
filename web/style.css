@@ -42,6 +42,8 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 .map-node > span { pointer-events: none; }
 .map-node > span { max-width: 100%; }
 .map-node.editing { cursor: text; }
+.node-layer .ink-node { pointer-events: none; }
+.ink-node > span { display: none; }
 /* Pasted text rests as an unboxed draft: plain, upright text with no brush or
    card around it. Clicking it accepts the draft as a normal node. */
 .map-node.draft { text-align: left; font-weight: 500; }
@@ -797,6 +799,10 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   width: 10px; height: 10px; cursor: nwse-resize;
 }
 #node-resize-frame :is([data-side="ne"],[data-side="sw"]) { cursor: nesw-resize; }
+#node-resize-frame.ink-resize :is([data-side="nw"],[data-side="ne"],[data-side="sw"],[data-side="se"])::after {
+  content: ""; position: absolute; inset: 2px; background: var(--surface);
+  border: 1px solid #8b5bb5; border-radius: 2px;
+}
 #node-resize-frame.attachment-resize > i { display: none; }
 .board:is([data-attachment-resize-side="n"], [data-attachment-resize-side="s"]) { --attachment-cursor: ns-resize; }
 .board:is([data-attachment-resize-side="w"], [data-attachment-resize-side="e"]) { --attachment-cursor: ew-resize; }
