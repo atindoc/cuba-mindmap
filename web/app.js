@@ -5116,113 +5116,120 @@ document.addEventListener('keydown', event => {
   actions[action]();
 });
 
-function organizeVerticalOffset(minOffset, dx, footprint, obstacles) {
-  const gap = 28;
-  const blocked = [];
-  // Each overlapping pair rules out a range of vertical offsets for the whole branch.
-  for (const card of footprint) for (const box of obstacles) {
-    if (card.left + dx >= box.right + gap || card.right + dx <= box.left - gap) continue;
-    blocked.push([box.top - card.bottom - gap, box.bottom - card.top + gap]);
-  }
+function organizeColumnPosition(preferred, minimum, blocked) {
   blocked.sort((a, b) => a[0] - b[0]);
-  const y = Math.max(0, minOffset);
-  let top = -Infinity, bottom = -Infinity;
-  for (const [start, end] of blocked) {
-    if (start >= bottom) {
-      if (y > top && y < bottom) break;
-      if (y <= start) return y;
-      top = start;
+  let start = -Infinity, end = -Infinity;
+  for (const [left, right] of blocked) {
+    if (left >= end) {
+      if (preferred <= left) break;
+      start = left;
     }
-    bottom = Math.max(bottom, end);
+    end = Math.max(end, right);
   }
-  if (y <= top || y >= bottom) return y;
-  return top >= minOffset && y - top <= bottom - y ? top : bottom;
+  if (preferred >= end) return preferred;
+  return start >= minimum && preferred - start <= end - preferred ? start : end;
 }
 
 function organizeMap() {
   finishEdit();
-  const region = multiple.size > 1 ? map.nodes.filter(node => multiple.has(node.id) && !photoOwner(node)) : null;
+  const current = byId(selected);
+  const region = !current && multiple.size > 1 ? map.nodes.filter(node => multiple.has(node.id) && !photoOwner(node)) : null;
   const targets = region && new Set(map.edges.filter(edge => multiple.has(edge.from)).map(edge => edge.to));
-  const center = region ? region.find(node => !targets.has(node.id)) ?? region[0] :
-    byId(selected) ?? byId(multiple.values().next().value) ?? defaultMapNode();
+  const center = current ?? (region ? region.find(node => !targets.has(node.id)) ?? region[0] :
+    byId(multiple.values().next().value) ?? defaultMapNode());
   if (!center) return;
 
-  const incoming = new Map(), outgoing = new Map();
+  const incoming = new Map();
+  const childIds = new Set();
   for (const edge of map.edges) {
     if (!incoming.has(edge.to)) incoming.set(edge.to, []);
-    if (!outgoing.has(edge.from)) outgoing.set(edge.from, []);
     incoming.get(edge.to).push(edge);
-    outgoing.get(edge.from).push(edge);
+    if (edge.from === center.id) childIds.add(edge.to);
   }
-  const parentOf = id => {
-    const edges = incoming.get(id) ?? [];
-    return (edges.find(edge => edge.branch) ?? (edges.length === 1 ? edges[0] : null))?.from;
-  };
-  // Follow ownership below each child so cross-links cannot pull in other branches.
   const fixed = new Set([center.id]);
   for (const { from } of incoming.get(center.id) ?? []) {
-    for (let id = from; id && !fixed.has(id); id = parentOf(id)) fixed.add(id);
+    for (let id = from; id && !fixed.has(id);) {
+      fixed.add(id);
+      const edges = incoming.get(id) ?? [];
+      id = (edges.find(edge => edge.branch) ?? (edges.length === 1 ? edges[0] : null))?.from;
+    }
   }
-  const childIds = new Set((outgoing.get(center.id) ?? []).map(edge => edge.to));
   const direct = map.nodes.filter(node => childIds.has(node.id) && !fixed.has(node.id) && !photoOwner(node) &&
     (!region || multiple.has(node.id)));
-  if (!direct.length) return;
-
-  const claimed = new Set([...fixed, ...childIds]);
-  const groups = new Map();
-  for (const child of direct) {
-    const members = [child];
-    for (const member of members) for (const edge of outgoing.get(member.id) ?? []) {
-      if (claimed.has(edge.to) || parentOf(edge.to) !== member.id) continue;
-      const node = byId(edge.to);
-      if (!node || photoOwner(node)) continue;
-      members.push(node);
-      claimed.add(node.id);
-    }
-    groups.set(child, members);
-  }
-  const moving = new Set([...groups.values()].flat());
-  const obstacles = nodeObstacles(moving);
-  const footprints = new Map([...groups].map(([child, members]) => [child, members.map(nodeObstacle)]));
-  const groupByNode = new Map([...groups].flatMap(([child, members]) => members.map(node => [node, child])));
-  for (const node of map.nodes) {
-    const footprint = footprints.get(groupByNode.get(photoOwner(node)));
-    const box = footprint && nodeObstacle(node);
-    if (box) footprint.push(box);
-  }
-
   const parentBox = nodeObstacle(center);
-  if (!parentBox) return;
+  if (!direct.length || !parentBox) return;
+
+  const obstacles = nodeObstacles(new Set(direct));
+  const cards = new Map(direct.map(node => {
+    const box = nodeObstacle(node);
+    return [node, { node, box, footprint: { ...box } }];
+  }));
+  // Collected cards follow their owner, so leave room for them in the stack.
+  for (const node of map.nodes) {
+    const card = cards.get(photoOwner(node));
+    const box = card && nodeObstacle(node);
+    if (!box) continue;
+    const { footprint } = card;
+    footprint.left = Math.min(footprint.left, box.left);
+    footprint.right = Math.max(footprint.right, box.right);
+    footprint.top = Math.min(footprint.top, box.top);
+    footprint.bottom = Math.max(footprint.bottom, box.bottom);
+  }
+
   const direction = childDirection(center, direct);
   const changed = new Set();
+  const gap = 28;
+  const clearance = 18;
   for (const side of [-1, 1]) {
     const children = direct.filter(child => (Math.sign(child.x - center.x) || direction) === side)
       .sort((a, b) => a.y - b.y || a.x - b.x);
     if (!children.length) continue;
-    const rim = side > 0 ? 'left' : 'right';
-    const edges = children.map(child => footprints.get(child)[0][rim]).sort((a, b) => a - b);
+    const near = side > 0 ? 'left' : 'right';
+    const far = side > 0 ? 'right' : 'left';
+    const stack = children.map(child => cards.get(child));
+
+    let nextTop = 0;
+    for (const card of stack) {
+      card.dy = nextTop - card.footprint.top;
+      nextTop = card.footprint.bottom + card.dy + gap;
+    }
+    const first = stack[0], last = stack.at(-1);
+    const originY = center.y - (first.box.top + first.dy + last.box.bottom + last.dy) / 2;
+
+    // Slide the whole column around fixed nodes and keep it centered vertically.
+    const blocked = [];
+    for (const card of stack) {
+      card.dy += originY;
+      const { box, footprint, dy } = card;
+      for (const obstacle of obstacles) {
+        if (footprint.bottom + dy + clearance <= obstacle.top ||
+            footprint.top + dy - clearance >= obstacle.bottom) continue;
+        blocked.push([
+          side * (obstacle[near] - footprint[far] + box[near]) - clearance,
+          side * (obstacle[far] - footprint[near] + box[near]) + clearance,
+        ]);
+      }
+    }
+    const edges = stack.map(({ box }) => side * box[near]).sort((a, b) => a - b);
     const mid = (edges.length - 1) / 2;
-    const lane = (edges[Math.floor(mid)] + edges[Math.ceil(mid)]) / 2;
-    const column = side > 0 ? Math.max(lane, parentBox.right + 48) : Math.min(lane, parentBox.left - 48);
-    let nextTop = -Infinity;
-    for (const child of children) {
-      const footprint = footprints.get(child);
-      const box = footprint[0];
-      const dx = column - box[rim];
-      const dy = organizeVerticalOffset(nextTop - box.top, dx, footprint, obstacles);
-      if (Math.abs(dx) > .01 || Math.abs(dy) > .01) changed.add(child.id);
-      for (const node of groups.get(child)) {
+    const minimum = side * parentBox[far] + 48;
+    const preferred = Math.max(minimum, (edges[Math.floor(mid)] + edges[Math.ceil(mid)]) / 2);
+    const column = side * organizeColumnPosition(preferred, minimum, blocked);
+
+    for (const { node, box, footprint, dy } of stack) {
+      const dx = column - box[near];
+      if (Math.abs(dx) > .01 || Math.abs(dy) > .01) {
         node.x += dx;
         node.y += dy;
+        changed.add(node.id);
       }
-      for (const box of footprint) obstacles.push({ left: box.left + dx, right: box.right + dx,
-        top: box.top + dy, bottom: box.bottom + dy });
-      nextTop = box.bottom + dy + 28;
+      obstacles.push({ left: footprint.left + dx, right: footprint.right + dx,
+        top: footprint.top + dy, bottom: footprint.bottom + dy });
     }
   }
   if (!changed.size) return;
   for (const edge of map.edges) {
-    if (edge.from === center.id && changed.has(edge.to)) delete edge.routeGuide;
+    if (changed.has(edge.from) || changed.has(edge.to)) delete edge.routeGuide;
   }
   if (!region) selected = center.id;
   activeEdge = clickAnchor = branchLink = null;
