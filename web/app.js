@@ -1884,6 +1884,11 @@ function edgeAt(event) {
 const nodeFeedback = new WeakMap();
 const restingNode = { scale: 1, lift: 0 };
 let feedbackFrame = 0;
+function nodeCanLift(node, shape, theme) {
+  return (theme === themes.brutalist || theme === themes.macintosh) && !node.draft &&
+    isShapeableNode(node) && shape !== 'plain' && shape !== 'underline';
+}
+
 function nodeMotion(item, liftable) {
   const id = item.node.id;
   const lift = liftable && (id === selected || multiple.has(id)) ? 1 : 0;
@@ -1919,7 +1924,6 @@ function draw() {
   surfacePen.translate(view.x, view.y);
   surfacePen.scale(view.scale, view.scale);
   const theme = selectedTheme();
-  const liftSelection = theme === themes.brutalist || theme === themes.macintosh;
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, width, height);
   ctx.translate(view.x, view.y);
@@ -1934,12 +1938,17 @@ function draw() {
       drawArrow(edge, geometry);
     }
   }
+  const guide = branchLink ?? returningBranch;
+  const source = guide && nodes.get(guide.from);
+  const sourcePaint = source && nodePaint(source.node);
+  const sourceMotion = source && nodeMotion(source, nodeCanLift(source.node, sourcePaint.shape, theme));
+  // Like saved connections, previews go under the node face and its border.
+  if (source) drawBranchGuide(guide, source, sourceMotion);
   for (const item of nodes.values()) {
     if (!isVisible(item.node.id) || photoOwner(item.node) || item.element.dataset.imagePending) continue;
-    const paint = nodePaint(item.node);
-    const liftable = liftSelection && !item.node.draft && isShapeableNode(item.node) &&
-      paint.shape !== 'plain' && paint.shape !== 'underline';
-    const motion = nodeMotion(item, liftable);
+    const paint = item === source ? sourcePaint : nodePaint(item.node);
+    const liftable = nodeCanLift(item.node, paint.shape, theme);
+    const motion = item === source ? sourceMotion : nodeMotion(item, liftable);
     const { scale, lift } = motion;
     item.lift = lift * nodeLiftHeight;
     drawNodeContact(item, motion, paint, theme);
@@ -1958,7 +1967,6 @@ function draw() {
     drawNode(item, motion, paint, theme, liftable);
     ctx.restore();
   }
-  if (branchLink || returningBranch) drawBranchGuide(branchLink ?? returningBranch);
   if (shapeDrag?.preview) drawShapePreview(shapeDrag.preview);
   const selectionOutline = drag?.box ?? drag?.points;
   if (selectionOutline?.length > 1) {
@@ -2241,7 +2249,7 @@ function freeBranchRoute(a, b, side) {
     arrival: { tx: (b.x - c2.x) / length, ty: (b.y - c2.y) / length, length } };
 }
 
-function drawBranchGuide(link) {
+function drawBranchGuide(link, start, { scale, lift }) {
   if (link.target) {
     const route = edgeGeometry(link.edge, true);
     if (route) {
@@ -2250,10 +2258,10 @@ function drawBranchGuide(link) {
       return;
     }
   }
-  const start = nodes.get(link.from);
-  if (!start) return;
   const { side, point } = link;
   const a = port(start, side, 0, point, false, 0);
+  a.x = start.node.x + (a.x - start.node.x) * scale;
+  a.y = start.node.y + (a.y - start.node.y) * scale - nodeLiftHeight * lift;
   const metro = selectedTheme()?.routing === 'metro';
   const b = { ...point, nx: 0, ny: 0 };
   const route = metro ? metroDirect(a, b, []) : freeBranchRoute(a, b, side);
