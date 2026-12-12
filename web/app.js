@@ -109,7 +109,6 @@ const keys = {
   parent: { label: '选中父节点', bind: 'Shift+Tab' },
   source: { label: '打开／关闭博客', bind: 'B' },
   comment: { label: '编辑节点评论', bind: 'O' },
-  center: { label: '设为编辑中心', bind: 'Shift+D' },
   search: { label: '用搜索引擎搜索选中节点', bind: 'S' },
   findNode: { label: '在脑图中查找节点', bind: 'F' },
   branchLeft: { label: '分支向左', bind: 'ArrowLeft' },
@@ -2055,8 +2054,8 @@ function toggleComment(id = selected) {
 
 $('comment-preview').addEventListener('click', () => toggleComment(shownComment));
 
-function editFocus() {
-  return byId(map.focusId) ?? map.nodes.find(node => node.main) ?? map.nodes[0];
+function defaultMapNode() {
+  return map.nodes.find(node => node.main) ?? map.nodes[0];
 }
 
 function arrowOwner() {
@@ -2079,7 +2078,7 @@ function branchArrowPoint(node, side) {
 
 function setBranchDirection(side, startLink = false) {
   if (workbenchMode) setWorkbenchMode('');
-  const node = startLink ? arrowOwner() : byId(selected) ?? editFocus();
+  const node = startLink ? arrowOwner() : byId(selected) ?? defaultMapNode();
   if (!node) return;
   if (!startLink) {
     node.branchSide = side;
@@ -2506,7 +2505,7 @@ function isVisible(id) {
 
 function updateFocusView() {
   const selection = byId(selected);
-  const root = focusMode && (photoOwner(selection) ?? selection ?? byId(focusModeNode) ?? editFocus());
+  const root = focusMode && (photoOwner(selection) ?? selection ?? byId(focusModeNode) ?? defaultMapNode());
   focusModeNode = root?.id ?? null;
   let next = null;
   if (root) {
@@ -3237,7 +3236,6 @@ function removeNode(id) {
   if (selected === id) selected = null;
   if (clickAnchor === id) clickAnchor = null;
   if (branchLink?.from === id) branchLink = null;
-  if (map.focusId === id) delete map.focusId;
   multiple.delete(id);
 }
 
@@ -4687,7 +4685,7 @@ function keyFor(action) { return action === 'paste' ? keys.paste.bind : workspac
 const keyGroups = [
   { title: '项目', actions: ['newMap', 'importProject', 'save', 'openFolder'] },
   { title: '画布', actions: ['organize', 'zen', 'branchLeft', 'branchRight', 'lasso'] },
-  { title: '节点', actions: ['edit', 'child', 'sticky', 'toCode', 'parent', 'source', 'comment', 'center', 'search', 'findNode'] },
+  { title: '节点', actions: ['edit', 'child', 'sticky', 'toCode', 'parent', 'source', 'comment', 'search', 'findNode'] },
   { title: '编辑', actions: ['copy', 'cut', 'paste', 'remove'] },
 ];
 function drawShortcuts() {
@@ -4903,7 +4901,6 @@ const actions = {
     else menu.querySelector('summary').focus();
   },
   source: toggleSource,
-  center: setEditCenter,
   comment: toggleComment,
   branchLeft: () => setBranchDirection(-1),
   branchRight: () => setBranchDirection(1),
@@ -5103,7 +5100,7 @@ document.addEventListener('keydown', event => {
   }
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(combination)) {
     event.preventDefault();
-    const root = editFocus();
+    const root = defaultMapNode();
     const setDirection = (selected && root?.id === selected) || (!selected && !activeEdge && root?.branchSide);
     if (setDirection && combination === keyFor('branchLeft')) setBranchDirection(-1);
     else if (setDirection && combination === keyFor('branchRight')) setBranchDirection(1);
@@ -5149,7 +5146,7 @@ function organizeMap() {
   const region = multiple.size > 1 ? map.nodes.filter(node => multiple.has(node.id) && !photoOwner(node)) : null;
   const targets = region && new Set(map.edges.filter(edge => multiple.has(edge.from)).map(edge => edge.to));
   const center = region ? region.find(node => !targets.has(node.id)) ?? region[0] :
-    byId(selected) ?? byId(multiple.values().next().value) ?? editFocus();
+    byId(selected) ?? byId(multiple.values().next().value) ?? defaultMapNode();
   if (!center) return;
 
   const incoming = new Map(), outgoing = new Map();
@@ -6037,7 +6034,7 @@ function refreshNodeSearch() {
     const button = actionButton(labelOf(node), () => {
       hideSidebar(false);
       selectNode(node.id);
-      centerNode(node, true);
+      centerNode(node);
       focusBoard();
     });
     button.className = 'map-search-result';
@@ -6210,31 +6207,11 @@ function moveCamera(x, y, duration) {
   requestAnimationFrame(tick);
 }
 
-function centerNode(node, animate = false) {
+function centerNode(node) {
   dismissCodePreview();
-  const x = viewport.width / 2 - (node?.x ?? 0) * view.scale;
-  const y = viewport.height / 2 - (node?.y ?? 0) * view.scale;
-  if (animate) moveCamera(x, y, 360);
-  else {
-    cameraMotion = null;
-    Object.assign(view, { x, y });
-    draw();
-  }
-}
-
-function setEditCenter() {
-  finishEdit();
-  const node = byId(selected) || editFocus();
-  if (node && map.focusId !== node.id) {
-    map.focusId = node.id;
-    persist();
-  }
-  branchLink = null;
-  const alreadyAtNormalScale = view.scale === 1;
-  view.scale = 1;
-  centerNode(node, alreadyAtNormalScale);
-  selectNode(node?.id ?? null);
-  focusBoard();
+  const x = viewport.width / 2 - (node.x ?? 0) * view.scale;
+  const y = viewport.height / 2 - (node.y ?? 0) * view.scale;
+  moveCamera(x, y, 360);
 }
 
 function textEditor(parent, label, value, onChange) {
