@@ -2872,14 +2872,22 @@ stickyGrip?.addEventListener('pointerdown', event => {
   stickyDrag = { pointer: event.pointerId, x: event.clientX - left, y: event.clientY - top };
   stickyGrip.setPointerCapture(event.pointerId);
 });
-stickyGrip?.addEventListener('pointermove', event => {
+function moveStickyEditor(event) {
   if (!stickySession || event.pointerId !== stickyDrag?.pointer) return;
   stickySession.position = { left: event.clientX - stickyDrag.x, top: event.clientY - stickyDrag.y };
   positionStickyEditor();
-});
-stickyGrip?.addEventListener('lostpointercapture', event => {
+}
+function endStickyDrag(event) {
   if (event.pointerId === stickyDrag?.pointer) stickyDrag = null;
+}
+window.addEventListener('pointermove', moveStickyEditor);
+window.addEventListener('pointerup', event => {
+  if (event.pointerId !== stickyDrag?.pointer) return;
+  if (stickySession.position) moveStickyEditor(event);
+  endStickyDrag(event);
 });
+window.addEventListener('pointercancel', endStickyDrag);
+stickyGrip?.addEventListener('lostpointercapture', endStickyDrag);
 
 function stickyChanged() { return stickySession && stickyInput.value !== stickySession.original; }
 
