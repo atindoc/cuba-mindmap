@@ -5148,7 +5148,7 @@ document.addEventListener('keydown', event => {
   actions[action]();
 });
 
-function organizeColumnPosition(preferred, minimum, blocked) {
+function nearestOpenPosition(preferred, blocked, minimum = -Infinity, maximum = Infinity) {
   blocked.sort((a, b) => a[0] - b[0]);
   let start = -Infinity, end = -Infinity;
   for (const [left, right] of blocked) {
@@ -5159,7 +5159,8 @@ function organizeColumnPosition(preferred, minimum, blocked) {
     end = Math.max(end, right);
   }
   if (preferred >= end) return preferred;
-  return start >= minimum && preferred - start <= end - preferred ? start : end;
+  if (start >= minimum && (end > maximum || preferred - start <= end - preferred)) return start;
+  return end <= maximum ? end : null;
 }
 
 function organizeMap() {
@@ -5171,21 +5172,22 @@ function organizeMap() {
     byId(multiple.values().next().value) ?? defaultMapNode());
   if (!center) return;
 
-  const incoming = new Map();
-  const childIds = new Set();
+  const incoming = new Map(), outgoing = new Map();
   for (const edge of map.edges) {
     if (!incoming.has(edge.to)) incoming.set(edge.to, []);
     incoming.get(edge.to).push(edge);
-    if (edge.from === center.id) childIds.add(edge.to);
+    if (!outgoing.has(edge.from)) outgoing.set(edge.from, []);
+    outgoing.get(edge.from).push(edge.to);
   }
+  const parentOf = id => {
+    const edges = incoming.get(id) ?? [];
+    return (edges.find(edge => edge.branch) ?? (edges.length === 1 ? edges[0] : null))?.from;
+  };
   const fixed = new Set([center.id]);
   for (const { from } of incoming.get(center.id) ?? []) {
-    for (let id = from; id && !fixed.has(id);) {
-      fixed.add(id);
-      const edges = incoming.get(id) ?? [];
-      id = (edges.find(edge => edge.branch) ?? (edges.length === 1 ? edges[0] : null))?.from;
-    }
+    for (let id = from; id && !fixed.has(id); id = parentOf(id)) fixed.add(id);
   }
+  const childIds = new Set(outgoing.get(center.id));
   const direct = map.nodes.filter(node => childIds.has(node.id) && !fixed.has(node.id) && !photoOwner(node) &&
     (!region || multiple.has(node.id)));
   const parentBox = nodeObstacle(center);
@@ -5228,28 +5230,52 @@ function organizeMap() {
     const first = stack[0], last = stack.at(-1);
     const originY = center.y - (first.box.top + first.dy + last.box.bottom + last.dy) / 2;
 
-    // Slide the whole column around fixed nodes and keep it centered vertically.
+    // Keep the column close to its parent and in front of the next generation.
+    const parentEdge = side * parentBox[far];
+    const minimum = parentEdge + gap;
+    let maximum = parentEdge + 160;
+    for (const { node, box } of stack) {
+      for (const id of outgoing.get(node.id) ?? []) {
+        if (childIds.has(id) || fixed.has(id) || parentOf(id) !== node.id) continue;
+        const grandchild = byId(id);
+        if (!grandchild || photoOwner(grandchild) || side * (grandchild.x - center.x) <= 0) continue;
+        const edge = side * nodeObstacle(grandchild)[near];
+        maximum = Math.min(maximum, edge - (box.right - box.left) - clearance);
+      }
+    }
+    maximum = Math.max(minimum, maximum);
+    const preferred = Math.min(parentEdge + 102, maximum);
+
+    // Each obstacle rules out a range of columns and vertical shifts for a card.
     const blocked = [];
     for (const card of stack) {
       card.dy += originY;
       const { box, footprint, dy } = card;
       for (const obstacle of obstacles) {
-        if (footprint.bottom + dy + clearance <= obstacle.top ||
-            footprint.top + dy - clearance >= obstacle.bottom) continue;
-        blocked.push([
-          side * (obstacle[near] - footprint[far] + box[near]) - clearance,
-          side * (obstacle[far] - footprint[near] + box[near]) + clearance,
-        ]);
+        const left = side * (obstacle[near] - footprint[far] + box[near]) - clearance;
+        const right = side * (obstacle[far] - footprint[near] + box[near]) + clearance;
+        if (left >= maximum || right <= minimum) continue;
+        blocked.push({ left, right, top: obstacle.top - footprint.bottom - dy - clearance,
+          bottom: obstacle.bottom - footprint.top - dy + clearance });
       }
     }
-    const edges = stack.map(({ box }) => side * box[near]).sort((a, b) => a - b);
-    const mid = (edges.length - 1) / 2;
-    const minimum = side * parentBox[far] + 48;
-    const preferred = Math.max(minimum, (edges[Math.floor(mid)] + edges[Math.ceil(mid)]) / 2);
-    const column = side * organizeColumnPosition(preferred, minimum, blocked);
+    const centered = nearestOpenPosition(preferred, blocked.filter(box => box.top < 0 && box.bottom > 0)
+      .map(box => [box.left, box.right]), minimum, maximum);
+    const candidates = new Set([preferred, minimum, maximum]);
+    if (centered !== null) candidates.add(centered);
+    let column = preferred, shiftY = 0, best = Infinity;
+    for (const candidate of candidates) {
+      const y = nearestOpenPosition(0, blocked.filter(box => box.left < candidate && box.right > candidate)
+        .map(box => [box.top, box.bottom]));
+      const cost = Math.abs(candidate - preferred) * 1.5 + Math.abs(y);
+      if (cost >= best) continue;
+      column = candidate;
+      shiftY = y;
+      best = cost;
+    }
 
-    for (const { node, box, footprint, dy } of stack) {
-      const dx = column - box[near];
+    for (const { node, box, footprint, dy: centeredY } of stack) {
+      const dx = side * column - box[near], dy = centeredY + shiftY;
       if (Math.abs(dx) > .01 || Math.abs(dy) > .01) {
         node.x += dx;
         node.y += dy;
