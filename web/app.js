@@ -2879,7 +2879,7 @@ function openNodeSlot(preferred, size, boxes, {
 function childNodeSlot(parent, siblings, size, boxes, side) {
   const radius = (parent.width + size.width) / 2;
   const limit = parent.x + side * (radius + 42);
-  const baseX = parent.x + side * (radius + 68);
+  const baseX = parent.x + side * (radius + 102);
   const columnTolerance = Math.max(28, size.width * .2);
   const onSide = siblings.filter(node => (node.x - parent.x) * side >= 24);
   const latest = onSide.at(-1);
