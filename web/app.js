@@ -88,7 +88,7 @@ Object.assign(themes, {
   },
 });
 const defaultTheme = 'brutalist';
-const newTextFrame = { minWidth: 174, minHeight: 66, scale: 1.45 };
+const newTextFrame = { minWidth: 154, minHeight: 66, scale: 1.45 };
 const codePreviewLift = 10;
 const STORAGE = 'cuba.workspace.v2';
 const LEGACY = 'cuba.map.v1';
@@ -2757,7 +2757,7 @@ function siblingFrame(parent, preferred = null) {
   const previous = siblings.includes(preferred) ? preferred : siblings.at(-1);
   if (!previous) return { ...newTextFrame };
   const { width, height } = nodes.get(previous.id) ?? measure(previous);
-  return { width: Math.max(width, newTextFrame.minWidth), height, scale: nodeScale(previous) };
+  return { width, height, scale: nodeScale(previous) };
 }
 
 function nextNodeColor(parent, previous) {
