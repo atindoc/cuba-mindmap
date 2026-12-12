@@ -4165,22 +4165,23 @@ function isResizableAttachment(item) {
 }
 
 function drawResizeFrame() {
-  if (resizeHover && nodes.get(resizeHover.item.node.id) !== resizeHover.item) resizeHover = null;
-  const item = drag?.resize?.item ?? resizeHover?.item ?? nodes.get(selected);
+  const item = nodes.get(selected);
+  if (resizeHover && resizeHover.item !== item) resizeHover = null;
   if (resizeFrameItem !== item) resizeFrameItem?.element.classList.remove('attachment-edge-active');
   resizeFrameItem = item;
   const attachment = item?.photoBounds;
-  const hoverOnly = isResizableAttachment(item);
-  resizeFrame.classList.toggle('attachment-resize', hoverOnly);
+  const isAttachment = isResizableAttachment(item);
+  const resize = drag?.resize;
+  const grip = resize && resize.item === item ? resize : resizeHover;
+  resizeFrame.classList.toggle('attachment-resize', isAttachment);
   resizeFrame.classList.toggle('ink-resize', isInkNode(item?.node));
   resizeFrame.hidden = !item || item.element.hidden || Boolean(item.element.dataset.imagePending) || Boolean(edit || multiple.size || selectionMode || isSticky(item.node) ||
     branchLink || cropEdit || (photoOwner(item.node) && !attachment) || (drag?.moved && !drag.resize) ||
-    (hoverOnly && !resizeHover && !drag?.resize));
-  item?.element.classList.toggle('attachment-edge-active', hoverOnly && !resizeFrame.hidden);
-  if (hoverOnly && !resizeFrame.hidden) {
-    const { corner, side } = drag?.resize ?? resizeHover;
-    resizeFrame.dataset.resizeCorner = corner;
-    board.dataset.attachmentResizeSide = side;
+    (isAttachment && !grip));
+  item?.element.classList.toggle('attachment-edge-active', isAttachment && !resizeFrame.hidden);
+  if (isAttachment && !resizeFrame.hidden) {
+    resizeFrame.dataset.resizeCorner = grip.corner;
+    board.dataset.attachmentResizeSide = grip.side;
   } else delete board.dataset.attachmentResizeSide;
   if (resizeFrame.hidden) return;
   const left = attachment?.left ?? item.node.x - item.width / 2;
@@ -4207,29 +4208,22 @@ function attachmentBorderSide(bounds, point, scale, collected = false) {
 
 function attachmentResizeHit(event) {
   if (edit || multiple.size || selectionMode || branchLink || cropEdit || event.shiftKey || event.ctrlKey || event.metaKey) return null;
+  const item = nodes.get(selected);
+  if (!isResizableAttachment(item) || item.element.hidden || !isVisible(item.node.id) ||
+      item.element.dataset.imagePending) return null;
   const target = event.target.closest('[data-node]');
+  if (target && target !== item.element) return null;
   if (!target && event.target.closest(controls) && !resizeFrame.contains(event.target)) return null;
   const point = worldPoint(event);
-  const hit = item => {
-    if (!isResizableAttachment(item) || item.element.hidden || !isVisible(item.node.id) ||
-        item.element.dataset.imagePending) return null;
-    const { x, y } = item.node;
-    const bounds = item.photoBounds ?? { left: x - item.width / 2, right: x + item.width / 2,
-      top: y - item.height / 2, bottom: y + item.height / 2 };
-    const collected = Boolean(item.photoBounds);
-    const side = attachmentBorderSide(bounds, point, view.scale, collected);
-    const corner = collected ? 'ne' :
-      (point.y <= (bounds.top + bounds.bottom) / 2 ? 'n' : 's') +
-      (point.x < (bounds.left + bounds.right) / 2 ? 'w' : 'e');
-    return side ? { item, side, corner } : null;
-  };
-  if (target) return hit(nodes.get(target.dataset.node));
-  if (resizeFrame.contains(event.target) && resizeFrameItem) return hit(resizeFrameItem);
-  for (const item of [...nodes.values()].reverse()) {
-    const result = hit(item);
-    if (result) return result;
-  }
-  return null;
+  const { x, y } = item.node;
+  const bounds = item.photoBounds ?? { left: x - item.width / 2, right: x + item.width / 2,
+    top: y - item.height / 2, bottom: y + item.height / 2 };
+  const collected = Boolean(item.photoBounds);
+  const side = attachmentBorderSide(bounds, point, view.scale, collected);
+  const corner = collected ? 'ne' :
+    (point.y <= (bounds.top + bounds.bottom) / 2 ? 'n' : 's') +
+    (point.x < (bounds.left + bounds.right) / 2 ? 'w' : 'e');
+  return side ? { item, side, corner } : null;
 }
 
 // Accept the painted contour as well as the rectangular selection handles.
@@ -4328,18 +4322,18 @@ board.addEventListener('pointerdown', event => {
     if (drawingTool && !liveStroke) startStroke(event);
     return;
   }
-  const handle = event.target.closest('#node-resize-frame [data-side]');
+  const handle = !resizeFrame.hidden && event.target.closest('#node-resize-frame [data-side]');
   const attachmentHit = attachmentResizeHit(event);
   const side = attachmentHit?.side || handle?.dataset.side ||
     (!(event.shiftKey || event.ctrlKey || event.metaKey) && contourSide(event));
   if (side && event.button === 0) {
-    const item = attachmentHit?.item ?? (handle ? resizeFrameItem : nodes.get(selected));
+    const item = nodes.get(selected);
     if (!item) return;
     event.preventDefault();
     cameraMotion = null;
     const { node, width, height } = item;
     drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY, scale: view.scale,
-      resize: { item, side, corner: attachmentHit?.corner ?? resizeHover?.corner, width, height, x: node.x, y: node.y,
+      resize: { item, side, corner: attachmentHit?.corner, width, height, x: node.x, y: node.y,
         previous: node.media ? { width: node.media.width, height: node.media.height, captionWidth: node.media.captionWidth } : node.frameSize } };
     if (item.photoBounds) drag.resize.attachment = { bounds: item.photoBounds, previousScale: node.attachmentScale };
     board.setPointerCapture(event.pointerId);
