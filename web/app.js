@@ -1590,54 +1590,31 @@ function outlineNode(shape, x, y, width, height, extra = 0, pen = ctx) {
     shape === 'rect' ? 1 : [8, 10, 7, 9]);
 }
 
-function drawNodeFootprint({ node, width, height }, scale, theme) {
-  if (node.draft || isInkNode(node) || theme?.glow || theme?.pipe) return;
-  const attachment = node.media || node.content?.code || isTextCard(node) || isSticky(node) || node.content?.web;
-  const paint = nodePaint(node);
-  if (!attachment && (paint.shape === 'underline' || paint.shape === 'plain')) return;
+function drawNodeContact({ node, width, height }, scale, theme) {
+  if (node.draft || isInkNode(node) || node.media?.kind === 'image' || theme?.glow || theme?.pipe) return;
+  const attachment = !isShapeableNode(node);
+  const shape = attachment ? 'round' : nodePaint(node).shape;
+  if (shape === 'underline' || shape === 'plain') return;
   const { x, y } = node;
-  const spread = clamp(Math.min(width, height) * .16, 5, 11);
-  const reach = Math.max(width, height) * scale / 2 + spread * 3;
+  const shadow = attachment ? 0 : theme?.shadow ?? 0;
+  const w = width * scale, h = height * scale;
+  const reach = (Math.max(w, h) / 2 + shadow * scale + 6) * view.scale;
   const screenX = view.x + x * view.scale, screenY = view.y + y * view.scale;
-  const margin = reach * view.scale;
-  if (margin < .5 || screenX + margin < 0 || screenX - margin > viewport.width ||
-      screenY + margin < 0 || screenY - margin > viewport.height) return;
+  if (reach < .5 || screenX + reach < 0 || screenX - reach > viewport.width ||
+      screenY + reach < 0 || screenY - reach > viewport.height) return;
 
   const pen = surfacePen;
-  const drift = roughness(node.id);
-  const w = width * scale, h = height * scale;
-  const polygon = !attachment && Object.hasOwn(shapePolygons, paint.shape);
-  const oval = node.media?.shape === 'circle' || (!attachment && ['ellipse', 'capsule'].includes(paint.shape));
-  const neutral = theme?.text ?? (canvasPaper() === 'dark' ? '#e4dacb' : '#796753');
+  const pressure = drag?.moved && drag.node === node ? .45 : 1;
+  const outline = attachment ? 0 : theme?.outline ?? 1.6;
   pen.save();
   pen.lineJoin = 'round';
-  pen.strokeStyle = attachment ? neutral : paint.brush;
-  // Fade the pigment into the board. The contours widen on one side like a shoreline.
-  for (const [band, opacity] of [[2.1, .035], [1.65, .045], [1.15, .075], [.7, .085]]) {
-    const dx = drift * spread * band * .46;
-    const dy = spread * band * .18;
-    if (polygon || oval) {
-      const shape = node.media?.shape === 'circle' ? 'ellipse' : paint.shape;
-      outlineNode(shape, x + dx, y + dy, w, h, 0, pen);
-    } else {
-      const corner = Math.min(h * .27, w * .28, 18);
-      pen.beginPath();
-      pen.roundRect(x - w / 2 + dx, y - h / 2 + dy, w, h,
-        [corner * .8, corner * (1.25 + drift * .25), corner, corner * (1.45 - drift * .25)]);
-    }
-    pen.globalAlpha = attachment ? opacity * .42 : opacity;
-    if (attachment && band === 2.1) {
-      pen.fillStyle = neutral;
-      pen.fill();
-    }
-    pen.lineWidth = spread * band * 2;
-    pen.stroke();
-  }
-  if (!attachment && theme?.shadow && board.dataset.theme === 'brutalist') {
-    pen.strokeStyle = paint.shadow;
-    pen.globalAlpha = .21;
-    pen.lineWidth = 3.3;
-    outlineNode(paint.shape, x, y + 1.15 * scale, w, h, 0, pen);
+  pen.strokeStyle = theme?.text ?? (canvasPaper() === 'dark' ? '#0e0d11' : '#302823');
+  const offset = shadow * scale;
+  outlineNode(shape, x + offset, y + offset + .65, w, h, attachment ? 2 : 0, pen);
+  // Seat the underside against the surface, just outside its existing shadow.
+  for (const [rim, opacity] of [[4.6, .045], [2.6, .17]]) {
+    pen.globalAlpha = opacity * pressure;
+    pen.lineWidth = outline * scale + rim;
     pen.stroke();
   }
   pen.restore();
@@ -1726,7 +1703,7 @@ function drawNode({ node, width, height }) {
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
-    if (theme?.shadow && board.dataset.theme !== 'brutalist' && paint.shape !== 'plain') {
+    if (theme?.shadow && paint.shape !== 'plain') {
       ctx.fillStyle = paint.shadow;
       outlineNode(paint.shape, x + theme.shadow, y + theme.shadow, width, height);
       ctx.fill();
@@ -1920,7 +1897,7 @@ function draw() {
   for (const item of nodes.values()) {
     if (!isVisible(item.node.id) || photoOwner(item.node) || item.element.dataset.imagePending) continue;
     const scale = dropTargetScale(item);
-    drawNodeFootprint(item, scale, theme);
+    drawNodeContact(item, scale, theme);
     item.element.style.scale = scale === 1 ? '' : String(scale);
     ctx.save();
     if (isInkNode(item.node)) {
