@@ -4059,7 +4059,16 @@ board.addEventListener('click', event => {
     const isPhoto = photoOwner(node);
     const canToggle = node?.content?.code ? event.detail !== 2 || pulledPhoto !== id : event.detail < 2;
     if (isPhoto && !event.shiftKey && !event.ctrlKey && !event.metaKey && !selectionMode && canToggle) {
-      pulledPhoto = pulledPhoto === id ? null : id;
+      const closing = pulledPhoto === id;
+      pulledPhoto = closing ? null : id;
+      if (closing && node.media?.kind === 'image') {
+        clearMultiple();
+        clickAnchor = shownComment = null;
+        selectNode(null);
+        render();
+        focusBoard();
+        return;
+      }
     } else if (!isPhoto) pulledPhoto = null;
     if (multiple.size > 1 && !multiple.has(id) && !event.shiftKey && !event.ctrlKey && !event.metaKey && event.detail < 2) {
       selectionTarget = id;
