@@ -1167,6 +1167,7 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
   transform: rotate(3deg);
 }
 .map-node.sticky-card > span {
+  font-size: 14px;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4;
   white-space: pre-wrap; overflow: hidden; overflow-wrap: anywhere; transform: none;
 }
@@ -1197,7 +1198,7 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
 #sticky-input {
   display: block; width: 100%; height: min(150px, 36dvh); margin-bottom: 10px;
   padding: 0; resize: none; color: inherit; background: transparent;
-  border: 0; outline: none; font: 500 16px/1.5 system-ui, sans-serif;
+  border: 0; outline: none; font: 500 15px/1.5 system-ui, sans-serif;
 }
 #sticky-input::placeholder { color: #302823a6; }
 #sticky-confirm { background: #fff6df; }
