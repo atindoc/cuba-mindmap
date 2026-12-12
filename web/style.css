@@ -133,9 +133,11 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 .workbench-shapes button { display: grid; place-items: center; gap: 1px; min-width: 0; cursor: grab; touch-action: pan-y; }
 .workbench-shapes button:active { cursor: grabbing; }
 .workbench-shapes canvas { width: 24px; height: 19px; pointer-events: none; }
-.workbench-pen-kinds button { display: grid; place-items: center; }
+:is(.workbench-pen-kinds, .workbench-arrow-styles) button { display: grid; place-items: center; }
 .workbench-flat-brush { grid-row: 2; grid-column: 1; }
 .workbench-pen-kinds svg { width: 22px; height: 22px; pointer-events: none; }
+.workbench-arrow-styles svg { width: 30px; height: 18px; pointer-events: none; }
+#workbench-panel[data-tool="arrow"] .workbench-width > div { row-gap: 2px; }
 .workbench-colors { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; align-items: center; }
 #workbench-panel .workbench-swatch, .workbench-custom { min-height: 26px; display: grid; place-items: center; padding: 2px; }
 .workbench-swatch i, .workbench-custom::before {

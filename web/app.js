@@ -132,9 +132,9 @@ const penKinds = {
   flat: { label: '油漆刷', icon: 'flatBrush', min: 4, max: 32, step: 2, defaultWidth: 12, opacity: 1 },
 };
 const arrowStyles = {
-  solid: { label: '实线箭头', dash: '', spacing: 0 },
-  dotted: { label: '密点箭头', dash: '0.1 3', spacing: 2 },
-  sparse: { label: '疏点箭头', dash: '0.1 5', spacing: 3.5 },
+  solid: { label: '实线箭头', dots: [], spacing: 0 },
+  dotted: { label: '密点箭头', dots: [4, 8, 12, 16, 20], spacing: 2 },
+  sparse: { label: '疏点箭头', dots: [4, 12, 20], spacing: 3.5 },
 };
 
 function blank(title) {
@@ -1387,6 +1387,12 @@ function linePaint(edge) {
     style.width ?? source?.appearance?.width ?? defaults.width;
   const type = !theme && (style.stroke ?? source?.appearance?.stroke ?? defaults.stroke);
   const color = cssInk(style.color) || (theme ? base.color : style.color ?? source?.appearance?.lineColor ?? defaults.color ?? base.color);
+  const arrow = Object.hasOwn(arrowStyles, style.arrowStyle) ? arrowStyles[style.arrowStyle] : null;
+  if (arrow) {
+    const { min, max } = arrowWidthOptions;
+    const arrowSize = Number.isFinite(style.arrowWidth) ? clamp(style.arrowWidth, min, max) : 4;
+    return { color, width: arrowSize, dash: arrow.spacing ? [0, arrow.spacing * arrowSize] : [], customArrow: true };
+  }
   return { color, width: Number(width) || (source?.main ? 1.65 : 1.25), dash: type === 'dash' ? [7, 5] : type === 'dot' ? [1, 5] : [] };
 }
 
@@ -1431,7 +1437,7 @@ function drawEdge(edge, g) {
   const { x, y, commands } = g;
   const paint = linePaint(edge);
   const highlighted = edge.id === activeEdge;
-  const theme = selectedTheme();
+  const theme = paint.customArrow ? null : selectedTheme();
   function trace(offsetX = 0, offsetY = 0) {
     ctx.beginPath();
     ctx.moveTo(x + offsetX, y + offsetY);
@@ -1518,7 +1524,7 @@ function drawEdge(edge, g) {
     }
     ctx.restore();
   }
-  if (theme?.rough !== false) {
+  if (!paint.customArrow && theme?.rough !== false) {
     ctx.globalAlpha = .25;
     ctx.lineWidth = theme?.sketch ? 1.05 : .7;
     trace(roughness(edge.id) * .8, theme?.sketch ? 1.1 : .8);
@@ -1530,7 +1536,7 @@ function drawEdge(edge, g) {
 function drawArrow(edge, { endX, endY, tx, ty, endLead }) {
   const paint = linePaint(edge);
   ctx.strokeStyle = paint.color;
-  const theme = selectedTheme();
+  const theme = paint.customArrow ? null : selectedTheme();
   if (theme?.sketch) {
     const reach = Math.min(12, endLead);
     const spread = reach * .43;
@@ -3423,8 +3429,13 @@ function renderStrokeWidth(mode) {
   widths.append(less, preview, more);
   function update(delta = 0) {
     const width = clamp((arrow ? arrowWidth : penWidths[penKind]) + delta, min, max);
-    if (arrow) arrowWidth = width;
-    else penWidths[penKind] = width;
+    if (arrow) {
+      arrowWidth = width;
+      if (delta) {
+        applyWorkbenchArrow(edgeById(activeEdge));
+        draw();
+      }
+    } else penWidths[penKind] = width;
     sample.style.height = (2 + (width - min) / (max - min) * 12) + 'px';
     size.value = width + ' px';
     less.disabled = width === min;
@@ -3456,11 +3467,18 @@ function renderWorkbenchPanel() {
     renderStrokeWidth(mode);
     workbenchPalette(mode);
   } else if (mode === 'arrow') {
-    const styles = workbenchGroup('箭头线型', 'workbench-pen-kinds');
-    for (const [style, { label, dash }] of Object.entries(arrowStyles)) {
-      const option = workbenchButton('', style, arrowStyle, value => { arrowStyle = value; });
-      option.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">' +
-        '<path d="M3 12h15" stroke-dasharray="' + dash + '"/><path d="m15 7 5 5-5 5"/></svg>';
+    const styles = workbenchGroup('箭头线型', 'workbench-arrow-styles');
+    for (const [style, { label, dots }] of Object.entries(arrowStyles)) {
+      const option = workbenchButton('', style, arrowStyle, value => {
+        arrowStyle = value;
+        applyWorkbenchArrow(edgeById(activeEdge));
+        draw();
+      });
+      const shaft = dots.length
+        ? dots.map(x => '<circle cx="' + x + '" cy="9" r="1" fill="currentColor" stroke="none"/>').join('')
+        : '<path d="M4 9h20"/>';
+      option.innerHTML = '<svg viewBox="0 0 30 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        shaft + '<path d="m21 6 3 3-3 3"/></svg>';
       option.setAttribute('aria-label', label);
       option.title = label;
       styles.append(option);
@@ -3488,6 +3506,13 @@ function renderWorkbenchPanel() {
       group.append(option);
     }
   }
+}
+
+function applyWorkbenchArrow(edge) {
+  if (!edge || (edge.appearance?.arrowStyle === arrowStyle && edge.appearance.arrowWidth === arrowWidth)) return;
+  edge.appearance ??= {};
+  Object.assign(edge.appearance, { arrowStyle, arrowWidth });
+  persist();
 }
 
 function applyWorkbenchStyle(target) {
@@ -3776,10 +3801,6 @@ function addStrokePoint(event, last = false) {
   const points = liveStroke.stroke.points;
   if (points.length >= 16000) return;
   const { x, y } = worldPoint(event), previous = points.at(-1);
-  if (liveStroke.stroke.kind === 'arrow') {
-    points[previous ? 1 : 0] = [x, y, 1];
-    return;
-  }
   const distance = previous ? Math.hypot(x - previous[0], y - previous[1]) * view.scale : 0;
   if (previous && distance < (last ? .2 : .9)) return;
   const pressure = event.pointerType === 'pen' ? event.pressure || previous?.[2] || .55 :
@@ -3791,9 +3812,7 @@ function startStroke(event) {
   cameraMotion = null;
   strokeBlocksClick = true;
   liveStroke = { pointer: event.pointerId, project: map,
-    stroke: workbenchMode === 'arrow'
-      ? { kind: 'arrow', style: arrowStyle, width: arrowWidth, color: arrowInk, points: [] }
-      : { kind: penKind, width: penWidths[penKind], color: workbenchChoices.pen, points: [] } };
+    stroke: { kind: penKind, width: penWidths[penKind], color: workbenchChoices.pen, points: [] } };
   addStrokePoint(event);
   board.setPointerCapture(event.pointerId);
   draw();
@@ -3807,9 +3826,7 @@ function endStroke(event, cancel = false) {
   if (strokeFrame) cancelAnimationFrame(strokeFrame);
   strokeFrame = 0;
   if (board.hasPointerCapture(pointer)) board.releasePointerCapture(pointer);
-  if (!cancel && project === map &&
-      (stroke.kind !== 'arrow' || Math.hypot(stroke.points[1][0] - stroke.points[0][0],
-        stroke.points[1][1] - stroke.points[0][1]) * view.scale >= 2)) {
+  if (!cancel && project === map) {
     map.nodes.push(inkNodeFromStroke(stroke));
     persist();
     render();
@@ -3855,14 +3872,26 @@ board.addEventListener('click', event => {
   }
   if (!band && event.target.closest(controls)) return;
   const id = pointerNodeId(event);
-  if ((mode === 'pen' || mode === 'arrow') && (event.ctrlKey || event.metaKey) && isInkNode(byId(id))) {
+  if (mode === 'pen' && (event.ctrlKey || event.metaKey) && isInkNode(byId(id))) {
     toggleSelection(id);
     focusBoard();
     return;
   }
   if (isEmptyDraft(id)) return;
   if (mode) {
-    if (mode === 'pen' || mode === 'arrow') return;
+    if (mode === 'pen') return;
+    if (mode === 'arrow') {
+      const edge = !id && edgeById(event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event));
+      if (edge) {
+        clearMultiple();
+        selected = clickAnchor = null;
+        activeEdge = edge.id;
+        applyWorkbenchArrow(edge);
+        render();
+      }
+      focusBoard();
+      return;
+    }
     const edgeId = !id && mode === 'color' && (event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event));
     const target = id ? byId(id) : edgeId ? edgeById(edgeId) : null;
     if (target) {
@@ -4192,7 +4221,7 @@ board.addEventListener('pointerdown', event => {
   if (event.button !== 0 && event.button !== 1) return;
   if (branchLink || drag || edgeDrag) return;
   const mode = activeWorkbenchMode();
-  const drawingTool = mode === 'pen' || mode === 'arrow';
+  const drawingTool = mode === 'pen';
   const selectingStroke = drawingTool && (event.ctrlKey || event.metaKey);
   if (mode && !selectingStroke && event.button === 0) {
     if (event.target.closest(controls) && !event.target.closest('.sticky-band')) return;
