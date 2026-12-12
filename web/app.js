@@ -23,7 +23,7 @@ const icons = {
   finePen: '<path d="M7 17 5 20l3-2L20 6l-2-2ZM16 6l2 2"/>',
   paintBrush: '<path d="M9 13 18 4a1.4 1.4 0 0 1 2 2l-9 9m0 0c1 2 0 5-7 5 1.4-1 1.4-3.3 2-4.5 1-2 3.5-2.6 5-.5Z"/>',
   arrow: '<path d="M3 12h17m-6-6 6 6-6 6"/>',
-  flatBrush: '<path d="M4 4h16v6H4zM6 10v3h12v-3m-8 3v6a2 2 0 0 0 4 0v-6M8 4v3m8-3v3"/>',
+  flatBrush: '<path transform="rotate(38 12 12)" d="M5 4h14v6H5zM6 10v3h12v-3m-8 3v6a2 2 0 0 0 4 0v-6M8 4v3m8-3v3"/>',
   highlighter: '<path d="m8 12 9-9 4 4-9 9Zm0 0-3 3 4 4 3-3m-7-1-2 4h6M3 21h7"/>',
   scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 12 12M8 16 20 4"/>',
   focusView: '<path fill="currentColor" stroke="none" d="M18.8 5.4C15.6 2.9 10.3 3 6.8 5.7 2.9 8.7 2.7 14.4 5.9 18 9 21.6 15.1 21.7 18.7 18.3 21.4 15.7 22 11.5 19.9 8.7 21.3 12.3 19.2 16.2 16.5 18 13.2 20.2 8.9 19.2 6.7 16.2 4.3 12.9 5.2 8.9 8.1 6.6 11.1 4.2 15.4 4 18.8 5.4Z"/>',
@@ -3319,9 +3319,12 @@ function setNodeFont(element, font) {
 }
 
 function setWorkbenchOpen(open) {
-  workbenchToggle.setAttribute('aria-expanded', String(open));
-  workbenchToggle.setAttribute('aria-label', open ? '收起画布工具' : '展开画布工具');
   workbenchTools.hidden = !open;
+  if (open) workbench.style.setProperty('--workbench-tools-height', workbenchTools.offsetHeight + 'px');
+  const label = open ? '收起画布工具' : '展开画布工具';
+  workbenchToggle.setAttribute('aria-expanded', String(open));
+  workbenchToggle.setAttribute('aria-label', label);
+  workbenchToggle.title = label;
   setWorkbenchMode(open ? lastWorkbenchMode : '');
 }
 
@@ -3583,11 +3586,9 @@ window.addEventListener('pointercancel', finishShapeDrag);
 workbenchPanel.addEventListener('lostpointercapture', finishShapeDrag);
 
 workbenchToggle.addEventListener('click', () => {
-  setWorkbenchOpen(workbenchToggle.getAttribute('aria-expanded') !== 'true');
-});
-$('workbench-close').addEventListener('click', () => {
-  setWorkbenchOpen(false);
-  focusBoard();
+  const open = workbenchToggle.getAttribute('aria-expanded') !== 'true';
+  setWorkbenchOpen(open);
+  if (!open) focusBoard();
 });
 workbenchTools.addEventListener('click', event => {
   const button = event.target.closest('[data-tool]');
