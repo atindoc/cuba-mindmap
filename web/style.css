@@ -91,10 +91,7 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 #workbench-toggle:hover::before { background: #5b5b57; }
 #workbench-toggle[aria-expanded="true"] {
   transform: translate(calc(var(--workbench-tools-left) + var(--workbench-tools-width) / 2 - 10px),
-    calc(var(--workbench-tools-height) / 2 + 18px)) rotate(-90deg);
-}
-#workbench:has(#workbench-panel:not([hidden], [data-tool="color"])) #workbench-toggle[aria-expanded="true"] {
-  transform: translate(var(--workbench-panel-close-x), var(--workbench-panel-close-y)) rotate(-90deg);
+    calc(-1 * (var(--workbench-tools-height) / 2 + 18px))) rotate(-90deg);
 }
 #workbench:has(#workbench-panel[data-tool="color"]:not([hidden])) #workbench-toggle { visibility: hidden; }
 #workbench-toggle[aria-expanded="true"]::before { background: #171717; }
@@ -162,7 +159,7 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 .workbench-width button:last-child { grid-column: 3; }
 .workbench-width button:disabled { opacity: .35; cursor: default; }
 .workbench-width i {
-  grid-area: 1 / 2; justify-self: center; width: min(100%, 72px);
+  grid-area: 1 / 2; justify-self: center; width: min(100%, 100px);
   border-radius: 8px; box-shadow: 0 0 0 1px var(--line);
 }
 .workbench-width output {

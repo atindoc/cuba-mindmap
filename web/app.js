@@ -23,7 +23,7 @@ const icons = {
   finePen: '<path d="M7 17 5 20l3-2L20 6l-2-2ZM16 6l2 2"/>',
   paintBrush: '<path d="M9 13 18 4a1.4 1.4 0 0 1 2 2l-9 9m0 0c1 2 0 5-7 5 1.4-1 1.4-3.3 2-4.5 1-2 3.5-2.6 5-.5Z"/>',
   arrow: '<path d="M3 12h17m-6-6 6 6-6 6"/>',
-  flatBrush: '<path transform="rotate(42 12 12)" d="M5 4h14v8H5zM5 9h14M9 4v3m3-3v3m3-3v3M10.5 12v8a1.5 1.5 0 0 0 3 0v-8"/>',
+  flatBrush: '<path transform="rotate(222 12 12)" d="M5 4h14v8H5zM5 9h14M9 4v3m3-3v3m3-3v3M10.5 12v8a1.5 1.5 0 0 0 3 0v-8"/>',
   highlighter: '<path d="m8 12 9-9 4 4-9 9Zm0 0-3 3 4 4 3-3m-7-1-2 4h6M3 21h7"/>',
   scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 12 12M8 16 20 4"/>',
   focusView: '<path fill="currentColor" stroke="none" d="M18.8 5.4C15.6 2.9 10.3 3 6.8 5.7 2.9 8.7 2.7 14.4 5.9 18 9 21.6 15.1 21.7 18.7 18.3 21.4 15.7 22 11.5 19.9 8.7 21.3 12.3 19.2 16.2 16.5 18 13.2 20.2 8.9 19.2 6.7 16.2 4.3 12.9 5.2 8.9 8.1 6.6 11.1 4.2 15.4 4 18.8 5.4Z"/>',
@@ -133,8 +133,8 @@ const penKinds = {
 };
 const arrowStyles = {
   solid: { label: '实线箭头', dots: [], spacing: 0 },
-  dotted: { label: '密点箭头', dots: [4, 8, 12, 16, 20], spacing: 2 },
-  sparse: { label: '疏点箭头', dots: [4, 12, 20], spacing: 3.5 },
+  dotted: { label: '密点箭头', dots: [4, 8, 12, 16], spacing: 2, headSteps: 2 },
+  sparse: { label: '疏点箭头', dots: [4, 13], spacing: 3.5, headSteps: 1 },
 };
 
 function blank(title) {
@@ -1391,7 +1391,7 @@ function linePaint(edge) {
   if (arrow) {
     const { min, max } = arrowWidthOptions;
     const arrowSize = Number.isFinite(style.arrowWidth) ? clamp(style.arrowWidth, min, max) : 4;
-    return { color, width: arrowSize, dash: arrow.spacing ? [0, arrow.spacing * arrowSize] : [], customArrow: true };
+    return { color, width: arrowSize, dash: arrow.spacing ? [0, arrow.spacing * arrowSize] : [], customArrow: true, headSteps: arrow.headSteps };
   }
   return { color, width: Number(width) || (source?.main ? 1.65 : 1.25), dash: type === 'dash' ? [7, 5] : type === 'dot' ? [1, 5] : [] };
 }
@@ -1568,6 +1568,28 @@ function drawArrow(edge, { endX, endY, tx, ty, endLead }) {
     ctx.moveTo(endX - ty * 4, endY + tx * 4);
     ctx.lineTo(endX + ty * 4, endY - tx * 4);
     ctx.stroke();
+    return;
+  }
+  if (paint.headSteps) {
+    const { headSteps, width } = paint;
+    const reach = Math.min(endLead, 5 + width * (headSteps + 1));
+    const radius = Math.min(width * .43, reach / (3 * headSteps));
+    if (radius <= 0) return;
+    ctx.fillStyle = paint.color;
+    ctx.beginPath();
+    const dot = (x, y) => {
+      ctx.moveTo(x + radius, y);
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+    };
+    dot(endX, endY);
+    for (let step = 1; step <= headSteps; step++) {
+      const distance = reach * step / headSteps;
+      const x = endX - distance * tx, y = endY - distance * ty;
+      const spread = distance * .65;
+      dot(x - ty * spread, y + tx * spread);
+      dot(x + ty * spread, y - tx * spread);
+    }
+    ctx.fill();
     return;
   }
   const tip = Math.min(5.8 + paint.width * .42, endLead);
@@ -3314,14 +3336,6 @@ function setNodeFont(element, font) {
   else element.style.removeProperty('--workbench-font');
 }
 
-function positionWorkbenchClose() {
-  if (workbenchPanel.hidden || workbenchPanel.dataset.tool === 'color') return;
-  const center = workbenchPanel.offsetLeft + workbenchPanel.offsetWidth / 2;
-  workbench.style.setProperty('--workbench-panel-close-x', (center - 10) + 'px');
-  workbench.style.setProperty('--workbench-panel-close-y', (workbenchPanel.offsetHeight / 2 + 18) + 'px');
-}
-
-new ResizeObserver(positionWorkbenchClose).observe(workbenchPanel);
 let workbenchToggleMotion = null;
 
 function setWorkbenchOpen(open) {
@@ -3332,14 +3346,24 @@ function setWorkbenchOpen(open) {
   workbenchToggle.setAttribute('aria-expanded', String(open));
   workbenchToggle.setAttribute('aria-label', label);
   workbenchToggle.title = label;
-  setWorkbenchMode(open ? lastWorkbenchMode : '', previousTransform);
+  setWorkbenchMode(open ? lastWorkbenchMode : '');
+  workbenchToggleMotion?.cancel();
+  const transform = getComputedStyle(workbenchToggle).transform;
+  if (previousTransform !== transform && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    workbenchToggleMotion = workbenchToggle.animate([
+      { transform: previousTransform, opacity: 1 },
+      { transform: previousTransform, opacity: 0, offset: .46 },
+      { transform, opacity: 0, offset: .46 },
+      { transform, opacity: 1 },
+    ], { duration: 240, easing: 'ease-in-out' });
+  }
 }
 
 function activeWorkbenchMode() {
   return workbenchMode && workbenchChoices[workbenchMode] !== null ? workbenchMode : '';
 }
 
-function setWorkbenchMode(mode, previousTransform = getComputedStyle(workbenchToggle).transform) {
+function setWorkbenchMode(mode) {
   if (liveStroke) endStroke(null, true);
   if (shapeDrag) finishShapeDrag();
   workbenchMode = mode;
@@ -3359,17 +3383,6 @@ function setWorkbenchMode(mode, previousTransform = getComputedStyle(workbenchTo
     button.setAttribute('aria-pressed', String(button.dataset.tool === mode));
   }
   renderWorkbenchPanel();
-  positionWorkbenchClose();
-  workbenchToggleMotion?.cancel();
-  const transform = getComputedStyle(workbenchToggle).transform;
-  if (previousTransform !== transform && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    workbenchToggleMotion = workbenchToggle.animate([
-      { transform: previousTransform, opacity: 1 },
-      { transform: previousTransform, opacity: 0, offset: .46 },
-      { transform, opacity: 0, offset: .46 },
-      { transform, opacity: 1 },
-    ], { duration: 240, easing: 'ease-in-out' });
-  }
   draw();
 }
 
@@ -3496,13 +3509,19 @@ function renderWorkbenchPanel() {
     workbenchPalette(mode);
   } else if (mode === 'arrow') {
     const styles = workbenchGroup('箭头线型', 'workbench-arrow-styles');
-    for (const [style, { label, dots }] of Object.entries(arrowStyles)) {
+    for (const [style, { label, dots, headSteps }] of Object.entries(arrowStyles)) {
       const option = workbenchButton('', style, workbenchChoices.arrow, chooseWorkbenchValue);
-      const shaft = dots.length
-        ? dots.map(x => '<circle cx="' + x + '" cy="9" r="1" fill="currentColor" stroke="none"/>').join('')
-        : '<path d="M4 9h20"/>';
+      let glyph = '<path d="M4 9h22m-4-4 4 4-4 4"/>';
+      if (headSteps) {
+        const points = [...dots.map(x => [x, 9]), [26, 9]];
+        for (let step = 1; step <= headSteps; step++) {
+          const offset = 6 * step / headSteps;
+          points.push([26 - offset, 9 - offset], [26 - offset, 9 + offset]);
+        }
+        glyph = points.map(([x, y]) => '<circle cx="' + x + '" cy="' + y + '" r="1" fill="currentColor" stroke="none"/>').join('');
+      }
       option.innerHTML = '<svg viewBox="0 0 30 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-        shaft + '<path d="m21 6 3 3-3 3"/></svg>';
+        glyph + '</svg>';
       option.setAttribute('aria-label', label);
       option.title = label;
       styles.append(option);
