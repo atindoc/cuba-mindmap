@@ -22,6 +22,8 @@ const icons = {
   pen: '<path d="m16 4 4 4-9 9-5 1 1-5zm-3 3 4 4M5 21h14"/>',
   finePen: '<path d="M7 17 5 20l3-2L20 6l-2-2ZM16 6l2 2"/>',
   paintBrush: '<path d="M9 13 18 4a1.4 1.4 0 0 1 2 2l-9 9m0 0c1 2 0 5-7 5 1.4-1 1.4-3.3 2-4.5 1-2 3.5-2.6 5-.5Z"/>',
+  arrow: '<path d="M3 12h17m-6-6 6 6-6 6"/>',
+  flatBrush: '<path d="M4 4h16v6H4zM6 10v3h12v-3m-8 3v6a2 2 0 0 0 4 0v-6M8 4v3m8-3v3"/>',
   highlighter: '<path d="m8 12 9-9 4 4-9 9Zm0 0-3 3 4 4 3-3m-7-1-2 4h6M3 21h7"/>',
   scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 12 12M8 16 20 4"/>',
   focusView: '<path fill="currentColor" stroke="none" d="M18.8 5.4C15.6 2.9 10.3 3 6.8 5.7 2.9 8.7 2.7 14.4 5.9 18 9 21.6 15.1 21.7 18.7 18.3 21.4 15.7 22 11.5 19.9 8.7 21.3 12.3 19.2 16.2 16.5 18 13.2 20.2 8.9 19.2 6.7 16.2 4.3 12.9 5.2 8.9 8.1 6.6 11.1 4.2 15.4 4 18.8 5.4Z"/>',
@@ -121,6 +123,17 @@ const keys = {
 };
 const uid = () => crypto.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 const strokePaths = new WeakMap();
+const penKinds = {
+  pen: { label: '细笔', icon: 'finePen', min: 2, max: 11, step: 1, defaultWidth: 4, opacity: 1 },
+  brush: { label: '画刷', icon: 'paintBrush', min: 4, max: 22, step: 2, defaultWidth: 8, opacity: .82 },
+  marker: { label: '荧光笔', icon: 'highlighter', min: 8, max: 32, step: 2, defaultWidth: 14, opacity: .32 },
+  flat: { label: '油漆刷', icon: 'flatBrush', min: 4, max: 32, step: 2, defaultWidth: 12, opacity: 1 },
+};
+const arrowStyles = {
+  solid: { label: '实线箭头', dash: '', spacing: 0 },
+  dotted: { label: '密点箭头', dash: '0.1 3', spacing: 2 },
+  sparse: { label: '疏点箭头', dash: '0.1 5', spacing: 3.5 },
+};
 
 function blank(title) {
   return { id: uid(), title, nodes: [], edges: [] };
@@ -1263,13 +1276,11 @@ const workbenchColors = [
   ['墨黑', '#242527'], ['朱红', '#f02f38'], ['金黄', '#f7c928'],
   ['叶绿', '#2ccd73'], ['湖蓝', '#1ebdca'], ['群青', '#3484e0'], ['葡萄紫', '#b358ca'],
 ];
-const penKinds = {
-  pen: { label: '细笔', icon: 'finePen', min: 2, max: 11, step: 1, defaultWidth: 4, opacity: 1 },
-  brush: { label: '画刷', icon: 'paintBrush', min: 4, max: 22, step: 2, defaultWidth: 8, opacity: .82 },
-  marker: { label: '荧光笔', icon: 'highlighter', min: 8, max: 32, step: 2, defaultWidth: 14, opacity: .32 },
-};
+const arrowInk = '#242527';
+let arrowStyle = 'solid', arrowWidth = 4;
+const arrowWidthOptions = { min: 2, max: 16, step: 1 };
 const penWidths = Object.fromEntries(Object.entries(penKinds).map(([value, kind]) => [value, kind.defaultWidth]));
-const workbenchChoices = { pen: '#242527', shape: null, color: null };
+const workbenchChoices = { pen: '#242527', arrow: null, shape: null, color: null };
 const WORKBENCH_MODE = 'cuba.workbench.mode';
 const WORKBENCH_SHAPE = 'cuba.workbench.shape';
 let lastWorkbenchMode = 'pen';
@@ -3334,25 +3345,34 @@ function workbenchPalette(mode) {
   colors.append(customLabel);
 }
 
-function renderPenWidth() {
-  const { min, max, step, opacity } = penKinds[penKind];
-  const widths = workbenchGroup('笔尖粗细', 'workbench-width');
+function penOpacity(kind, color) {
+  if (kind !== 'marker') return penKinds[kind].opacity;
+  const channels = color.slice(1).match(/../g);
+  return channels.every(channel => parseInt(channel, 16) <= 48) ? 1 : penKinds.marker.opacity;
+}
+
+function renderStrokeWidth(mode) {
+  const arrow = mode === 'arrow';
+  const { min, max, step } = arrow ? arrowWidthOptions : penKinds[penKind];
+  const widths = workbenchGroup(arrow ? '箭头粗细' : '笔尖粗细', 'workbench-width');
   const less = document.createElement('button'), more = document.createElement('button');
   less.type = more.type = 'button';
   less.textContent = '−';
   more.textContent = '+';
-  less.setAttribute('aria-label', '减小笔尖');
-  more.setAttribute('aria-label', '增大笔尖');
+  less.setAttribute('aria-label', '减小粗细');
+  more.setAttribute('aria-label', '增大粗细');
   const preview = document.createElement('div');
   const sample = document.createElement('i');
-  sample.style.background = workbenchChoices.pen;
-  sample.style.opacity = opacity;
+  sample.style.background = arrow ? arrowInk : workbenchChoices.pen;
+  sample.style.opacity = arrow ? 1 : penOpacity(penKind, workbenchChoices.pen);
   const size = document.createElement('output');
   size.setAttribute('aria-live', 'polite');
   preview.append(sample, size);
   widths.append(less, preview, more);
   function update(delta = 0) {
-    const width = penWidths[penKind] = clamp(penWidths[penKind] + delta, min, max);
+    const width = clamp((arrow ? arrowWidth : penWidths[penKind]) + delta, min, max);
+    if (arrow) arrowWidth = width;
+    else penWidths[penKind] = width;
     sample.style.height = (2 + (width - min) / (max - min) * 12) + 'px';
     size.value = width + ' px';
     less.disabled = width === min;
@@ -3375,10 +3395,22 @@ function renderWorkbenchPanel() {
       option.innerHTML = icon(glyph);
       option.setAttribute('aria-label', label);
       option.title = label;
+      if (kind === 'flat') option.classList.add('workbench-flat-brush');
       kinds.append(option);
     }
-    renderPenWidth();
+    renderStrokeWidth(mode);
     workbenchPalette(mode);
+  } else if (mode === 'arrow') {
+    const styles = workbenchGroup('箭头线型', 'workbench-pen-kinds');
+    for (const [style, { label, dash }] of Object.entries(arrowStyles)) {
+      const option = workbenchButton('', style, arrowStyle, value => { arrowStyle = value; });
+      option.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">' +
+        '<path d="M3 12h15" stroke-dasharray="' + dash + '"/><path d="m15 7 5 5-5 5"/></svg>';
+      option.setAttribute('aria-label', label);
+      option.title = label;
+      styles.append(option);
+    }
+    renderStrokeWidth(mode);
   } else if (mode === 'color') workbenchPalette(mode);
   else if (mode === 'shape') {
     const group = workbenchGroup('节点形状', 'workbench-shapes');
@@ -3491,7 +3523,8 @@ workbenchTools.addEventListener('click', event => {
 
 function validStroke(stroke) {
   return stroke &&
-    ['pen', 'brush', 'marker'].includes(stroke.kind) && cssInk(stroke.color) &&
+    (Object.hasOwn(penKinds, stroke.kind) ||
+      (stroke.kind === 'arrow' && Object.hasOwn(arrowStyles, stroke.style) && stroke.points?.length === 2)) && cssInk(stroke.color) &&
     Number.isFinite(stroke.width) && stroke.width > 0 && stroke.width <= 32 &&
     Array.isArray(stroke.points) && stroke.points.length > 0 && stroke.points.length <= 16000 &&
     stroke.points.every(point => Array.isArray(point) && point.length === 3 &&
@@ -3520,10 +3553,57 @@ function inkScale(node) {
   return Number.isFinite(value) ? clamp(value, .15, 12) : 1;
 }
 
+function arrowGeometry({ points, width, style }) {
+  const path = new Path2D();
+  const [[x, y], [endX, endY] = points] = points;
+  const length = Math.hypot(endX - x, endY - y);
+  const ux = length ? (endX - x) / length : 1, uy = length ? (endY - y) / length : 0;
+  const radius = width / 2;
+  const head = Math.min(length, Math.max(8, width * 3));
+  const halfHead = head * .45;
+  const shaftEnd = length - head;
+  const point = (along, across = 0) => [x + ux * along - uy * across, y + uy * along + ux * across];
+  const dot = along => {
+    const [px, py] = point(along);
+    path.moveTo(px + radius, py);
+    path.arc(px, py, radius, 0, Math.PI * 2);
+    path.closePath();
+  };
+  if (!length) dot(0);
+  else if (style === 'solid' && shaftEnd > 0) {
+    path.moveTo(...point(0, -radius));
+    path.lineTo(...point(shaftEnd + head / 2, -radius));
+    path.lineTo(...point(shaftEnd + head / 2, radius));
+    path.lineTo(...point(0, radius));
+    path.closePath();
+  } else if (shaftEnd > 0) {
+    const spacing = Math.max(width * arrowStyles[style].spacing, shaftEnd / 2048);
+    for (let index = 0; index <= Math.floor(shaftEnd / spacing); index++) dot(index * spacing);
+  }
+  const corners = [point(0, -radius), point(0, radius), point(length),
+    point(shaftEnd, halfHead), point(shaftEnd, -halfHead)];
+  if (length) {
+    path.moveTo(...corners[2]);
+    path.lineTo(...corners[3]);
+    path.lineTo(...corners[4]);
+    path.closePath();
+  }
+  const xs = corners.map(([px]) => px), ys = corners.map(([, py]) => py);
+  return { path, bounds: {
+    left: Math.min(x - radius, ...xs), right: Math.max(x + radius, ...xs),
+    top: Math.min(y - radius, ...ys), bottom: Math.max(y + radius, ...ys),
+  }, samples: [{ x, y, radius }, { x: endX, y: endY, radius }] };
+}
+
 function strokeGeometry(stroke, preview = false) {
   const cached = strokePaths.get(stroke);
   if (cached) return cached;
   const { points, width, kind } = stroke;
+  if (kind === 'arrow') {
+    const geometry = arrowGeometry(stroke);
+    if (!preview) strokePaths.set(stroke, geometry);
+    return geometry;
+  }
   const path = new Path2D();
   const samples = [];
   const bounds = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
@@ -3533,7 +3613,7 @@ function strokeGeometry(stroke, preview = false) {
     const [x, y, pressure] = index && index < points.length - 1
       ? point.map((value, axis) => value * .6 + (before[axis] + after[axis]) * .2)
       : point;
-    const radius = width / 2 * (kind === 'marker' ? 1 :
+    const radius = width / 2 * (kind === 'marker' || kind === 'flat' ? 1 :
       kind === 'brush' ? .28 + pressure * 1.05 : .65 + pressure * .55);
     if (previous) {
       const length = Math.hypot(x - previous.x, y - previous.y);
@@ -3546,9 +3626,12 @@ function strokeGeometry(stroke, preview = false) {
         path.closePath();
       }
     }
-    path.moveTo(x + radius, y);
-    path.arc(x, y, radius, 0, Math.PI * 2);
-    path.closePath();
+    if (kind === 'flat') path.rect(x - radius, y - radius, width, width);
+    else {
+      path.moveTo(x + radius, y);
+      path.arc(x, y, radius, 0, Math.PI * 2);
+      path.closePath();
+    }
     previous = { x, y, radius };
     if (!preview) samples.push(previous);
     bounds.left = Math.min(bounds.left, x - radius);
@@ -3564,7 +3647,7 @@ function strokeGeometry(stroke, preview = false) {
 function drawStroke(stroke, color = stroke.color) {
   const { path } = strokeGeometry(stroke, stroke === liveStroke?.stroke);
   ctx.save();
-  ctx.globalAlpha = penKinds[stroke.kind].opacity;
+  ctx.globalAlpha = stroke.kind === 'arrow' ? 1 : penOpacity(stroke.kind, color);
   ctx.fillStyle = color;
   ctx.fill(path);
   ctx.restore();
@@ -3642,6 +3725,10 @@ function addStrokePoint(event, last = false) {
   const points = liveStroke.stroke.points;
   if (points.length >= 16000) return;
   const { x, y } = worldPoint(event), previous = points.at(-1);
+  if (liveStroke.stroke.kind === 'arrow') {
+    points[previous ? 1 : 0] = [x, y, 1];
+    return;
+  }
   const distance = previous ? Math.hypot(x - previous[0], y - previous[1]) * view.scale : 0;
   if (previous && distance < (last ? .2 : .9)) return;
   const pressure = event.pointerType === 'pen' ? event.pressure || previous?.[2] || .55 :
@@ -3653,7 +3740,9 @@ function startStroke(event) {
   cameraMotion = null;
   strokeBlocksClick = true;
   liveStroke = { pointer: event.pointerId, project: map,
-    stroke: { kind: penKind, width: penWidths[penKind], color: workbenchChoices.pen, points: [] } };
+    stroke: workbenchMode === 'arrow'
+      ? { kind: 'arrow', style: arrowStyle, width: arrowWidth, color: arrowInk, points: [] }
+      : { kind: penKind, width: penWidths[penKind], color: workbenchChoices.pen, points: [] } };
   addStrokePoint(event);
   board.setPointerCapture(event.pointerId);
   draw();
@@ -3667,7 +3756,9 @@ function endStroke(event, cancel = false) {
   if (strokeFrame) cancelAnimationFrame(strokeFrame);
   strokeFrame = 0;
   if (board.hasPointerCapture(pointer)) board.releasePointerCapture(pointer);
-  if (!cancel && project === map) {
+  if (!cancel && project === map &&
+      (stroke.kind !== 'arrow' || Math.hypot(stroke.points[1][0] - stroke.points[0][0],
+        stroke.points[1][1] - stroke.points[0][1]) * view.scale >= 2)) {
     map.nodes.push(inkNodeFromStroke(stroke));
     persist();
     render();
@@ -3712,13 +3803,13 @@ board.addEventListener('click', event => {
   }
   if (!band && event.target.closest(controls)) return;
   const id = pointerNodeId(event);
-  if (workbenchMode === 'pen' && (event.ctrlKey || event.metaKey) && isInkNode(byId(id))) {
+  if ((workbenchMode === 'pen' || workbenchMode === 'arrow') && (event.ctrlKey || event.metaKey) && isInkNode(byId(id))) {
     toggleSelection(id);
     focusBoard();
     return;
   }
   if (workbenchMode) {
-    if (workbenchMode === 'pen') return;
+    if (workbenchMode === 'pen' || workbenchMode === 'arrow') return;
     const edgeId = !id && workbenchMode === 'color' && (event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event));
     const target = id ? byId(id) : edgeId ? edgeById(edgeId) : null;
     if (target && workbenchChoices[workbenchMode] !== null) {
@@ -4038,12 +4129,12 @@ board.addEventListener('pointerdown', event => {
   if (event.pointerType !== 'touch') pastePointer = { clientX: event.clientX, clientY: event.clientY };
   if (event.button !== 0 && event.button !== 1) return;
   if (branchLink || drag || edgeDrag) return;
-  const selectingStroke = workbenchMode === 'pen' && (event.ctrlKey || event.metaKey);
+  const selectingStroke = (workbenchMode === 'pen' || workbenchMode === 'arrow') && (event.ctrlKey || event.metaKey);
   if (workbenchMode && !selectingStroke && event.button === 0) {
     if (event.target.closest(controls) && !event.target.closest('.sticky-band')) return;
     event.preventDefault();
     focusBoard();
-    if (workbenchMode === 'pen' && !liveStroke) startStroke(event);
+    if ((workbenchMode === 'pen' || workbenchMode === 'arrow') && !liveStroke) startStroke(event);
     return;
   }
   const handle = event.target.closest('#node-resize-frame [data-side]');
