@@ -81,21 +81,25 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 }
 #workbench-toggle {
   position: absolute; z-index: 1; top: 0; left: -4px; width: 28px; height: 56px;
-  padding: 0; border-radius: 10px;
+  padding: 0; border-radius: 999px;
+  transition: transform .38s cubic-bezier(.22, .78, .32, 1.22);
 }
 #workbench-toggle::before {
   content: ""; position: absolute; top: 50%; left: 50%; width: 5px; height: 52px;
-  border-radius: 10px; background: #8b8b87; transform: translate(-50%, -50%);
-  transition: background .24s ease;
+  border-radius: 999px; background: #8b8b87; transform: translate(-50%, -50%);
+  transition: background-color .2s ease, width .38s cubic-bezier(.22, .78, .32, 1.22);
 }
 #workbench-toggle:hover::before { background: #5b5b57; }
 #workbench-toggle[aria-expanded="true"] {
   transform: translate(calc(var(--workbench-tools-left) + var(--workbench-tools-width) / 2 - 10px),
-    calc(-1 * (var(--workbench-tools-height) / 2 + 18px))) rotate(-90deg);
+    calc(-1 * (var(--workbench-tools-height) / 2 + 10px))) rotate(-90deg);
 }
 #workbench:has(#workbench-panel[data-tool="color"]:not([hidden])) #workbench-toggle { visibility: hidden; }
-#workbench-toggle[aria-expanded="true"]::before { background: #171717; }
-#workbench-toggle[aria-expanded="true"]:hover::before { background: #57564f; }
+#workbench-toggle[aria-expanded="true"]::before { width: 7px; }
+#workbench-toggle:active::before {
+  background: #171717;
+  transition-duration: 0s, .38s;
+}
 #workbench-tools, #workbench-panel {
   position: absolute; top: 50%; transform: translateY(-50%);
   background: var(--surface); border: 1px solid var(--line);
@@ -104,10 +108,10 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 #workbench-tools {
   left: var(--workbench-tools-left); width: var(--workbench-tools-width);
   padding: 4px; display: grid; gap: var(--workbench-row-gap);
-  animation: workbench-reveal .25s ease both;
+  animation: workbench-reveal .29s cubic-bezier(.22, .78, .32, 1.15) both;
 }
 @keyframes workbench-reveal {
-  from { opacity: 0; transform: translate(-8px, -50%) scale(.94); }
+  from { transform: translate(-8px, -50%) scale(.94); }
 }
 #workbench-tools button, #workbench-panel button {
   border-radius: 8px; min-height: var(--workbench-row); padding: 3px 6px; font-size: 12px; line-height: 1.2;

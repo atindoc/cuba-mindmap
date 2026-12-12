@@ -3336,10 +3336,7 @@ function setNodeFont(element, font) {
   else element.style.removeProperty('--workbench-font');
 }
 
-let workbenchToggleMotion = null;
-
 function setWorkbenchOpen(open) {
-  const previousTransform = getComputedStyle(workbenchToggle).transform;
   workbenchTools.hidden = !open;
   if (open) workbench.style.setProperty('--workbench-tools-height', workbenchTools.offsetHeight + 'px');
   const label = open ? '收起画布工具' : '展开画布工具';
@@ -3347,16 +3344,6 @@ function setWorkbenchOpen(open) {
   workbenchToggle.setAttribute('aria-label', label);
   workbenchToggle.title = label;
   setWorkbenchMode(open ? lastWorkbenchMode : '');
-  workbenchToggleMotion?.cancel();
-  const transform = getComputedStyle(workbenchToggle).transform;
-  if (previousTransform !== transform && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    workbenchToggleMotion = workbenchToggle.animate([
-      { transform: previousTransform, opacity: 1 },
-      { transform: previousTransform, opacity: 0, offset: .46 },
-      { transform, opacity: 0, offset: .46 },
-      { transform, opacity: 1 },
-    ], { duration: 240, easing: 'ease-in-out' });
-  }
 }
 
 function activeWorkbenchMode() {
