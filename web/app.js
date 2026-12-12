@@ -2687,7 +2687,7 @@ function newNodeFrame(frameSize, shape = workbenchChoices.shape) {
 
 function createNode(x, y, {
   parent = null, returnId = parent?.id, placedSide = null, frameSize = siblingFrame(parent),
-  shape = workbenchChoices.shape, placeholder = '',
+  shape = workbenchChoices.shape,
   color = nextNodeColor(parent, childNodes(parent).at(-1) ?? parent ?? map.nodes.at(-1)),
 } = {}) {
   const node = { id: uid(), x, y, title: '', color, ...newNodeFrame(frameSize, shape) };
@@ -2697,7 +2697,7 @@ function createNode(x, y, {
     if (placedSide) Object.assign(edge, { startSide: placedSide, startPort: [placedSide, 0], startPortPinned: true });
   }
   selectNode(node.id);
-  startTitle(node, true, Boolean(placedSide), returnId, placeholder);
+  startTitle(node, true, Boolean(placedSide), returnId);
 }
 
 function childDirection(node, children) {
@@ -3093,7 +3093,7 @@ const codeContentObserver = new ResizeObserver(() => {
 codeContentObserver.observe(codePreviewContent);
 codeContentObserver.observe(codePreviewHighlight.firstElementChild);
 
-function startTitle(node, draft = false, renameOnly = false, returnId, placeholder = '') {
+function startTitle(node, draft = false, renameOnly = false, returnId) {
   const item = nodes.get(node.id);
   if (!item || edit || isInkNode(node)) return;
   if (isSticky(node)) { openSticky(node); return; }
@@ -3106,7 +3106,6 @@ function startTitle(node, draft = false, renameOnly = false, returnId, placehold
   input.rows = 1;
   input.maxLength = 220;
   input.value = node.title;
-  if (placeholder) input.placeholder = placeholder;
   input.spellcheck = false;
   edit = { id: node.id, type: 'node', input, draft, renameOnly, returnId };
   item.element.classList.add('editing');
@@ -3488,7 +3487,7 @@ function finishShapeDrag(event) {
   if (point) {
     finishEdit();
     clearMultiple();
-    createNode(point.x, point.y, { shape, placeholder: '等待输入', color: item.node.color });
+    createNode(point.x, point.y, { shape, color: item.node.color });
   } else draw();
 }
 
