@@ -1612,19 +1612,14 @@ function drawNodeContact({ node, width, height }, scale, theme) {
   const pen = surfacePen;
   const pressure = drag?.moved && drag.node === node ? .45 : 1;
   const outline = attachment ? 0 : theme?.outline ?? 1.6;
-  const bottomShadow = !attachment && theme === themes.brutalist;
+  const brutalist = !attachment && theme === themes.brutalist;
   pen.save();
   pen.lineJoin = 'round';
   pen.strokeStyle = theme?.text ?? (canvasPaper() === 'dark' ? '#0e0d11' : '#302823');
   const offset = shadow * scale;
-  if (bottomShadow && (shape === 'rect' || shape === 'triangle')) {
-    pen.beginPath();
-    pen.rect(x - w / 2 - 6, y + h / 2 - nodeOutlineInsetY, w + 12, offset + 10);
-    pen.clip();
-  }
-  outlineNode(shape, x + (bottomShadow ? 0 : offset), y + offset + .65, w, h, attachment ? 2 : 0, pen);
+  outlineNode(shape, x + offset, y + offset + .65, w, h, attachment ? 2 : 0, pen);
   // Seat the underside against the surface, just outside its existing shadow.
-  for (const [rim, opacity] of bottomShadow ? [[2.6, .17]] : [[4.6, .045], [2.6, .17]]) {
+  for (const [rim, opacity] of brutalist ? [[2.6, .17]] : [[4.6, .045], [2.6, .17]]) {
     pen.globalAlpha = opacity * pressure;
     pen.lineWidth = outline * scale + rim;
     pen.stroke();
@@ -1701,6 +1696,8 @@ function drawNode({ node, width, height }) {
   const theme = selectedTheme();
   const brutalist = theme === themes.brutalist;
   const active = node.id === selected || multiple.has(node.id) || (drag?.target === node.id && drag.node?.media?.kind !== 'image') || branchLink?.target === node.id;
+  const offsetSelection = active && brutalist && !node.draft && isShapeableNode(node) &&
+    paint.shape !== 'plain' && paint.shape !== 'underline';
   const branch = branchNodes.has(node.id);
   const underline = y + height * .33;
   const left = x - width * .44, right = x + width * .44;
@@ -1716,9 +1713,17 @@ function drawNode({ node, width, height }) {
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
+    if (offsetSelection) {
+      // The opaque face leaves just the upper and left edges of this backing visible.
+      ctx.fillStyle = theme.selection ?? theme.ink[1];
+      ctx.globalAlpha = .3;
+      outlineNode(paint.shape, x - theme.shadow, y - theme.shadow, width, height);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
     if (theme?.shadow && paint.shape !== 'plain') {
       ctx.fillStyle = paint.shadow;
-      outlineNode(paint.shape, x + (brutalist ? 0 : theme.shadow), y + theme.shadow, width, height);
+      outlineNode(paint.shape, x + theme.shadow, y + theme.shadow, width, height);
       ctx.fill();
     }
     if (paint.fill === 'solid') {
@@ -1813,7 +1818,7 @@ function drawNode({ node, width, height }) {
     ctx.restore();
   } else if (active && (node.content?.web || node.media?.kind === 'image' || node.content?.code || isTextCard(node) || isSticky(node))) {
     // Attachments paint selection on their own frames, at their displayed scale.
-  } else if (active) {
+  } else if (active && !offsetSelection) {
     const drift = theme?.rough === false ? 0 : roughness(node.id);
     ctx.strokeStyle = theme?.selection ?? theme?.ink[1] ?? '#e6ad2c';
     for (const distance of brutalist ? [5] : [3, 5]) {
