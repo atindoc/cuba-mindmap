@@ -1230,7 +1230,6 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
   padding: 0; resize: none; color: inherit; background: transparent;
   border: 0; outline: none; font: 500 15px/1.5 system-ui, sans-serif;
 }
-#sticky-input::placeholder { color: #302823a6; }
 #sticky-confirm { background: #fff6df; }
 #sticky-confirm::backdrop { background: #30241020; }
 #sticky-confirm h2 { margin: 0 0 8px; font-size: 17px; }
