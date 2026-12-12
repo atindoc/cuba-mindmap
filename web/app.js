@@ -89,6 +89,7 @@ Object.assign(themes, {
 });
 const defaultTheme = 'brutalist';
 const newTextFrame = { minWidth: 154, minHeight: 66, scale: 1.45 };
+const autoCodeCardMaxHeight = 480;
 const codePreviewLift = 10;
 const STORAGE = 'cuba.workspace.v2';
 const LEGACY = 'cuba.map.v1';
@@ -522,7 +523,7 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
     const width = Number.isFinite(node.frameSize?.width) ? clamp(node.frameSize.width, 120, 2400)
       : clamp(Math.ceil(longest) + metrics.padX + 1, compact ? 88 : 240, 560);
     const height = Number.isFinite(node.frameSize?.height) ? clamp(node.frameSize.height, 48, 2400)
-      : clamp(lines.length * (metrics.lineHeight + (compact ? 2 : 0)) * scale + metrics.padY, compact ? 36 : 64, 480);
+      : clamp(lines.length * (metrics.lineHeight + (compact ? 2 : 0)) * scale + metrics.padY, compact ? 36 : 64, autoCodeCardMaxHeight);
     return { width, height, textWidth: width - 24 };
   }
   if (node.content?.web) {
@@ -2366,13 +2367,13 @@ function positionNode(item, text) {
   if (!node.media && !node.content?.code) element.style.setProperty('--label-width', item.textWidth + 'px');
   element.style.width = item.width + 'px';
   element.style.height = item.height + 'px';
-  // A code card sizes itself to the code it holds. Like a captured web card,
-  // offsetHeight is measured in map units before the layer transform, and a
-  // frame the user has resized by hand is left alone.
+  // Measure wrapped content in map units before the layer transform.
   if (item.codeContent?.parentElement === element && !Number.isFinite(node.frameSize?.height)) {
     element.style.height = 'auto';
     const rendered = element.offsetHeight;
-    if (rendered > 0 && Math.abs(rendered - item.height) > 0.5) item.height = rendered;
+    if (rendered > 0 && Math.abs(rendered - item.height) > 0.5) {
+      item.height = node.content?.code ? Math.min(rendered, autoCodeCardMaxHeight) : rendered;
+    }
     element.style.height = item.height + 'px';
   }
   // A captured link keeps the source's full text, which usually wraps taller
@@ -2450,6 +2451,7 @@ function layoutPhotos() {
       item.element.removeAttribute('aria-expanded');
     }
     if (!collected) {
+      if (code) item.element.style.height = item.height + 'px';
       item.element.style.transform = '';
       item.element.style.zIndex = item.node.id === selected ? '4' : '3';
       continue;
@@ -2491,7 +2493,9 @@ function layoutPhotos() {
         const availableHeight = Math.max(anchor.width * 1.6, anchor.height * 1.2) * (open ? 1.15 : 1);
         const fitted = code ? Math.min(1, availableWidth / photo.width) : Math.min(availableWidth / photo.width, availableHeight / photo.height);
         const scale = fitted * collectedScale(photo.node.attachmentScale);
-        const width = photo.width * scale, height = photo.height * scale;
+        const width = photo.width * scale;
+        // Keep collected code short while preserving its text scale and full preview.
+        const height = code ? Math.min(photo.height * scale, anchor.height * 2) : photo.height * scale;
         // Every photo slips behind the card's top edge so even a wide row
         // reads as collected into the node, but only a shallow sliver is
         // hidden so the picture itself stays easy to read. Only the row
@@ -2502,12 +2506,13 @@ function layoutPhotos() {
         columnLeft += slots[column] + gap;
         const imageBottom = bottom - (open ? gap : 0) + tuck;
         const imageTop = imageBottom - height - caption;
-        return { photo, open, previewed, center, scale, width, height, tuck, imageTop, imageBottom };
+        return { photo, open, code, previewed, center, scale, width, height, tuck, imageTop, imageBottom };
       });
       let top = bottom;
-      for (const { photo, open, previewed, center, scale, width, height, tuck, imageTop, imageBottom } of row) {
+      for (const { photo, open, code, previewed, center, scale, width, height, tuck, imageTop, imageBottom } of row) {
         photo.element.style.left = center - photo.width / 2 + 'px';
         photo.element.style.top = imageTop + 'px';
+        if (code) photo.element.style.height = height / scale + 'px';
         photo.element.style.transform = 'scale(' + scale + ')';
         photo.element.style.zIndex = open ? '30' : '2';
         const lift = previewed ? codePreviewLift : 0;
