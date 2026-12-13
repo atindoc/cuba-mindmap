@@ -275,17 +275,27 @@ const nodes = new Map();
 const branchNodes = new Set();
 const leafParents = new Map();
 
-function projectState() {
+function projectState(captureView = false) {
   const draft = edit?.draft ? edit.id : null;
   const maps = draft ? workspace.maps.map(item => item.id === map.id ? {
     ...item, nodes: item.nodes.filter(node => node.id !== draft),
     edges: item.edges.filter(edge => edge.from !== draft && edge.to !== draft),
   } : item) : workspace.maps;
-  return { maps: JSON.stringify(maps), current: workspace.current };
+  const state = { maps: JSON.stringify(maps), current: workspace.current, focusModeNode: byId(focusModeNode)?.id ?? null };
+  if (captureView) {
+    state.camera = currentCamera();
+    state.multiple = [...multiple];
+  }
+  return state;
 }
 function historyButtons() {
   $('undo').disabled = !undoStack.length;
   $('redo').disabled = !redoStack.length;
+}
+function recordHistory(previous) {
+  undoStack.push(previous);
+  if (undoStack.length > 100) undoStack.shift();
+  redoStack.length = 0;
 }
 function replay(redo = false) {
   if (liveStroke) endStroke(null, true);
@@ -297,30 +307,31 @@ function replay(redo = false) {
   const [from, to] = redo ? [redoStack, undoStack] : [undoStack, redoStack];
   const previous = from.pop();
   if (!previous) return;
-  to.push(projectState());
+  to.push(projectState(Boolean(previous.camera)));
   const sameProject = map.id === previous.current;
   workspace.maps = JSON.parse(previous.maps);
   workspace.current = previous.current;
   map = workspace.maps.find(item => item.id === previous.current) ?? workspace.maps[0];
-  if (!sameProject) focusModeNode = null;
-  selected = activeEdge = clickAnchor = null;
+  focusModeNode = previous.focusModeNode;
+  selected = byId(previous.camera?.selected)?.id ?? null;
+  activeEdge = clickAnchor = null;
   clearMultiple();
+  if (previous.camera) {
+    for (const id of previous.multiple) if (byId(id)) multiple.add(id);
+    restoreCameraPosition(previous.camera);
+  }
   setSelectionMode(false);
   pendingDelete = null;
   hideSidebar();
   persist(false);
   render();
-  if (!sameProject) fit();
+  if (!sameProject && !previous.camera) fit();
   renderProjects();
   focusBoard();
 }
 function persist(record = true) {
   const current = projectState();
-  if (record && current.maps !== historyBaseline.maps) {
-    undoStack.push(historyBaseline);
-    if (undoStack.length > 100) undoStack.shift();
-    redoStack.length = 0;
-  }
+  if (record && current.maps !== historyBaseline.maps) recordHistory(historyBaseline);
   historyBaseline = current;
   historyButtons();
   try {
@@ -5332,9 +5343,12 @@ $('organize').addEventListener('click', organizeCurrentMap);
 function toggleZenMode() {
   finishEdit();
   const selection = byId(selected);
-  const target = photoOwner(selection) ?? selection;
-  if (!focusModeNode) focusModeNode = (target ?? defaultMapNode())?.id ?? null;
-  else focusModeNode = target && target.id !== focusModeNode ? target.id : null;
+  const target = photoOwner(selection) ?? selection ?? (focusModeNode === null ? defaultMapNode() : null);
+  const next = target?.id === focusModeNode ? null : target?.id ?? null;
+  if (next !== focusModeNode) {
+    recordHistory(projectState(true));
+    focusModeNode = historyBaseline.focusModeNode = next;
+  }
   menu.open = false;
   clearMultiple();
   activeEdge = branchLink = returningBranch = null;
@@ -5936,6 +5950,12 @@ function currentCamera() {
     scale: view.scale, selected, zen: focusModeNode !== null, zenNode: focusModeNode,
   };
 }
+function restoreCameraPosition({ x, y, scale }) {
+  cameraMotion = null;
+  view.scale = zoomScale(scale);
+  view.x = viewport.width / 2 - x * view.scale;
+  view.y = viewport.height / 2 - y * view.scale;
+}
 function exportProject(extension) {
   finishEdit();
   menu.open = false;
@@ -5987,11 +6007,9 @@ $('workspace-file').addEventListener('change', async event => {
     if (camera && [camera.x, camera.y, camera.scale].every(Number.isFinite)) {
       const selection = byId(camera.selected);
       const target = byId(camera.zenNode) ?? photoOwner(selection) ?? selection ?? defaultMapNode();
-      focusModeNode = camera.zen === true ? target?.id ?? null : null;
+      focusModeNode = historyBaseline.focusModeNode = camera.zen === true ? target?.id ?? null : null;
       selected = selection?.id ?? null;
-      view.scale = zoomScale(camera.scale);
-      view.x = viewport.width / 2 - camera.x * view.scale;
-      view.y = viewport.height / 2 - camera.y * view.scale;
+      restoreCameraPosition(camera);
       render();
     }
   } catch {
