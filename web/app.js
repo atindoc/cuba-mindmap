@@ -695,11 +695,13 @@ function shapeBoundary(shape, w, h, dx, dy) {
 
 function port(item, nx, ny, toward, arrow = false, offset) {
   const { node, width, height } = item;
-  // On the right and bottom, keep the tip outside the card's offset shadow.
-  const shadow = arrow && (nx > 0 || ny > 0) && isShapeableNode(node) ? selectedTheme()?.shadow ?? 0 : 0;
-  const clearance = arrow ? 4 + shadow : 1;
-  let x, y;
+  // Start at the shadow edge, but leave a small gap for incoming arrowheads.
+  const theme = selectedTheme();
   const shape = nodePaint(node).shape;
+  const card = nodeCanLift(node, shape, theme);
+  const shadow = card && (nx > 0 || ny > 0) ? theme.shadow * (item.outlineScale ?? 1) : 0;
+  const clearance = arrow ? 4 + shadow : card ? shadow : 1;
+  let x, y;
   if (isShapeableNode(node) && ((Object.hasOwn(shapePolygons, shape) &&
       (shape !== 'diamond' || node.appearance?.shape === 'diamond')) || shape === 'capsule')) {
     const w = width / 2 - 2, h = height / 2 - 3;
@@ -719,7 +721,9 @@ function port(item, nx, ny, toward, arrow = false, offset) {
   } else {
     const inset = node.media || node.content?.web || node.content?.code ? 0 : shape === 'underline' ? 6 : 2;
     x = node.x + nx * (width / 2 - inset + clearance) + (ny ? (offset ?? 0) * (width / 2 - 4) : 0);
-    y = node.y + ny * (height / 2 + clearance) + (nx ? (offset ?? 0) * (height / 2 - 4) : 0);
+    // The routing box is inset by 2, one unit less than the painted top edge.
+    const verticalGap = card && !arrow ? Math.max(-2, clearance - nodeOutlineInsetY) : clearance;
+    y = node.y + ny * (height / 2 + verticalGap) + (nx ? (offset ?? 0) * (height / 2 - 4) : 0);
   }
   return { x, y, nx, ny, offset };
 }
@@ -1247,23 +1251,29 @@ function outlineRoute(edge, from, to) {
   }
 }
 
+// Match the scaled canvas outline without changing the stored node dimensions.
+function routingFrame(item, scale) {
+  if (scale === 1) return item;
+  return {
+    node: item.node, outlineScale: scale, width: (item.width - 4) * scale + 4,
+    height: (item.height - 2 * nodeOutlineInsetY) * scale + 2 * nodeOutlineInsetY,
+  };
+}
+
 function edgeGeometry(edge, preview = false) {
   if (map.focusCalls && edge.relation === 'call' && edge.from !== selected &&
       edge.to !== selected && edge.id !== activeEdge) return null;
   if (!isVisible(edge.from) || !isVisible(edge.to) || (!preview && focusRoots.has(edge.to) && !focusRoots.has(edge.from))) return null;
   const from = nodes.get(edge.from), to = nodes.get(edge.to);
   if (!from || !to || photoOwner(from.node) || photoOwner(to.node)) return null;
-  const scale = nodeFeedback.get(to)?.current ?? 1;
-  const key = [edge.from, edge.to, from.routeKey, to.routeKey, scale, edge.startPort, edge.startOffset, edge.startPortPinned,
+  const fromScale = nodeFeedback.get(from)?.current ?? 1;
+  const toScale = nodeFeedback.get(to)?.current ?? 1;
+  const key = [edge.from, edge.to, from.routeKey, to.routeKey, fromScale, toScale, edge.startPort, edge.startOffset, edge.startPortPinned,
     edge.startCorner, edge.endPort, edge.endOffset, edge.endCorner, JSON.stringify(edge.routeGuide), mapAppearance().theme].join('/');
   const cached = routeCache.get(edge.id);
   if (cached?.key === key) return cached.geometry;
-  // Route to the displayed outline without changing the saved card dimensions.
-  const target = scale === 1 ? to : {
-    node: to.node, width: (to.width - 4) * scale + 4,
-    height: (to.height - 2 * nodeOutlineInsetY) * scale + 2 * nodeOutlineInsetY,
-  };
-  const route = outlineRoute(edge, from, target) ?? chooseRoute(edge, from, target);
+  const source = routingFrame(from, fromScale), target = routingFrame(to, toScale);
+  const route = outlineRoute(edge, source, target) ?? chooseRoute(edge, source, target);
   let geometry = null;
   if (route) {
     const { a, b, samples, commands, arrival } = route;
@@ -2086,9 +2096,8 @@ function draw() {
   }
   const guide = branchLink ?? returningBranch;
   const source = guide && nodes.get(guide.from);
-  const sourceScale = nodeFeedback.get(source)?.current ?? 1;
   // Like saved connections, previews go under the node face and its border.
-  if (source) drawBranchGuide(guide, source, sourceScale);
+  if (source) drawBranchGuide(guide, source);
   for (const item of nodes.values()) {
     if (!isVisible(item.node.id) || photoOwner(item.node) || item.element.dataset.imagePending) continue;
     const paint = nodePaint(item.node);
@@ -2409,7 +2418,7 @@ function freeBranchRoute(a, b, side) {
     arrival: { tx: (b.x - c2.x) / length, ty: (b.y - c2.y) / length, length } };
 }
 
-function drawBranchGuide(link, start, scale) {
+function drawBranchGuide(link, start) {
   if (link.target) {
     const route = edgeGeometry(link.edge, true);
     if (route) {
@@ -2419,9 +2428,8 @@ function drawBranchGuide(link, start, scale) {
     }
   }
   const { side, point } = link;
-  const a = port(start, side, 0, point, false, 0);
-  a.x = start.node.x + (a.x - start.node.x) * scale;
-  a.y = start.node.y + (a.y - start.node.y) * scale;
+  const source = routingFrame(start, nodeFeedback.get(start)?.current ?? 1);
+  const a = port(source, side, 0, point, false, 0);
   const metro = selectedTheme()?.routing === 'metro';
   const b = { ...point, nx: 0, ny: 0 };
   const route = metro ? metroDirect(a, b, []) : freeBranchRoute(a, b, side);
