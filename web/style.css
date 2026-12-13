@@ -1368,7 +1368,7 @@ body[data-theme="brutalist"] {
   & .toolbar { gap: 9px; }
   & :is(#main-menu-trigger, #undo, #redo) {
     border: var(--ui-border); border-radius: 0; color: var(--ink);
-    box-shadow: 3px 3px var(--ink);
+    box-shadow: none;
   }
   & #main-menu-trigger { background: #ffbd39; }
   & #undo { background: #80d8b0; }
@@ -1387,14 +1387,12 @@ body[data-theme="brutalist"] {
   & .toolbar :is(#main-menu-trigger, #undo, #redo):not(:disabled):hover {
     color: white; background: var(--ink);
   }
-  & .toolbar :is(#main-menu-trigger, #undo, #redo):not(:disabled):active {
-    translate: 3px 3px; box-shadow: none;
-  }
+
   & .dialog-heading h1 { background: #ffbd39; padding: 2px 7px; }
 }
 body[data-theme="macintosh"] {
   & .toolbar {
-    background: white; gap: 0; border: var(--ui-border); box-shadow: var(--ui-shadow);
+    background: white; gap: 0; border: var(--ui-border);
   }
   & .toolbar > button { border-left: var(--ui-border); border-radius: 0; color: var(--ink); }
   & #main-menu-trigger { border-radius: 0; }
@@ -1417,4 +1415,64 @@ body[data-theme="macintosh"] {
 }
 @media (max-width: 640px) {
   body[data-theme]:is([data-theme="brutalist"], [data-theme="macintosh"]) .toolbar { top: 11px; left: 11px; }
+}
+
+/* A URL has a separate action so Enter can still preview the page. */
+body[data-theme] #sidebar #generate-page {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  gap: 3px; width: auto; padding-inline: 8px; white-space: nowrap; font-size: 13px;
+  background: var(--ui-action, var(--theme-surface)); color: var(--ink);
+}
+#generate-page svg { width: 16px; height: 16px; }
+body[data-theme] #sidebar #generate-page:hover { background: var(--ink); color: white; }
+button[aria-busy="true"] { cursor: progress; }
+button[aria-busy="true"] svg { display: none; }
+button[aria-busy="true"]::before {
+  content: ""; display: inline-block; width: 11px; height: 11px;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+  animation: page-load .7s linear infinite;
+}
+@keyframes page-load { to { transform: rotate(360deg); } }
+@media (max-width: 420px) {
+  body[data-theme] #sidebar #generate-page { padding-inline: 5px; font-size: 12px; }
+  #generate-page [data-icon] { display: none; }
+}
+.site-initial {
+  display: grid; place-items: center; width: 100%; height: 100%; border-radius: 22%;
+  font: bold 50px/1 system-ui; background: var(--theme-ink); color: var(--theme-paper);
+}
+.map-node .page-link {
+  position: absolute; bottom: calc(100% + 5px); right: 0; width: 26px; height: 26px;
+  border: var(--ui-border, 1px solid var(--ink)); border-radius: 3px;
+  background: var(--surface); color: var(--ink); opacity: 0; pointer-events: none;
+}
+.map-node:is(:hover, :focus-within, [aria-pressed="true"]) .page-link { opacity: 1; pointer-events: auto; }
+.map-node .page-link svg { width: 15px; height: 15px; }
+
+/* Follow the node's raised state without moving the surrounding layout. */
+body[data-theme]:is([data-theme="brutalist"], [data-theme="macintosh"]) {
+  & :is(#main-menu-trigger, #undo, #redo, #search-form, .media-tools, .page-link),
+  & #workbench-toggle::before {
+    box-shadow: none;
+    transition: translate .1s ease-out, box-shadow .1s ease-out;
+  }
+  & #menu[open] #main-menu-trigger, & #main-menu-trigger:active,
+  & :is(#undo, #redo):is(:active, .lifting),
+  & #search-form:is(:focus-within, :active, :has([aria-busy="true"])),
+  & #workbench-toggle:is(:active, [aria-expanded="true"])::before,
+  & .media-tools:active, & .page-link:active {
+    translate: 0 -4px; box-shadow: var(--ui-shadow); transition-duration: .15s;
+  }
+  & #workbench-toggle[aria-expanded="true"]::before { translate: 4px 0; }
+  @media (prefers-reduced-motion: reduce) {
+    & :is(#main-menu-trigger, #undo, #redo, #search-form, .media-tools, .page-link),
+    & #workbench-toggle::before { transition: none; }
+  }
+}
+@media (max-width: 860px) {
+  .toolbar #status {
+    position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%);
+    width: max-content; max-width: 90vw; padding: 6px 12px;
+    background: var(--surface); border: 1px solid var(--ink); color: var(--ink);
+  }
 }

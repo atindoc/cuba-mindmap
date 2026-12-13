@@ -2591,7 +2591,8 @@ function layoutPhotos() {
           ? Math.min(anchor.width * 1.1, Math.max(cellWidth * 1.45, stackWidth * 1.3))
           : cellWidth;
         const availableHeight = Math.max(anchor.width * 1.6, anchor.height * 1.2) * (open ? 1.15 : 1);
-        const fitted = code ? Math.min(1, availableWidth / photo.width) : Math.min(availableWidth / photo.width, availableHeight / photo.height);
+        const fitted = photo.node.media?.siteIcon ? Math.min(availableWidth, open ? 128 : 64) / Math.max(photo.width, photo.height) :
+          code ? Math.min(1, availableWidth / photo.width) : Math.min(availableWidth / photo.width, availableHeight / photo.height);
         const scale = fitted * collectedScale(photo.node.attachmentScale);
         const width = photo.width * scale;
         // Keep collected code short while preserving its text scale and full preview.
@@ -2600,11 +2601,11 @@ function layoutPhotos() {
         // reads as collected into the node, but only a shallow sliver is
         // hidden so the picture itself stays easy to read. Only the row
         // touching the card is tucked; rows stacked above keep clear.
-        const tuck = !open && index === 0 ? Math.min(height * .16, anchor.height * .32) : 0;
+        const tuck = !photo.node.media?.siteIcon && !open && index === 0 ? Math.min(height * .16, anchor.height * .32) : 0;
         const caption = open ? visibleCaptionHeight(photo) * scale : 0;
         const center = columnLeft + slots[column] / 2;
         columnLeft += slots[column] + gap;
-        const imageBottom = bottom - (open ? gap : 0) + tuck;
+        const imageBottom = bottom - (open ? gap : photo.node.media?.siteIcon ? 5 : 0) + tuck;
         const imageTop = imageBottom - height - caption;
         return { photo, open, code, previewed, center, scale, width, height, tuck, imageTop, imageBottom };
       });
@@ -2736,7 +2737,22 @@ function render() {
       if (node.media) renderMedia(item);
       else if (node.content?.web) renderWebCard(item);
       else if (node.content?.code || isTextCard(node)) renderCodeCard(item);
-      else if (title.parentNode !== element) element.replaceChildren(title);
+      else {
+        if (title.parentNode !== element) element.replaceChildren(title);
+        if (item.webContent) item.caption = item.webContent = item.webTools = null;
+        const link = safeURL(node.content?.pageURL);
+        if ((item.pageLink?.dataset.url ?? '') !== link) {
+          item.pageLink?.remove();
+          item.pageLink = null;
+          if (link) {
+            const button = actionButton('打开原网页', () => openOriginal(link), 'link');
+            button.dataset.url = link;
+            button.classList.add('page-link');
+            item.pageLink = button;
+          }
+        }
+        if (item.pageLink && item.pageLink.parentNode !== element) element.append(item.pageLink);
+      }
     }
     positionNode(item, edit?.id === node.id ? edit.input.value : undefined);
   }
@@ -5057,7 +5073,7 @@ const actions = {
   branchRight: () => setBranchDirection(1),
   search() {
     const node = byId(selected);
-    const link = safeURL(node?.content?.web?.url || (node?.media?.kind === 'video' && (node.media.source || node.media.url)));
+    const link = safeURL(node?.content?.web?.url || node?.content?.pageURL || (node?.media?.kind === 'video' && (node.media.source || node.media.url)));
     if (link) { openWebPreview(link); return; }
     const term = node?.title?.trim();
     hideSidebar(false);
@@ -5686,6 +5702,14 @@ function importProject() {
   $('workspace-file').click();
 }
 $('import-project').addEventListener('click', importProject);
+for (const button of [$('undo'), $('redo')]) {
+  let lower;
+  button.addEventListener('click', () => {
+    clearTimeout(lower);
+    button.classList.add('lifting');
+    lower = setTimeout(() => button.classList.remove('lifting'), 220);
+  });
+}
 $('undo').addEventListener('click', () => replay());
 $('redo').addEventListener('click', () => replay(true));
 $('shortcuts')?.addEventListener('click', () => {
@@ -5928,7 +5952,7 @@ function exportMarkdown(current) {
     seen.add(node.id);
     const indent = '  '.repeat(depth);
     const title = escape(labelOf(node)).replace(/\s*\n\s*/g, ' ');
-    const url = safeURL(blogURL(node) || node.content?.web?.url || node.media?.source || node.media?.url);
+    const url = safeURL(blogURL(node) || node.content?.pageURL || node.content?.web?.url || node.media?.source || node.media?.url);
     const attachment = safeURL(node.media?.url);
     lines.push(indent + '- ' + (url ? '[' + title + '](<' + url + '>)' : title));
     if (attachment && node.media.kind === 'image') lines.push(indent + '  ![' + title + '](<' + attachment + '>)');
@@ -6187,6 +6211,7 @@ let blogSearchSubmit = null;
 let inheritBlog = null;
 
 function syncSearchBar(focus = false) {
+  updateSearchLine();
   const inherit = $('inherit-blog');
   if (inherit) inherit.hidden = !inheritBlog;
   $('search-close').hidden = !panelMode;
@@ -6196,6 +6221,7 @@ function syncSearchBar(focus = false) {
 }
 
 function updateSearchLine() {
+  $('generate-page').hidden = panelMode === 'node-search' || panelMode === 'content' || !pageAddress(search.value);
   searchForm.classList.toggle('has-query', Boolean(search.value.trim()));
 }
 
@@ -7125,6 +7151,159 @@ function renderCodeCard(item) {
   if (item.codeContent.parentElement !== item.element) item.element.replaceChildren(item.codeContent);
 }
 
+// Only look up a page after an explicit click. Keep the full link locally,
+// but never forward credentials, query strings or fragments to a preview service.
+function pageAddress(value) {
+  const text = value.trim();
+  if (!/^(?:https?:\/\/|(?:[^\s./:@]+\.)+[a-z]{2,}(?:[/:?#]|$))/i.test(text)) return '';
+  const url = httpURL(text);
+  if (!url) return '';
+  const { username, password, hostname } = new URL(url);
+  if (username || password || !hostname.includes('.') ||
+      /(?:^|\.)(?:local|localhost|internal|lan|home|test|invalid|\d+)$/i.test(hostname)) return '';
+  return url;
+}
+
+// Baike's public summary endpoint serves JSONP. Run it in an isolated,
+// opaque-origin frame with no access to the board or project storage.
+function baikeSummary(name, id) {
+  return new Promise(resolve => {
+    const frame = document.createElement('iframe');
+    frame.hidden = true;
+    frame.sandbox = 'allow-scripts';
+    const endpoint = new URL('https://baike.baidu.com/api/openapi/BaikeLemmaCardApi');
+    endpoint.search = new URLSearchParams({ scope: 103, format: 'json', appid: 379020,
+      bk_key: name, bk_length: 280, callback: 'readCard' });
+    const done = data => {
+      clearTimeout(timer);
+      window.removeEventListener('message', receive);
+      frame.remove();
+      resolve(data);
+    };
+    const receive = event => {
+      if (event.source !== frame.contentWindow || event.origin !== 'null') return;
+      const card = event.data;
+      if (id && String(card?.newLemmaId) !== id) return done(null);
+      done({ title: name, description: card?.abstract || card?.desc });
+    };
+    const timer = setTimeout(() => done(null), 5500);
+    window.addEventListener('message', receive);
+    frame.srcdoc = '<meta name="referrer" content="no-referrer">' +
+      '<script>function readCard(data){parent.postMessage(data,"*")}</script>' +
+      '<script src="' + endpoint.href.replaceAll('&', '&amp;') + '"></script>';
+    document.body.append(frame);
+  });
+}
+
+async function pageDetails(url) {
+  const page = new URL(url);
+  const host = page.hostname.replace(/^www\./, '');
+  const entry = host === 'baike.baidu.com' && page.pathname.match(/^\/item\/([^/]+)(?:\/(\d+))?\/?$/);
+  let fallback = host;
+  let data;
+  try {
+    if (entry && !/^\d+$/.test(entry[1])) {
+      fallback = decodeURIComponent(entry[1]);
+      data = await baikeSummary(fallback, entry[2]);
+    } else {
+      const endpoint = new URL('https://api.microlink.io/');
+      endpoint.searchParams.set('url', page.origin + page.pathname);
+      const response = await fetch(endpoint, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(8500) });
+      const result = await response.json();
+      if (response.ok && result.status === 'success' && !(result.statusCode >= 400)) data = result.data;
+    }
+  } catch { /* A blocked page can still be saved as a link. */ }
+  const clean = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+  const publisher = clean(data?.publisher);
+  const usePublisher = page.pathname === '/' && publisher && !publisher.includes('.');
+  const title = usePublisher ? publisher : clean(data?.title) || fallback;
+  const logo = pageAddress(clean(data?.logo?.url));
+  let description = clean(data?.description);
+  if (description.length > 280) {
+    const excerpt = description.slice(0, 279);
+    const stop = Math.max(excerpt.lastIndexOf('。'), excerpt.lastIndexOf('. '));
+    description = stop > 150 ? excerpt.slice(0, stop + 1) : excerpt.trimEnd() + '…';
+  }
+  return { title: title.slice(0, 160), description,
+    logo: logo.startsWith('https://') ? logo : 'https://' + page.host + '/favicon.ico' };
+}
+
+// Reserve both the collected icon and the wrapped comment when choosing a
+// free slot. Measure in map units, before the layer's zoom transform.
+function pageFootprint(node) {
+  const { width, height } = measure(node);
+  const above = 74;
+  let below = 0;
+  if (node.comment) {
+    const probe = document.createElement('div');
+    probe.className = 'comment-card';
+    probe.style.cssText = 'visibility:hidden;white-space:pre-wrap;overflow-wrap:anywhere;width:' + width + 'px';
+    probe.textContent = node.comment;
+    $('node-footer').append(probe);
+    below = probe.offsetHeight + 14;
+    probe.remove();
+  }
+  return { width, height: height + above + below, offset: (below - above) / 2 };
+}
+
+function revealPage(node, size) {
+  const width = board.clientWidth, height = board.clientHeight;
+  const scale = Math.max(.08, Math.min(view.scale, (width - 84) / size.width, (height - 92) / size.height));
+  const x = node.x, y = node.y + size.offset;
+  const dx = size.width * scale / 2 + 40, dy = size.height * scale / 2;
+  const targetX = clamp(view.x + x * view.scale, dx, width - dx);
+  const targetY = clamp(view.y + y * view.scale, dy + 70, height - dy - 18);
+  cameraMotion = null;
+  view = { x: targetX - x * scale, y: targetY - y * scale, scale };
+  draw();
+}
+
+async function generatePageNode(button, address, card = null) {
+  const url = pageAddress(address);
+  if (!url || button.disabled) return;
+  const project = map;
+  const original = card?.content?.web;
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  try {
+    const { title, description, logo } = await pageDetails(url);
+    if (map !== project || !button.isConnected || (card && card.content?.web !== original)) return;
+    if (!card && (button.hidden || pageAddress(search.value) !== url)) return;
+    if (edit || commentDraft || drag) return;
+    const node = card ?? { id: uid(), color: map.nodes.length % colors.length };
+    const caption = original?.hasCaption && node.title;
+    const savedTitle = original && (original.sourceTitle || card.title);
+    node.title = caption || (title === new URL(url).hostname.replace(/^www\./, '') && savedTitle) || title;
+    node.content = { ...node.content, pageURL: url };
+    node.comment ||= description || original?.text?.slice(0, 280) || '';
+    node.frameSize = { minWidth: 288, minHeight: 54 };
+    if (card) delete card.content.web;
+    const size = pageFootprint(node);
+    const center = card ? { x: card.x, y: card.y + size.offset } :
+      { x: (viewport.width / 2 - view.x) / view.scale, y: (viewport.height / 2 - view.y) / view.scale };
+    const slot = openNodeSlot(center, size, nodeObstacles(card));
+    node.x = slot.x;
+    node.y = slot.y - size.offset;
+    if (!card) {
+      map.nodes.push(node);
+      hideSidebar();
+    }
+    shownComment = node.id;
+    // dropMedia persists both records together so one Undo removes the pair.
+    dropMedia(map.id, node, [{ kind: 'image', title: node.title, url: logo, source: url,
+      size: { width: 96, height: 96, siteIcon: true } }], node.id);
+    revealPage(node, size);
+    if (!node.comment && $('status').hidden) {
+      const message = '未获取到简介，可手动添加评论';
+      workspaceError(message);
+      setTimeout(() => { if ($('status').textContent === message) $('status').hidden = true; }, 4000);
+    }
+  } finally {
+    button.disabled = false;
+    button.removeAttribute('aria-busy');
+  }
+}
+
 function renderWebCard(item) {
   const { node, element } = item;
   const { url, text, runs, site, siteStyle, excerptStyle, sourceTitle } = node.content.web;
@@ -7144,6 +7323,8 @@ function renderWebCard(item) {
   item.webContent = body;
   const toolbar = document.createElement('div');
   toolbar.className = 'media-tools';
+  if (pageAddress(link)) toolbar.append(actionButton('生成节点（公开网页由 Microlink 或百度百科读取简介）',
+    event => generatePageNode(event.currentTarget, link, node), 'plus'));
   if (link) toolbar.append(actionButton('在浏览器中打开', () => openExternal(link), 'link'));
   toolbar.hidden = !toolbar.childElementCount;
   item.webTools = toolbar;
@@ -7308,6 +7489,7 @@ function submitSearch(value, commit = true) {
   else searchWeb(term);
 }
 if (nativeBrowser) window.cubaDesktopSearch = submitSearch;
+$('generate-page').addEventListener('click', event => generatePageNode(event.currentTarget, search.value));
 searchForm.addEventListener('submit', event => {
   event.preventDefault();
   if (search.value.trim()) submitSearch(search.value);
@@ -7556,7 +7738,8 @@ function renderMedia(item) {
   const showFailure = () => {
     if (item.mediaKey !== signature || !element.contains(player)) return;
     const message = document.createElement('span');
-    message.textContent = '媒体加载失败';
+    message.textContent = asset.siteIcon ? Array.from(node.title || '?')[0].toUpperCase() : '媒体加载失败';
+    if (asset.siteIcon) message.className = 'site-initial';
     frame.replaceChildren(message);
     frame.style.backgroundImage = '';
     imageDropPreviews.delete(node.id);
@@ -7565,6 +7748,13 @@ function renderMedia(item) {
     draw();
   };
   player.addEventListener('error', async () => {
+    if (asset.siteIcon) {
+      const fallback = safeURL(asset.source) && 'https://' + new URL(asset.source).host + '/favicon.ico';
+      if (!fallback || fallback === player.src) { showFailure(); return; }
+      player.addEventListener('error', showFailure, { once: true });
+      player.src = fallback;
+      return;
+    }
     try {
       const preview = asset.kind === 'image' && await desktopImagePreview(asset);
       if (!preview) { showFailure(); return; }
