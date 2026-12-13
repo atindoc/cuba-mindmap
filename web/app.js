@@ -12,6 +12,7 @@ const icons = {
   style: '<path d="M3 12h18" stroke-width="2.45"/>',
   stroke: '<path d="M21 12H4m5-5-5 5 5 5"/>',
   branchLeft: '<path d="M15.6 5.8c-2.7 1.2-5.4 3.3-7.6 6.1 2 2.5 4.5 4.5 7.7 6.3"/>',
+  sketchedArrow: '<path d="M2 13Q9 11 20 12M12 5Q17 7 22 12L12 19 14 12Z M16 10l-1 6 3-5"/>',
   branchRight: '<path d="M8.4 5.8c2.7 1.2 5.4 3.3 7.6 6.1-2 2.5-4.5 4.5-7.7 6.3"/>',
   shape: '<rect x="3" y="6" width="18" height="12" rx="4"/>',
   paper: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16"/>',
@@ -79,12 +80,12 @@ Object.assign(themes, {
   metro: { ...themes.metro, label: 'Metro · 城市地铁', routing: 'metro', fillOpacity: 1,
     fill: ['#f5c3c3', '#bcdbef', '#b5ddc8', '#f4d991', '#dcc4ed'] },
   graffiti: {
-    label: 'Graffiti · 手绘涂鸦', paper: '#fbf6ea', grid: 'grain', texture: '#ccbd9e', text: '#302b38',
-    ink: ['#4b4864', '#266750', '#963858', '#35668a', '#936231'],
-    fill: ['#f8d878', '#b8dfbd', '#f4b4cc', '#a9d8ec', '#e9c5ee'],
-    font: '"LXGW WenKai", "Kaiti SC", KaiTi, "Noto Serif CJK SC", cursive',
-    shape: 'round', rootShape: 'round', pigment: 'solid', width: 2, outline: 1.65,
-    fillOpacity: .8, shadow: 2, varyColor: true, sketch: true, routing: 'sketch',
+    label: 'Graffiti · 手绘涂鸦', paper: '#fffdf6', grid: 'grain', texture: '#d5cdbd', text: '#282635',
+    ink: ['#34313d', '#128176', '#cc3d63', '#2378b1', '#9952a0'],
+    fill: ['#ffe577', '#dcf7e9', '#ffe1e7', '#dff3ff', '#f6e5fa'],
+    font: '"Patrick Hand", "LXGW WenKai", "Kaiti SC", KaiTi, "Noto Serif CJK SC", cursive',
+    shape: 'round', rootShape: 'round', pigment: 'solid', width: 2, trunkWidth: 2.55, outline: 2,
+    direction: 'sketchedArrow', selection: '#ed674c', varyColor: true, sketch: true, routing: 'sketch',
   },
 });
 const defaultTheme = 'brutalist';
@@ -1405,6 +1406,13 @@ function applyTheme() {
   const defaults = mapAppearance();
   const theme = selectedTheme();
   const id = theme ? defaults.theme : 'cuba';
+  if (theme?.sketch && board.dataset.theme !== id && document.fonts) {
+    document.fonts.load('20px "Patrick Hand"').then(() => {
+      if (board.dataset.theme !== id) return;
+      labelSizes = new WeakMap();
+      if (!edit && !drag) render();
+    }).catch(() => {}); // Keep the local fallback when offline.
+  }
   document.body.dataset.theme = board.dataset.theme = id;
   const trigger = $('main-menu-trigger');
   const menuIcon = id === 'steampunk' ? 'gear' : 'more';
@@ -1543,15 +1551,27 @@ function drawArrow(edge, { endX, endY, tx, ty, endLead }) {
   ctx.strokeStyle = paint.color;
   const theme = paint.customArrow ? null : selectedTheme();
   if (theme?.sketch) {
-    const reach = Math.min(12, endLead);
-    const spread = reach * .43;
-    const point = (along, across) => [endX - along * tx - across * ty, endY - along * ty + across * tx];
-    ctx.lineWidth = paint.width;
+    const reach = Math.min(15, endLead);
+    const spread = reach * .49;
+    ctx.save();
+    ctx.translate(endX, endY);
+    ctx.rotate(Math.atan2(ty, tx));
+    ctx.lineWidth = paint.width * .86;
+    ctx.fillStyle = theme.paper;
     ctx.beginPath();
-    ctx.moveTo(...point(reach, spread * .94));
-    ctx.quadraticCurveTo(...point(reach * .47, spread * .19), endX, endY);
-    ctx.quadraticCurveTo(...point(reach * .52, -spread * .24), ...point(reach * .81, -spread));
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(-reach * .58, -spread * .35, -reach, -spread);
+    ctx.lineTo(-reach * .82, 0);
+    ctx.lineTo(-reach * .96, spread);
+    ctx.closePath();
+    ctx.fill();
     ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-reach * .73, spread * .46);
+    ctx.lineTo(-reach * .59, -spread * .45);
+    ctx.lineTo(-reach * .42, spread * .22);
+    ctx.stroke();
+    ctx.restore();
     return;
   }
   if (theme?.glow) {
@@ -1631,7 +1651,7 @@ function outlineNode(shape, x, y, width, height, extra = 0, pen = ctx) {
 }
 
 function drawNodeContact({ node, width, height }, { scale, lift }, paint, theme) {
-  if (node.draft || isInkNode(node) || node.media?.kind === 'image' || theme?.glow || theme?.pipe) return;
+  if (theme?.sketch || node.draft || isInkNode(node) || node.media?.kind === 'image' || theme?.glow || theme?.pipe) return;
   const attachment = !isShapeableNode(node);
   const shape = attachment ? 'round' : paint.shape;
   if (shape === 'underline' || shape === 'plain') return;
@@ -1724,6 +1744,69 @@ function nodeSurface(theme, paint, node, width, height) {
   return paint.brush;
 }
 
+// Keep the same bends on every frame, including during pan and zoom.
+function sketchCard(node, paint, width, height) {
+  const w = width / 2 - 2, h = height / 2 - nodeOutlineInsetY;
+  const seed = roughness(node.id), root = usesRootStyle(node);
+  ctx.save();
+  ctx.translate(node.x, node.y);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  function contour(offset) {
+    ctx.beginPath();
+    for (let side = 0; side < 4; side++) {
+      const a = (side % 2 ? h : w) + offset, b = (side % 2 ? w : h) + offset;
+      const r = Math.min(a, b, 8 + 3 * Math.sin(seed * 5 + side));
+      if (!side) ctx.moveTo(-a + r, -b);
+      const steps = Math.max(2, Math.ceil(a / 16));
+      for (let i = 1; i <= steps; i++) {
+        const t = i / steps, phase = seed * 8 + side * 5 + i + offset;
+        const bend = Math.sin(phase * 1.4) + .55 * Math.sin(phase * 3);
+        ctx.quadraticCurveTo((2*t - 1 - 1/steps)*(a-r), -b + bend * 1.6, (2*t-1)*(a-r), -b + bend * .6);
+      }
+      ctx.quadraticCurveTo(a + 1, -b - 1, a, -b + r);
+      ctx.rotate(Math.PI / 2);
+    }
+    ctx.closePath();
+  }
+  contour(0);
+  ctx.fillStyle = paint.brush;
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  ctx.strokeStyle = paint.color;
+  ctx.globalAlpha = .25;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  for (let x = -w; x < w; x += 5) {
+    ctx.moveTo(x, h + 1);
+    ctx.lineTo(x + 5, h - 4 + 1.6 * Math.sin(x));
+  }
+  ctx.stroke();
+  ctx.restore();
+  contour(0);
+  ctx.strokeStyle = root ? '#292936' : paint.color;
+  ctx.lineWidth = root ? 2.45 : 2;
+  ctx.stroke();
+  contour(1.35);
+  ctx.lineWidth = .95;
+  ctx.globalAlpha = .62;
+  ctx.stroke();
+  if (root) {
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#e65363';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i < 2; i++) {
+      ctx.moveTo(w - 6, -h - 7); ctx.lineTo(w - 4, -h - 20);
+      ctx.moveTo(w + 4, -h - 4); ctx.lineTo(w + 16, -h - 16);
+      ctx.moveTo(w + 8, -h + 5); ctx.lineTo(w + 20, -h + 3);
+      ctx.rotate(Math.PI);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawNode({ node, width, height }, { scale, lift }, paint, theme, liftable) {
   const { x, y } = node;
   const brutalist = theme === themes.brutalist;
@@ -1750,7 +1833,9 @@ function drawNode({ node, width, height }, { scale, lift }, paint, theme, liftab
       ctx.fill();
     }
     if (lift) ctx.translate(0, -nodeLiftHeight * lift / scale);
-    if (paint.fill === 'solid') {
+    const sketch = theme?.sketch && paint.shape === 'round';
+    if (sketch) sketchCard(node, paint, width, height);
+    else if (paint.fill === 'solid') {
       ctx.fillStyle = nodeSurface(theme, paint, node, width, height);
       // The shadow must not show through the face as a second color.
       ctx.globalAlpha = brutalist ? 1 : theme?.fillOpacity ?? (canvasPaper() === 'dark' ? .24 : .45);
@@ -1771,7 +1856,7 @@ function drawNode({ node, width, height }, { scale, lift }, paint, theme, liftab
     drawThemeMarks(theme?.finish, node, paint, width, height);
     ctx.strokeStyle = usesRootStyle(node) && !theme && !paint.custom && (mapAppearance().palette ?? 'original') === 'original'
       ? canvasPaper() === 'dark' ? '#e1ab81' : '#976440' : paint.color;
-    if (paint.shape !== 'underline' && paint.shape !== 'plain') {
+    if (!sketch && paint.shape !== 'underline' && paint.shape !== 'plain') {
       ctx.lineWidth = theme?.outline ?? (usesRootStyle(node) ? active ? 2 : 1.6 : 1.25);
       outlineNode(paint.shape, x, y, width, height);
       ctx.stroke();

@@ -19,6 +19,60 @@
 <body>
   <main id="board" class="board" aria-label="Cuba 思维导图" tabindex="0">
     <div class="theme-scene" aria-hidden="true"><i></i><i></i><i></i><div id="world-art"></div></div>
+    <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+      <defs>
+        <filter id="pencil-grain" x="-15%" y="-15%" width="130%" height="130%">
+          <feTurbulence type="fractalNoise" baseFrequency=".23" numOctaves="3" result="noise"/>
+          <feDisplacementMap in="SourceGraphic" in2="noise" scale="3.4" xChannelSelector="R" yChannelSelector="G"/>
+        </filter>
+        <path id="wonky-star" d="M0 -19 5 -5 20 -4 8 4 12 19 0 10 -14 18 -8 3 -20 -7 -5 -5Z"/>
+        <path id="glint" d="M0 -11 Q1 -1 8 0 Q1 1 0 10 Q-1 2 -7 0 Q-1 -2 0 -11Z"/>
+      </defs>
+    </svg>
+    <div class="doodle-margin" aria-hidden="true">
+      <svg class="sun" viewBox="0 0 145 175">
+        <g transform="translate(54 58) rotate(-13)">
+          <path fill="#ffdc61" stroke="none" d="M-29 0C-32-38 29-42 30-1S-29 38-29 0"/>
+          <path d="M-25 0C-26-34 25-37 27-2S-26 35-25-2M-9-6v6M7-6l1 6M-11 7Q0 19 13 6M-40 1l-10-1M-34-17l-9-7M-21-32l-5-10M-3-38l1-15M16-34l6-11M31-21l10-7M38-4l12-1M36 14l10 5M25 29l8 10M7 37l2 12M-13 35l-5 10M-28 25l-9 10M-36 13l-10 3"/>
+        </g>
+        <use href="#glint" x="119" y="99" stroke="#db4263"/>
+        <path stroke="#259b98" stroke-width="4" d="M18 149q17-27 31-10t31-9M17 163q16-25 31-10t32-10"/>
+      </svg>
+      <svg class="flight" viewBox="0 0 170 195">
+        <path stroke-dasharray="5 7" d="M155 181C98 181 55 121 88 111C121 101 110 161 60 142Q23 128 67 78"/>
+        <g transform="rotate(-10 90 50)">
+          <path fill="#fffdf7" d="M13 35 152 8 89 97 68 63 43 81 45 55Z"/>
+          <path fill="#81cdea" d="M45 55 152 8 68 63 43 81Z"/>
+          <path d="M68 63 152 8M44 78l8-20m1 13 6-15m3 8 4-11M93 84l16-22"/>
+        </g>
+        <use href="#wonky-star" x="24" y="105" stroke="#e9ab13" stroke-width="3"/>
+        <use href="#glint" x="145" y="84" stroke="#329c97"/>
+      </svg>
+      <svg class="garden" viewBox="0 0 280 165">
+        <path stroke="#259879" stroke-width="4" d="M55 149Q61 92 43 47M56 128Q14 120 15 90Q38 89 56 128M56 110Q61 72 87 70Q87 96 56 110"/>
+        <path fill="#f594aa" stroke="#cc3757" d="M26 24C15 2 45-5 49 18C64-2 84 22 62 33C88 44 66 68 50 50C45 80 15 69 26 49C-4 56-3 19 26 24Z"/>
+        <circle cx="40" cy="34" r="11" fill="#ffde59"/>
+        <g transform="translate(149 101) rotate(8)">
+          <path fill="#fffef6" d="M-37 47Q-48 28-35-2L-39-40Q-37-51-15-27Q1-31 16-26Q39-58 36-34L33-1Q48 28 37 47Q-1 51-37 47Z"/>
+          <path d="M-13-6v4M12-7v4M-5 3Q-4 9 0 4Q5 9 6 3M-24 0l-23-3M-23 7l-26 4M25 0l22-5M25 6l23 2M-22 47l1-15M22 46l-2-15M37 37C83 43 47-22 72-15Q80-11 76-4"/>
+          <path stroke="#ee7788" stroke-width="5" d="M-19 5l4 1M16 4h4"/>
+        </g>
+        <path stroke="#df4363" fill="#ff94a2" d="M117 43C73 28 107 4 115 26C129 2 145 29 117 43Z"/>
+        <use href="#glint" x="200" y="39"/><use href="#wonky-star" x="248" y="91" stroke="#edae14" stroke-width="3"/>
+      </svg>
+      <svg class="space" viewBox="0 0 280 180">
+        <use href="#wonky-star" x="36" y="115" stroke="#279b90" stroke-width="3"/>
+        <use href="#glint" x="92" y="143"/><use href="#glint" x="243" y="115"/>
+        <g transform="translate(164 110) rotate(-22)">
+          <path fill="#ffd957" d="M-43 0C-46-60 46-58 43 1S-47 55-43 0Z"/>
+          <path fill="#fc94a7" d="M-42-10C-130-4-48 21 35 12Q125 1 42-10L43-4C101 2-97 3-43-4Z"/>
+          <path d="M-31-15q4-11 18-17M-25-14l5-6M12 32l9-10m0 5 6-8"/>
+        </g>
+        <path stroke="#3386bb" stroke-width="3" d="M130 23Q84 27 51 54M113 36Q78 44 62 59M86 55l-17 9"/>
+        <use href="#wonky-star" x="40" y="67" fill="#ffdf64"/>
+        <path stroke="#d5436a" stroke-width="4" d="M227 14l19 44M215 45l43-18M218 22l36 28M244 12l-15 48"/>
+      </svg>
+    </div>
     <canvas id="node-surface" aria-hidden="true"></canvas>
     <div id="collected-photo-layer" class="node-layer"></div>
     <canvas id="ink" aria-hidden="true"></canvas>

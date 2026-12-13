@@ -755,12 +755,6 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
     linear-gradient(#718aa010 1px, transparent 1px);
   background-size: 32px 32px;
 }
-.board[data-theme="graffiti"] {
-  background-image: radial-gradient(circle at 15% 10%, #e9bb6630, transparent 42%),
-    radial-gradient(circle, #846b4938 .55px, transparent 1px),
-    radial-gradient(circle, #846b4927 .5px, transparent .85px);
-  background-size: auto, 12px 13px, 17px 19px;
-}
 .board[data-theme]:not([data-theme="cuba"]) .map-node:not(.code-card):not(.code-draft) {
   font-family: var(--workbench-font, var(--theme-font, var(--hand)));
   font-size: var(--theme-size, 20px); color: var(--workbench-text-color, var(--theme-ink));
@@ -1233,3 +1227,61 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
   background: #fff5d8; color: inherit;
 }
 #sticky-editor button, #sticky-confirm #sticky-confirm-save { background: #493c34; color: white; }
+
+/* Graffiti — pencil on warm paper */
+@font-face {
+  font-family: "Patrick Hand";
+  src: local("Patrick Hand"), url("https://fonts.gstatic.com/s/patrickhand/v25/LDI1apSQOAYtSuYWp8ZhfYeMWQ.ttf") format("truetype");
+  font-display: swap;
+}
+.doodle-margin { display: none; }
+.board[data-theme="graffiti"] {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='176' height='176'%3E%3Cfilter id='p'%3E%3CfeTurbulence baseFrequency='.64' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23000' opacity='.12' filter='url(%23p)' d='M0 0H176V176H0Z'/%3E%3C/svg%3E"),
+    radial-gradient(#94795230 .7px, transparent .95px);
+  background-size: auto, 22px 22px;
+}
+[data-theme="graffiti"] .doodle-margin {
+  display: block; position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+  fill: none; stroke: #302d38; stroke-width: 2.7; stroke-linecap: round; stroke-linejoin: round;
+}
+.doodle-margin svg { position: absolute; filter: url(#pencil-grain); opacity: .88; }
+.doodle-margin .sun { width: min(12vw, 18vh, 154px); left: 1.5%; top: 13%; }
+.doodle-margin .flight { width: min(13vw, 19vh, 164px); right: 1%; top: 14%; }
+.doodle-margin .garden { width: min(24vw, 34vh, 302px); left: 1.7%; bottom: 2%; }
+.doodle-margin .space { width: min(23vw, 32vh, 285px); right: 1.8%; bottom: 2%; }
+body[data-theme="graffiti"] :is(.toolbar, #sidebar, #workbench, dialog, #map-tags, #comment-preview) {
+  font-family: var(--theme-font);
+}
+body[data-theme="graffiti"] :is(.toolbar > .icon-button, #main-menu-trigger, .search-form),
+:is(body, #board)[data-theme="graffiti"] :is(
+  .menu-items, #project-list, #selection-choices, #theme-options, #export-formats, #sidebar-body,
+  #workbench-tools, #workbench-panel, dialog, #comment-preview) {
+  background: #fffef9; border: 2px solid var(--ink);
+  border-radius: 11px 24px 13px 18px / 18px 9px 21px 10px;
+  box-shadow: 2px 3px 0 #37313d;
+}
+body[data-theme="graffiti"] .toolbar { gap: 8px; }
+body[data-theme="graffiti"] .toolbar #main-menu-trigger { background: #ffde63; rotate: -5deg; }
+body[data-theme="graffiti"] .toolbar #undo { rotate: 3deg; background: #ccf1e7; }
+body[data-theme="graffiti"] .toolbar #redo { rotate: -2deg; background: #ffdae4; }
+body[data-theme="graffiti"] #sidebar .search-form { box-shadow: 2px 3px #8cd9cd; }
+body[data-theme="graffiti"] #sidebar .search-form:focus-within { box-shadow: 2px 3px #f87b98; }
+body[data-theme="graffiti"] :is(.toolbar, #branch-direction, #sidebar, #workbench, dialog) svg {
+  filter: url(#pencil-grain); stroke-width: 2.15;
+}
+body[data-theme="graffiti"] #branch-direction button { border: 1.6px solid var(--ink); border-radius: 46% 57% 44% 53%; background: #fff0a0; box-shadow: 1px 1px var(--ink); }
+body[data-theme="graffiti"] #branch-direction button svg { width: 21px; height: 21px; color: var(--ink); }
+body[data-theme="graffiti"] #workbench-toggle::before {
+  width: 10px; height: 54px; border: 2px solid var(--ink); border-radius: 4px 3px 50% 50% / 3px 4px 13px 14px;
+  background: linear-gradient(#ff8194 12%, #302d38 12% 17%, #ffd75a 17% 76%, #302d38 76% 80%, #ffdeb5 80% 92%, #302d38 92%);
+  rotate: 6deg;
+}
+:is(body, #board)[data-theme="graffiti"] :is(.menu-items, #workbench-tools, dialog, #sidebar-body) button:is(:hover,[aria-pressed="true"],[aria-current="true"],[aria-expanded="true"]):not(:disabled) {
+  background: #ffe982; color: var(--ink); border-radius: 12px 4px 17px 6px / 5px 12px 5px 11px;
+}
+@media (max-width: 640px) {
+  .doodle-margin .garden, .doodle-margin .space { width: 32vw; }
+  .doodle-margin .sun, .doodle-margin .flight { width: 19vw; }
+  body[data-theme="graffiti"] #sidebar:not(:has(#sidebar-body:not([hidden]))) { max-width: calc(100vw - 162px); }
+  body[data-theme="graffiti"] .toolbar { gap: 4px; }
+}
