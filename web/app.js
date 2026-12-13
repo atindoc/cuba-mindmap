@@ -2019,12 +2019,14 @@ function nodeCanLift(node, shape, theme) {
     isShapeableNode(node) && shape !== 'plain' && shape !== 'underline';
 }
 
-function nodeScaleFeedback(item, liftable) {
+function nodeScaleFeedback(item, liftable, theme) {
   const id = item.node.id;
   const active = liftable && (id === selected || multiple.has(id));
-  // Give short labels a visible pop without letting wide nodes swallow their edges.
-  const growth = Math.min(.085, 18 / Math.max(item.width, item.height));
-  const target = drag?.target === id ? 1.065 : active ? 1 + growth : 1;
+  const subtle = theme === themes.macintosh;
+  const size = Math.max(item.width, item.height);
+  const growth = subtle ? Math.min(.02, 5 / size) : Math.min(.085, 18 / size);
+  const dropTarget = drag?.target === id;
+  const target = dropTarget && !subtle ? 1.065 : (active || dropTarget) ? 1 + growth : 1;
   let state = nodeFeedback.get(item);
   if (target === 1 && !state) return 1;
   const now = performance.now();
@@ -2034,7 +2036,7 @@ function nodeScaleFeedback(item, liftable) {
   }
   const rising = target > state.from;
   const t = reducedMotion.matches ? 1 : Math.min(1, (now - state.start) / (rising ? 220 : 140));
-  const remaining = rising ? (1 - t) ** 2 * (1 - 3 * t) : (1 - t) ** 3;
+  const remaining = rising && !subtle ? (1 - t) ** 2 * (1 - 3 * t) : (1 - t) ** 3;
   state.current = target + (state.from - target) * remaining;
   if (t < 1 && !feedbackFrame) feedbackFrame = requestAnimationFrame(() => { feedbackFrame = 0; draw(); });
   if (t === 1 && target === 1) nodeFeedback.delete(item);
@@ -2067,14 +2069,14 @@ function draw() {
   const guide = branchLink ?? returningBranch;
   const source = guide && nodes.get(guide.from);
   const sourcePaint = source && nodePaint(source.node);
-  const sourceScale = source && nodeScaleFeedback(source, nodeCanLift(source.node, sourcePaint.shape, theme));
+  const sourceScale = source && nodeScaleFeedback(source, nodeCanLift(source.node, sourcePaint.shape, theme), theme);
   // Like saved connections, previews go under the node face and its border.
   if (source) drawBranchGuide(guide, source, sourceScale);
   for (const item of nodes.values()) {
     if (!isVisible(item.node.id) || photoOwner(item.node) || item.element.dataset.imagePending) continue;
     const paint = item === source ? sourcePaint : nodePaint(item.node);
     const liftable = nodeCanLift(item.node, paint.shape, theme);
-    const scale = item === source ? sourceScale : nodeScaleFeedback(item, liftable);
+    const scale = item === source ? sourceScale : nodeScaleFeedback(item, liftable, theme);
     drawNodeContact(item, scale, paint, theme);
     item.element.style.scale = scale === 1 ? '' : String(scale);
     ctx.save();

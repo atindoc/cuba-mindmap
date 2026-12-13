@@ -1343,7 +1343,6 @@ body[data-theme]:is([data-theme="brutalist"], [data-theme="macintosh"]) {
     color: var(--ink);
     border-radius: 0;
   }
-  &[data-theme="macintosh"] #branch-direction button:is(:hover, :focus-visible, [aria-pressed="true"]),
   & :is(.menu-items, #workbench-tools, #workbench-panel, #sidebar-body, #search-form, dialog, .media-tools)
     button:not(:disabled, .workbench-swatch):is(:hover, :focus-visible, [aria-pressed="true"], [aria-expanded="true"], [aria-current="true"]) {
     background: var(--ui-active);
@@ -1366,7 +1365,7 @@ body[data-theme]:is([data-theme="brutalist"], [data-theme="macintosh"]) {
     background: var(--ui-grip); box-shadow: var(--ui-key-shadow);
   }
 
-  &[data-theme="macintosh"] #branch-direction button, & #map-tags .map-tag, & dialog :is(.shortcut-key, .form-button, .sticky-confirm-actions button) {
+  & #map-tags .map-tag, & dialog :is(.shortcut-key, .form-button, .sticky-confirm-actions button) {
     border: var(--ui-border); border-radius: 0; color: var(--ink);
     background: var(--ui-face); box-shadow: var(--ui-key-shadow);
   }
@@ -1374,7 +1373,7 @@ body[data-theme]:is([data-theme="brutalist"], [data-theme="macintosh"]) {
   @media (prefers-reduced-motion: reduce) {
     & #branch-direction button { transition: none; }
   }
-  &[data-theme="macintosh"] #branch-direction button svg { color: inherit; }
+  & #branch-direction button svg { color: var(--ink); width: 20px; height: 20px; }
   & #map-tags .map-tag, & dialog :is(.form-button, #sticky-confirm-save) { background: var(--ui-action); }
   & dialog :is(input, select) { background: white; border: var(--ui-border); border-radius: 0; }
   & dialog :is(.shortcut-label, .shortcut-hint, .shortcut-group h2) { color: var(--ink); }
@@ -1404,7 +1403,6 @@ body[data-theme="brutalist"] {
     background: #ffbd39; box-shadow: var(--ui-key-shadow);
   }
   & #search-form #search { border-bottom: 0; padding-right: 16px; }
-  & #branch-direction button svg { color: var(--ink); width: 20px; height: 20px; }
   & #workbench-toggle:active::before { translate: 2px 2px; box-shadow: none; }
   & #undo { background: #80d8b0; }
   & #redo { background: #f080ad; }
