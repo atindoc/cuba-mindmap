@@ -108,6 +108,7 @@ const keys = {
   save: { label: '导出当前脑图', bind: 'Ctrl+S' },
   openFolder: { label: '打开脑图保存文件夹', bind: 'Ctrl+Shift+O' },
   organize: { label: '一键整理', bind: 'I' },
+  fold: { label: '折叠／展开子节点', bind: 'Q' },
   zen: { label: 'Zen mode', bind: 'Z' },
   edit: { label: '编辑标题／继续输入', bind: 'Enter' },
   child: { label: '创建子节点', bind: 'Tab' },
@@ -231,6 +232,7 @@ function normalizePackEdges(project) {
 }
 
 let workspace = load();
+workspace.groups ??= [];
 let map = workspace.maps.find(item => item.id === workspace.current) ?? workspace.maps[0];
 let selected = null;
 let commentDraft = null;
@@ -250,7 +252,7 @@ function clearMultiple() {
 }
 let selectionMode = false;
 let menuSelection = false;
-let focusModeNode = null;
+let focusRoots = new Set();
 let visibleNodes = null;
 const SELECTION_TOOL = 'cuba.selection.tool';
 let selectionTool = 'lasso';
@@ -284,7 +286,8 @@ function projectState(captureView = false) {
     ...item, nodes: item.nodes.filter(node => node.id !== draft),
     edges: item.edges.filter(edge => edge.from !== draft && edge.to !== draft),
   } : item) : workspace.maps;
-  const state = { maps: JSON.stringify(maps), current: workspace.current, focusModeNode: byId(focusModeNode)?.id ?? null };
+  const state = { maps: JSON.stringify(maps), groups: JSON.stringify(workspace.groups ?? []),
+    current: workspace.current, focusRoots: [...focusRoots].filter(id => byId(id)) };
   if (captureView) {
     state.camera = currentCamera();
     state.multiple = [...multiple];
@@ -315,7 +318,8 @@ function replay(redo = false) {
   workspace.maps = JSON.parse(previous.maps);
   workspace.current = previous.current;
   map = workspace.maps.find(item => item.id === previous.current) ?? workspace.maps[0];
-  focusModeNode = previous.focusModeNode;
+  workspace.groups = JSON.parse(previous.groups);
+  focusRoots = new Set(previous.focusRoots);
   selected = byId(previous.camera?.selected)?.id ?? null;
   activeEdge = clickAnchor = null;
   clearMultiple();
@@ -334,7 +338,7 @@ function replay(redo = false) {
 }
 function persist(record = true) {
   const current = projectState();
-  if (record && current.maps !== historyBaseline.maps) recordHistory(historyBaseline);
+  if (record && (current.maps !== historyBaseline.maps || current.groups !== historyBaseline.groups)) recordHistory(historyBaseline);
   historyBaseline = current;
   historyButtons();
   try {
@@ -1237,7 +1241,7 @@ function outlineRoute(edge, from, to) {
 function edgeGeometry(edge, preview = false) {
   if (map.focusCalls && edge.relation === 'call' && edge.from !== selected &&
       edge.to !== selected && edge.id !== activeEdge) return null;
-  if (!isVisible(edge.from) || !isVisible(edge.to) || (!preview && edge.to === focusModeNode)) return null;
+  if (!isVisible(edge.from) || !isVisible(edge.to) || (!preview && focusRoots.has(edge.to) && !focusRoots.has(edge.from))) return null;
   if (photoOwner(byId(edge.from)) || photoOwner(byId(edge.to))) return null;
   const from = nodes.get(edge.from), to = nodes.get(edge.to);
   if (!from || !to) return null;
@@ -2088,11 +2092,14 @@ function draw() {
     selectionOutline.forEach((point, index) => index ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y));
     ctx.closePath();
     ctx.lineWidth = 1 / view.scale;
-    ctx.strokeStyle = '#725984';
-    ctx.fillStyle = '#b997c418';
-    ctx.setLineDash([4 / view.scale, 4 / view.scale]);
+    const accent = theme?.selection ?? theme?.ink[0] ?? '#725984';
+    ctx.fillStyle = ctx.strokeStyle = accent;
+    ctx.setLineDash((theme?.sketch ? [5, 4] : [3, 3]).map(length => length / view.scale));
+    ctx.globalAlpha = .045;
     ctx.fill();
+    ctx.globalAlpha = .55;
     ctx.stroke();
+    ctx.globalAlpha = 1;
     ctx.setLineDash([]);
   }
   const transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')';
@@ -2626,29 +2633,88 @@ function isVisible(id) {
   return visibleNodes === null || visibleNodes.has(id);
 }
 
+// A branch takes precedence over extra links into the same node. Older
+// maps may have only directed links. Function calls are not child branches.
+function branchGraph() {
+  const children = new Map(), parents = new Map();
+  const branches = new Set(map.edges.filter(edge => edge.branch).map(edge => edge.to));
+  const roots = new Set(map.nodes.filter(node => node.main).map(node => node.id));
+  for (const { from, to, branch, relation } of map.edges) {
+    if (relation === 'call' || from === to || roots.has(to) || (!branch && branches.has(to))) continue;
+    if (!children.has(from)) children.set(from, []);
+    if (!parents.has(to)) parents.set(to, []);
+    children.get(from).push(to);
+    parents.get(to).push(from);
+  }
+  return { children, parents };
+}
+
+function foldedDescendants(folded, { children, parents } = branchGraph()) {
+  const closed = new Set(folded.map(node => node.id));
+  const hidden = new Set();
+  for (const node of folded) for (const id of children.get(node.id) ?? []) hidden.add(id);
+  for (const id of hidden) for (const child of children.get(id) ?? []) hidden.add(child);
+  // Shared descendants stay visible if another open branch still reaches them.
+  const keep = new Set(focusRoots);
+  for (const id of hidden) {
+    if (parents.get(id)?.some(parent => !hidden.has(parent) && !closed.has(parent))) keep.add(id);
+  }
+  for (const id of keep) {
+    hidden.delete(id);
+    if (!closed.has(id)) for (const child of children.get(id) ?? []) keep.add(child);
+  }
+  // In an isolated loop the collapsed node itself remains an entry point.
+  if (folded.every(node => hidden.has(node.id))) hidden.delete(folded[0].id);
+  return hidden;
+}
+
+function revealAncestors(id) {
+  if (isVisible(id) || !map.nodes.some(node => node.folded)) return;
+  const { parents } = branchGraph();
+  const path = new Set([id]);
+  let changed = false;
+  for (const child of path) for (const parent of parents.get(child) ?? []) {
+    if (path.has(parent)) continue;
+    path.add(parent);
+    const node = byId(parent);
+    if (node?.folded) { delete node.folded; changed = true; }
+  }
+  if (changed) persist();
+}
+
 function updateFocusView() {
-  const root = byId(focusModeNode);
-  focusModeNode = root?.id ?? null;
-  $('focus-mode').setAttribute('aria-pressed', String(Boolean(root)));
-  let next = null;
-  if (root) {
+  for (const id of focusRoots) if (!byId(id)) focusRoots.delete(id);
+  $('focus-mode').setAttribute('aria-pressed', String(focusRoots.size > 0));
+  const folded = map.nodes.filter(node => node.folded);
+  if (!folded.length && !focusRoots.size) { visibleNodes = null; return; }
+  const hidden = folded.length ? foldedDescendants(folded) : new Set();
+  const next = new Set(focusRoots);
+  if (focusRoots.size) {
     const outgoing = new Map();
     for (const { from, to } of map.edges) {
       if (!outgoing.has(from)) outgoing.set(from, []);
       outgoing.get(from).push(to);
     }
-    next = new Set([root.id]);
-    for (const id of next) for (const child of outgoing.get(id) ?? []) {
-      if (!photoOwner(byId(child))) next.add(child);
+    for (const id of next) {
+      if (byId(id)?.folded) continue;
+      for (const child of outgoing.get(id) ?? []) {
+        if (!hidden.has(child) && !photoOwner(byId(child))) next.add(child);
+      }
     }
-    // Keep selected cards outside the branch available for editing or refocusing.
     for (const id of [selected, ...multiple]) {
       const node = byId(id);
-      if (node) next.add((photoOwner(node) ?? node).id);
+      if (node && !hidden.has(id)) next.add((photoOwner(node) ?? node).id);
     }
-    for (const node of map.nodes) if (next.has(photoOwner(node)?.id)) next.add(node.id);
+  } else {
+    for (const node of map.nodes) if (!hidden.has(node.id)) next.add(node.id);
+  }
+  for (const node of map.nodes) {
+    const owner = photoOwner(node);
+    if (owner && !next.has(owner.id)) next.delete(node.id);
+    else if (owner) next.add(node.id);
   }
   visibleNodes = next;
+  for (const id of multiple) if (!next.has(id)) multiple.delete(id);
 }
 
 function render() {
@@ -2752,6 +2818,13 @@ function render() {
         if (item.pageLink && item.pageLink.parentNode !== element) element.append(item.pageLink);
       }
     }
+    if (node.folded && edit?.id !== node.id) {
+      if (!item.expand) {
+        item.expand = actionButton('展开子节点', () => toggleBranches([node.id]), 'plus');
+        item.expand.classList.add('expand-branch');
+      }
+      if (item.expand.parentNode !== element) element.append(item.expand);
+    } else item.expand?.remove();
     positionNode(item, edit?.id === node.id ? edit.input.value : undefined);
   }
   for (const edge of map.edges) if (edge.routeGuide === undefined) planConnectionGuide(edge);
@@ -2778,7 +2851,7 @@ function fit() {
     const scale = clamp(Math.min((width - 54) / (right - left), (height - 68) / (bottom - top)), .08, 1.28);
     view = { x: width / 2 - (left + right) / 2 * scale, y: height / 2 - (top + bottom) / 2 * scale, scale };
     if (map.outline && scale < .38 && map.nodes.length > 45) {
-      const root = byId(focusModeNode) ?? defaultMapNode();
+      const root = byId(focusRoots.values().next().value) ?? defaultMapNode();
       view = { x: width / 2 - root.x * .7, y: height / 2 - root.y * .7, scale: .7 };
     }
   }
@@ -2929,6 +3002,7 @@ function createNode(x, y, {
   const node = { id: uid(), x, y, title: '', color, ...newNodeFrame(frameSize, shape) };
   map.nodes.push(node);
   if (parent) {
+    delete parent.folded;
     const edge = connect(parent.id, node.id, true);
     if (placedSide) Object.assign(edge, { startSide: placedSide, startPort: [placedSide, 0], startPortPinned: true });
   }
@@ -4859,7 +4933,7 @@ function keyFor(action) { return action === 'paste' ? keys.paste.bind : workspac
 
 const keyGroups = [
   { title: '项目', actions: ['newMap', 'importProject', 'save', 'openFolder'] },
-  { title: '画布', actions: ['organize', 'zen', 'branchLeft', 'branchRight', 'lasso'] },
+  { title: '画布', actions: ['organize', 'fold', 'zen', 'branchLeft', 'branchRight', 'lasso'] },
   { title: '节点', actions: ['edit', 'child', 'sticky', 'toCode', 'parent', 'source', 'comment', 'search', 'findNode'] },
   { title: '编辑', actions: ['copy', 'cut', 'paste', 'remove'] },
 ];
@@ -4941,7 +5015,7 @@ function applyShortcut(event) {
 function navigate(direction) {
   const node = byId(selected);
   if (!node) {
-    if (map.nodes.length) selectNode(map.nodes[0].id);
+    selectNode(map.nodes.find(node => isVisible(node.id))?.id ?? null);
     return;
   }
   const horizontal = direction === 'ArrowLeft' || direction === 'ArrowRight';
@@ -4949,6 +5023,7 @@ function navigate(direction) {
   let next;
   let score = Infinity;
   for (const other of map.nodes) {
+    if (!isVisible(other.id)) continue;
     const dx = other.x - node.x;
     const dy = other.y - node.y;
     const along = (horizontal ? dx : dy) * sign;
@@ -5055,6 +5130,7 @@ const actions = {
   save: () => exportProject('cuba'),
   openFolder: openProjectsFolder,
   organize: organizeCurrentMap,
+  fold: toggleBranches,
   zen: toggleZenMode,
   edit() {
     if (multiple.size > 1) { packSelection(); return; }
@@ -5260,7 +5336,7 @@ document.addEventListener('keydown', event => {
     render();
     return;
   }
-  if (drag?.moved) return;
+  if (drag?.moved || (event.repeat && [keyFor('fold'), keyFor('zen')].includes(combination))) return;
   if (event.key === '?' && !event.ctrlKey && !event.metaKey) {
     event.preventDefault();
     drawShortcuts();
@@ -5449,16 +5525,48 @@ function organizeCurrentMap() {
 }
 $('organize').addEventListener('click', organizeCurrentMap);
 
-function toggleZenMode() {
-  finishEdit();
-  const selection = byId(selected);
-  const target = photoOwner(selection) ?? selection ?? (focusModeNode === null ? defaultMapNode() : null);
-  const next = target?.id === focusModeNode ? null : target?.id ?? null;
-  if (next !== focusModeNode) {
-    recordHistory(projectState(true));
-    focusModeNode = historyBaseline.focusModeNode = next;
+function selectedRoots() {
+  const ids = multiple.size ? multiple : selected ? [selected] : [];
+  const roots = new Set();
+  for (const id of ids) {
+    const node = byId(id);
+    if (node) roots.add((photoOwner(node) ?? node).id);
+  }
+  return roots;
+}
+
+function toggleBranches(ids = selectedRoots()) {
+  const graph = branchGraph();
+  const targets = [...ids].map(byId).filter(node => node && (node.folded || graph.children.has(node.id)));
+  if (!targets.length) return;
+  // Preserve nested branch states when a box covers both a parent and its children.
+  const nested = targets.length > 1 ? foldedDescendants(targets, graph) : new Set();
+  recordHistory(projectState(true));
+  for (const node of targets) {
+    if (nested.has(node.id)) continue;
+    if (node.folded) delete node.folded;
+    else node.folded = true;
   }
   menu.open = false;
+  setSelectionMode(false);
+  activeEdge = branchLink = returningBranch = null;
+  render();
+  persist(false);
+  focusBoard();
+}
+
+function toggleZenMode() {
+  finishEdit();
+  const next = selectedRoots();
+  if (!next.size && !focusRoots.size && defaultMapNode()) next.add(defaultMapNode().id);
+  if (next.size === focusRoots.size && [...next].every(id => focusRoots.has(id))) next.clear();
+  if (next.size || focusRoots.size) {
+    recordHistory(projectState(true));
+    focusRoots = next;
+    historyBaseline.focusRoots = [...next];
+  }
+  menu.open = false;
+  setSelectionMode(false);
   clearMultiple();
   activeEdge = branchLink = returningBranch = null;
   render();
@@ -5474,7 +5582,7 @@ function switchMap(next, changed = false) {
   finishEdit();
   branchLink = returningBranch = null;
   pulledPhoto = null;
-  focusModeNode = null;
+  focusRoots.clear();
   map = next;
   workspace.current = map.id;
   selected = activeEdge = clickAnchor = null;
@@ -5488,21 +5596,123 @@ function switchMap(next, changed = false) {
   renderProjects();
   focusBoard();
 }
-function renderProjects() {
+const groupForm = $('project-group-form');
+const groupName = $('project-group-name');
+$('project-group-create').addEventListener('click', () => {
+  renderProjects();
+  $('project-group-create').hidden = true;
+  groupForm.hidden = false;
+  groupName.focus();
+});
+$('project-group-cancel').addEventListener('click', () => renderProjects());
+groupName.addEventListener('input', () => groupName.setCustomValidity(''));
+groupForm.addEventListener('submit', event => {
+  event.preventDefault();
+  const title = groupName.value.trim();
+  if (!title || workspace.groups.some(group => group.title === title)) {
+    groupName.setCustomValidity(title ? '分组名称已存在' : '请输入分组名称');
+    groupName.reportValidity();
+    return;
+  }
+  const group = { id: uid(), title };
+  workspace.groups.push(group);
+  persist();
+  renderProjects(group.id);
+});
+
+function moveProject(item, groupId) {
+  if (groupId) item.groupId = groupId;
+  else delete item.groupId;
+  persist();
+  renderProjects(groupId);
+}
+
+function renderProjects(openId = null, moving = null) {
   const list = $('project-maps');
+  const pane = $('project-group-pane');
+  const groups = workspace.groups;
+  const open = groups.find(group => group.id === openId);
+  const projects = workspace.maps.filter(item => item.nodes.length);
+  if (open || moving) pendingDelete = null;
+  groupForm.reset();
+  groupName.setCustomValidity('');
+  groupForm.hidden = true;
+  $('project-group-create').hidden = false;
   list.replaceChildren();
-  for (const item of workspace.maps) {
-    if (!item.nodes.length) continue;
+  pane.replaceChildren();
+  pane.hidden = !open && !moving;
+
+  function projectRow(item) {
     const row = document.createElement('div');
     row.className = 'project-row';
-    const title = document.createElement('button');
+    const title = actionButton(item.title, () => { menu.open = false; switchMap(item); });
     title.className = 'project-name';
-    title.textContent = item.title;
     title.title = item.title;
     title.setAttribute('aria-current', String(item.id === map.id));
-    title.addEventListener('click', () => { menu.open = false; switchMap(item); });
+    title.draggable = true;
+    title.addEventListener('dragstart', event => {
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('application/x-cuba-project', item.id);
+    });
     row.append(title);
-    list.append(row);
+    if (groups.length) {
+      const move = actionButton('移动到分组', () => renderProjects(null, item), 'folder');
+      move.className = 'project-move';
+      row.append(move);
+    }
+    return row;
+  }
+
+  for (const group of groups) {
+    const members = projects.filter(item => item.groupId === group.id);
+    const folder = actionButton(group.title, () => renderProjects(open === group ? null : group.id));
+    folder.className = 'project-folder';
+    folder.setAttribute('aria-expanded', String(open === group));
+    folder.setAttribute('aria-controls', pane.id);
+    const label = document.createElement('span');
+    label.textContent = label.title = group.title;
+    folder.innerHTML = icon('folder');
+    folder.append(label, String(members.length));
+    folder.insertAdjacentHTML('beforeend', icon('right'));
+    folder.addEventListener('dragover', event => {
+      if (!event.dataTransfer.types.includes('application/x-cuba-project')) return;
+      event.preventDefault();
+      folder.classList.add('drop-target');
+    });
+    folder.addEventListener('dragleave', () => folder.classList.remove('drop-target'));
+    folder.addEventListener('drop', event => {
+      event.preventDefault();
+      event.stopPropagation();
+      const id = event.dataTransfer.getData('application/x-cuba-project');
+      const item = projects.find(project => project.id === id);
+      if (item) moveProject(item, group.id);
+    });
+    list.append(folder);
+    if (group === open) {
+      pane.append(actionButton('‹  ' + group.title, () => renderProjects()));
+      pane.append(...members.map(projectRow));
+      if (!members.length) addHeading(pane, '空分组，可将脑图拖到分组上', 'p');
+      if (map.nodes.length && map.groupId !== open.id) {
+        pane.append(actionButton('移入当前脑图', () => moveProject(map, open.id)));
+      }
+      if (!workspace.maps.some(item => item.groupId === open.id)) {
+        pane.append(actionButton('删除空分组', () => {
+          groups.splice(groups.indexOf(open), 1);
+          persist();
+          renderProjects();
+        }));
+      }
+    }
+  }
+  for (const item of projects) {
+    if (!groups.some(group => group.id === item.groupId)) list.append(projectRow(item));
+  }
+  if (moving) {
+    pane.append(actionButton('‹  移动「' + moving.title + '」到', () => renderProjects(moving.groupId)));
+    if (moving.groupId) pane.append(actionButton('移出分组', () => moveProject(moving, null)));
+    for (const group of groups) {
+      if (group.id !== moving.groupId) pane.append(actionButton(group.title, () => moveProject(moving, group.id)));
+    }
   }
   const slot = $('project-delete-slot');
   slot.replaceChildren();
@@ -6056,7 +6266,7 @@ function currentCamera() {
   return {
     x: (viewport.width / 2 - view.x) / view.scale,
     y: (viewport.height / 2 - view.y) / view.scale,
-    scale: view.scale, selected, zen: focusModeNode !== null, zenNode: focusModeNode,
+    scale: view.scale, selected, zen: focusRoots.size > 0, zenNode: focusRoots.values().next().value, zenNodes: [...focusRoots],
   };
 }
 function restoreCameraPosition({ x, y, scale }) {
@@ -6069,6 +6279,7 @@ function exportProject(extension) {
   finishEdit();
   menu.open = false;
   const project = structuredClone(map);
+  delete project.groupId;
   const snapshot = { maps: [project], current: project.id, shortcuts: structuredClone(workspace.shortcuts) };
   return writeArchive(snapshot, fileName(map.title, extension), currentCamera());
 }
@@ -6504,6 +6715,7 @@ $('workspace-file').addEventListener('change', async event => {
     const first = incoming.find(project => project.id === archive.workspace.current) ?? incoming[0];
     for (const project of incoming) {
       project.id = uid();
+      delete project.groupId;
       for (const node of project.nodes) {
         if (node.media?.id) node.media.id = assets.get(node.media.id);
         normalizeVideoNode(node);
@@ -6519,7 +6731,9 @@ $('workspace-file').addEventListener('change', async event => {
     if (camera && [camera.x, camera.y, camera.scale].every(Number.isFinite)) {
       const selection = byId(camera.selected);
       const target = byId(camera.zenNode) ?? photoOwner(selection) ?? selection ?? defaultMapNode();
-      focusModeNode = historyBaseline.focusModeNode = camera.zen === true ? target?.id ?? null : null;
+      const roots = Array.isArray(camera.zenNodes) ? camera.zenNodes : [target?.id];
+      focusRoots = new Set(camera.zen === true ? roots.filter(id => byId(id)) : []);
+      historyBaseline.focusRoots = [...focusRoots];
       selected = selection?.id ?? null;
       restoreCameraPosition(camera);
       render();
@@ -6652,6 +6866,7 @@ function outlineResults(term) {
     for (const node of entries) {
       if (!node) continue;
       const button = actionButton(labelOf(node), () => {
+        revealAncestors(node.id);
         if (innerWidth < 940) hideSidebar();
         clearMultiple();
         shownComment = null;
@@ -6701,6 +6916,7 @@ function refreshNodeSearch() {
   const matches = term ? map.nodes.filter(node => node.title?.toLowerCase().includes(term)) : [];
   for (const node of matches.slice(0, 30)) {
     const button = actionButton(labelOf(node), () => {
+      revealAncestors(node.id);
       hideSidebar(false);
       selectNode(node.id);
       centerNode(node);

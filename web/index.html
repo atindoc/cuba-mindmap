@@ -91,6 +91,13 @@
           <button id="projects" aria-expanded="false" aria-controls="project-list"><span data-icon="folder"></span>脑图项目</button>
           <div id="project-list" hidden>
             <div id="project-maps"></div>
+            <button id="project-group-create" type="button"><span data-icon="plus"></span>新建分组</button>
+            <form id="project-group-form" hidden>
+              <input id="project-group-name" aria-label="分组名称" placeholder="分组名称" required maxlength="60">
+              <button type="submit">创建</button>
+              <button type="button" id="project-group-cancel">取消</button>
+            </form>
+            <div id="project-group-pane" hidden></div>
             <div class="project-actions">
               <div id="project-delete-slot"></div>
               <button id="export-menu" type="button" aria-expanded="false" aria-controls="export-formats"><span data-icon="download"></span>导出</button>

@@ -297,7 +297,24 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 #project-list button:hover, #selection-choices > button:hover, #selection-choices > button[aria-pressed="true"],
 #project-list [aria-current="true"],
 #other-menu[aria-expanded="true"], #theme-menu[aria-expanded="true"] { background: #f0e7df; }
-#project-list { max-height: min(45vh, 330px); overflow-y: auto; padding-left: 12px; }
+#project-maps { max-height: min(36dvh, 280px); overflow-y: auto; }
+#project-group-form { display: flex; align-items: center; }
+#project-group-form input { min-width: 0; flex: 1; padding: 5px; color: inherit; background: var(--surface); border: 1px solid currentColor; }
+#project-list #project-group-form button { width: auto; padding-inline: 5px; }
+#project-list .project-move { width: 30px; padding: 6px; justify-content: center; }
+#project-list .project-move svg, .project-folder svg { width: 17px; height: 17px; }
+.project-folder span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.project-folder.drop-target { background: var(--menu-hover); outline: 1px dashed currentColor; outline-offset: -2px; }
+#project-group-pane { max-height: min(60dvh, 440px); overflow-y: auto; overflow-wrap: anywhere; }
+#project-group-pane > button:first-child { border-bottom: 1px solid var(--line); }
+#project-group-pane p { margin: 10px 8px; font-size: 13px; opacity: .75; }
+.map-node .expand-branch {
+  position: absolute; top: -25px; left: calc(50% - 11px); z-index: 2; width: 22px; height: 22px;
+  display: grid; place-items: center; padding: 0; border: 2px solid currentColor;
+  border-radius: 50%; color: var(--ink); background: var(--surface); cursor: pointer;
+}
+.map-node .expand-branch svg { width: 14px; height: 14px; }
+.map-node .expand-branch:hover { background: var(--menu-hover); }
 .project-row { display: flex; align-items: center; }
 #project-list .project-name { flex: 1; min-width: 0; display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .map-node.main { font-size: 30px; font-weight: 725; letter-spacing: .035em; }
@@ -351,10 +368,15 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 .search-form { border-bottom: 1px solid var(--inactive-tool); }
 .search-form.has-query { border-bottom-color: var(--ink); }
 .menu-items { overflow: visible; }
-#project-list, #selection-choices, #export-formats {
+#project-list, #project-group-pane, #selection-choices, #export-formats {
   position: absolute; top: 40px; left: calc(100% + 6px); width: min(258px, 58vw);
   padding: 5px; background: var(--surface); border: 1px solid #ded6c8; border-radius: 8px;
   box-shadow: 2px 3px #e5ddd280;
+}
+#project-group-pane { top: 0; }
+@media (max-width: 860px), (max-height: 520px) {
+  #project-list #project-group-pane { position: static; width: 100%; box-shadow: none; border: none; padding: 0; }
+  #project-list:has(#project-group-pane:not([hidden])) > :not(#project-group-pane) { display: none; }
 }
 #selection-choices { top: 76px; width: max-content; }
 #export-formats { top: auto; bottom: 35px; width: max-content; }
@@ -771,7 +793,7 @@ body[data-theme]:not([data-theme="cuba"]) {
   --focus: var(--theme-accent);
   --menu-hover: color-mix(in srgb, var(--theme-ink) 12%, var(--surface));
 }
-body[data-theme]:not([data-theme="cuba"]) :is(.menu-items,#project-list,#selection-choices,#theme-options,#export-formats,dialog) {
+body[data-theme]:not([data-theme="cuba"]) :is(.menu-items,#project-list,#project-group-pane,#selection-choices,#theme-options,#export-formats,dialog) {
   color: var(--ink); background: var(--surface); border-color: var(--line);
   box-shadow: 0 3px 10px #1714201a;
 }
@@ -1254,7 +1276,7 @@ body[data-theme="graffiti"] :is(.toolbar, #sidebar, #workbench, dialog, #map-tag
 }
 body[data-theme="graffiti"] :is(.toolbar > .icon-button, #main-menu-trigger),
 :is(body, #board)[data-theme="graffiti"] :is(
-  .menu-items, #project-list, #selection-choices, #theme-options, #export-formats, #sidebar-body,
+  .menu-items, #project-list, #project-group-pane, #selection-choices, #theme-options, #export-formats, #sidebar-body,
   #workbench-tools, #workbench-panel, dialog, #comment-preview) {
   background: #fffef9; border: 2px solid var(--ink);
   border-radius: 11px 24px 13px 18px / 18px 9px 21px 10px;
@@ -1313,7 +1335,7 @@ body[data-theme]:is([data-theme="brutalist"], [data-theme="macintosh"]) {
     font-family: var(--theme-font);
     font-weight: var(--ui-weight);
   }
-  & :is(.menu-items, #project-list, #selection-choices, #theme-options, #sidebar-body,
+  & :is(.menu-items, #project-list, #project-group-pane, #selection-choices, #theme-options, #sidebar-body,
     #workbench-tools, #workbench-panel, dialog, .media-tools) {
     background: var(--ui-face);
     color: var(--ink);
