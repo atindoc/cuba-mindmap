@@ -433,8 +433,7 @@ body[data-theme="metro"] #management-trigger { background: var(--focus); color: 
 .media-frame > img { pointer-events: none; }
 .media-tools { position: absolute; top: -10px; right: -8px; display: flex; visibility: hidden; }
 .crop-inline-tools { background: var(--surface); border-radius: 6px; box-shadow: 0 1px 4px #59402429; }
-.media:hover .media-tools, .media[aria-pressed="true"] .media-tools, .media:focus-within .media-tools,
-.web-card:hover .media-tools, .web-card[aria-pressed="true"] .media-tools, .web-card:focus-within .media-tools { visibility: visible; }
+:is(.media, .web-card)[aria-pressed="true"] .media-tools { visibility: visible; }
 .media-tools button { width: 24px; height: 24px; touch-action: none; }
 .media-tools svg { width: 14px; height: 14px; }
 
@@ -1531,7 +1530,7 @@ button[aria-busy="true"]::before {
 }
 .map-node .page-link {
   position: absolute; bottom: calc(100% + 5px); right: 0; width: 26px; height: 26px;
-  opacity: 0; pointer-events: none;
+  visibility: hidden;
 }
 #board :is(.media-tools:not(.crop-inline-tools) button, .page-link) {
   border-radius: 50%;
@@ -1541,7 +1540,7 @@ button[aria-busy="true"]::before {
     background: color-mix(in srgb, var(--ink) 9%, transparent);
   }
 }
-.map-node:is(:hover, :focus-within, [aria-pressed="true"]) .page-link { opacity: 1; pointer-events: auto; }
+.map-node[aria-pressed="true"] .page-link { visibility: visible; }
 .map-node .page-link svg { width: 15px; height: 15px; }
 
 @media (max-width: 860px) {
