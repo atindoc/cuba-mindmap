@@ -695,7 +695,9 @@ function shapeBoundary(shape, w, h, dx, dy) {
 
 function port(item, nx, ny, toward, arrow = false, offset) {
   const { node, width, height } = item;
-  const clearance = arrow ? 4 : 1;
+  // On the right and bottom, keep the tip outside the card's offset shadow.
+  const shadow = arrow && (nx > 0 || ny > 0) && isShapeableNode(node) ? selectedTheme()?.shadow ?? 0 : 0;
+  const clearance = arrow ? 4 + shadow : 1;
   let x, y;
   const shape = nodePaint(node).shape;
   if (isShapeableNode(node) && ((Object.hasOwn(shapePolygons, shape) &&
@@ -1249,14 +1251,19 @@ function edgeGeometry(edge, preview = false) {
   if (map.focusCalls && edge.relation === 'call' && edge.from !== selected &&
       edge.to !== selected && edge.id !== activeEdge) return null;
   if (!isVisible(edge.from) || !isVisible(edge.to) || (!preview && focusRoots.has(edge.to) && !focusRoots.has(edge.from))) return null;
-  if (photoOwner(byId(edge.from)) || photoOwner(byId(edge.to))) return null;
   const from = nodes.get(edge.from), to = nodes.get(edge.to);
-  if (!from || !to) return null;
-  const key = [edge.from, edge.to, from?.routeKey, to?.routeKey, edge.startPort, edge.startOffset, edge.startPortPinned,
+  if (!from || !to || photoOwner(from.node) || photoOwner(to.node)) return null;
+  const scale = nodeFeedback.get(to)?.current ?? 1;
+  const key = [edge.from, edge.to, from.routeKey, to.routeKey, scale, edge.startPort, edge.startOffset, edge.startPortPinned,
     edge.startCorner, edge.endPort, edge.endOffset, edge.endCorner, JSON.stringify(edge.routeGuide), mapAppearance().theme].join('/');
   const cached = routeCache.get(edge.id);
   if (cached?.key === key) return cached.geometry;
-  const route = outlineRoute(edge, from, to) ?? chooseRoute(edge, from, to);
+  // Route to the displayed outline without changing the saved card dimensions.
+  const target = scale === 1 ? to : {
+    node: to.node, width: (to.width - 4) * scale + 4,
+    height: (to.height - 2 * nodeOutlineInsetY) * scale + 2 * nodeOutlineInsetY,
+  };
+  const route = outlineRoute(edge, from, target) ?? chooseRoute(edge, from, target);
   let geometry = null;
   if (route) {
     const { a, b, samples, commands, arrival } = route;
@@ -1421,7 +1428,7 @@ function nodePaint(node, includeLocalColor = true) {
 }
 
 function linePaint(edge) {
-  const source = byId(edge.from), target = byId(edge.to);
+  const source = nodes.get(edge.from)?.node, target = nodes.get(edge.to)?.node;
   const style = edge.appearance ?? {};
   const base = nodePaint(source?.main ? target : source, false);
   const defaults = mapAppearance();
@@ -1485,9 +1492,8 @@ function applyTheme() {
   }
 }
 
-function drawEdge(edge, g) {
+function drawEdge(edge, g, paint = linePaint(edge)) {
   const { x, y, commands } = g;
-  const paint = linePaint(edge);
   const highlighted = edge.id === activeEdge;
   const theme = paint.customArrow ? null : selectedTheme();
   function trace(offsetX = 0, offsetY = 0) {
@@ -1585,8 +1591,7 @@ function drawEdge(edge, g) {
   ctx.globalAlpha = 1;
 }
 
-function drawArrow(edge, { endX, endY, tx, ty, endLead }) {
-  const paint = linePaint(edge);
+function drawArrow(edge, { endX, endY, tx, ty, endLead }, paint = linePaint(edge)) {
   ctx.strokeStyle = paint.color;
   const theme = paint.customArrow ? null : selectedTheme();
   if (theme?.sketch) {
@@ -1894,6 +1899,10 @@ function drawNode({ node, width, height }, paint, theme, liftable) {
       ? canvasPaper() === 'dark' ? '#e1ab81' : '#976440' : paint.color;
     if (!sketch && paint.shape !== 'underline' && paint.shape !== 'plain') {
       ctx.lineWidth = theme?.outline ?? (usesRootStyle(node) ? active ? 2 : 1.6 : 1.25);
+      if (theme === themes.macintosh && active && liftable) {
+        ctx.strokeStyle = '#111';
+        ctx.lineWidth = 3.2;
+      }
       outlineNode(paint.shape, x, y, width, height);
       ctx.stroke();
       if (theme?.trim === 'rivets') {
@@ -2000,10 +2009,11 @@ function edgeGrip(samples, point) {
   return { distance, position, length };
 }
 
-function edgeAt(event) {
+function edgeAt(event, nodeId) {
   const point = worldPoint(event);
   let found = null, distance = (10 / view.scale) ** 2;
   for (const edge of map.edges) {
+    if (nodeId && edge.from !== nodeId && edge.to !== nodeId) continue;
     const route = edgeGeometry(edge);
     if (!route) continue;
     const grip = edgeGrip(route.samples, point);
@@ -2022,7 +2032,7 @@ function nodeCanLift(node, shape, theme) {
     isShapeableNode(node) && shape !== 'plain' && shape !== 'underline';
 }
 
-function nodeScaleFeedback(item, liftable, theme) {
+function updateNodeScale(item, liftable, theme, now) {
   const id = item.node.id;
   const active = liftable && (id === selected || multiple.has(id));
   const subtle = theme === themes.macintosh;
@@ -2031,8 +2041,7 @@ function nodeScaleFeedback(item, liftable, theme) {
   const dropTarget = drag?.target === id;
   const target = dropTarget && !subtle ? 1.065 : (active || dropTarget) ? 1 + growth : 1;
   let state = nodeFeedback.get(item);
-  if (target === 1 && !state) return 1;
-  const now = performance.now();
+  if (target === 1 && !state) return;
   if (state?.target !== target) {
     state = { from: state?.current ?? 1, target, start: now };
     nodeFeedback.set(item, state);
@@ -2043,7 +2052,6 @@ function nodeScaleFeedback(item, liftable, theme) {
   state.current = target + (state.from - target) * remaining;
   if (t < 1 && !feedbackFrame) feedbackFrame = requestAnimationFrame(() => { feedbackFrame = 0; draw(); });
   if (t === 1 && target === 1) nodeFeedback.delete(item);
-  return state.current;
 }
 
 function draw() {
@@ -2061,25 +2069,31 @@ function draw() {
   ctx.scale(view.scale, view.scale);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+  // Advance the lift once before drawing either the connectors or the nodes.
+  const now = performance.now();
+  for (const [id, item] of nodes) {
+    if (id !== selected && !multiple.has(id) && drag?.target !== id && !nodeFeedback.has(item)) continue;
+    updateNodeScale(item, nodeCanLift(item.node, nodePaint(item.node).shape, theme), theme, now);
+  }
   if (liveStroke) drawStroke(liveStroke.stroke);
   for (const edge of map.edges) {
     const geometry = edgeGeometry(edge);
     if (geometry) {
-      drawEdge(edge, geometry);
-      drawArrow(edge, geometry);
+      const paint = linePaint(edge);
+      drawEdge(edge, geometry, paint);
+      drawArrow(edge, geometry, paint);
     }
   }
   const guide = branchLink ?? returningBranch;
   const source = guide && nodes.get(guide.from);
-  const sourcePaint = source && nodePaint(source.node);
-  const sourceScale = source && nodeScaleFeedback(source, nodeCanLift(source.node, sourcePaint.shape, theme), theme);
+  const sourceScale = nodeFeedback.get(source)?.current ?? 1;
   // Like saved connections, previews go under the node face and its border.
   if (source) drawBranchGuide(guide, source, sourceScale);
   for (const item of nodes.values()) {
     if (!isVisible(item.node.id) || photoOwner(item.node) || item.element.dataset.imagePending) continue;
-    const paint = item === source ? sourcePaint : nodePaint(item.node);
+    const paint = nodePaint(item.node);
     const liftable = nodeCanLift(item.node, paint.shape, theme);
-    const scale = item === source ? sourceScale : nodeScaleFeedback(item, liftable, theme);
+    const scale = nodeFeedback.get(item)?.current ?? 1;
     drawNodeContact(item, scale, paint, theme);
     item.element.style.scale = scale === 1 ? '' : String(scale);
     ctx.save();
@@ -2888,6 +2902,26 @@ function ensureVisible(node, track = false) {
 function worldPoint(event) {
   const rect = board.getBoundingClientRect();
   return { x: (event.clientX - rect.left - view.x) / view.scale, y: (event.clientY - rect.top - view.y) / view.scale };
+}
+
+// A plain pointer selection changes the highlight, not the layout of every card.
+function selectPointerNode(id, deferDraw = false) {
+  const previous = nodes.get(selected);
+  const next = nodes.get(id);
+  if (!isShapeableNode(next?.node) || (previous && !isShapeableNode(previous.node)) ||
+      multiple.size || focusRoots.size || cropEdit || panelMode === 'node-search') {
+    clearMultiple();
+    if (selected === id && !activeEdge) render();
+    else selectNode(id);
+    return;
+  }
+  clearMultiple();
+  previous?.element.setAttribute('aria-pressed', 'false');
+  selected = id;
+  activeEdge = null;
+  next.element.setAttribute('aria-pressed', 'true');
+  renderTags();
+  if (!deferDraw) draw();
 }
 
 function selectNode(id) {
@@ -4294,9 +4328,12 @@ board.addEventListener('click', event => {
       persist();
       render();
     } else if ((selectionMode && !event.shiftKey) || event.ctrlKey || event.metaKey) toggleSelection(id);
-    else {
+    else if (!event.shiftKey) {
+      clickAnchor = null;
+      selectPointerNode(id);
+    } else {
       clearMultiple();
-      if (event.shiftKey && event.detail < 2) {
+      if (event.detail < 2) {
         if (selectionMode) setSelectionMode(false);
         const origin = clickAnchor ?? selected;
         const link = origin && origin !== id ? connect(origin, id) : null;
@@ -4418,7 +4455,8 @@ function coveredAttachmentOwner(attachment, ignored) {
 function hitNode(x, y, ignore, textOnly = false) {
   return [...nodes.values()].reverse().find(item =>
     isVisible(item.node.id) && !ignore.has(item.node.id) && (!textOnly || !item.node.media) && !photoOwner(item.node) &&
-    Math.abs(x - item.node.x) <= item.width / 2 && Math.abs(y - item.node.y) <= item.height / 2)?.node.id;
+    Math.max(Math.abs(x - item.node.x) / item.width, Math.abs(y - item.node.y) / item.height) <=
+      (nodeFeedback.get(item)?.current ?? 1) / 2)?.node.id;
 }
 
 const resizeFrame = $('node-resize-frame');
@@ -4575,6 +4613,8 @@ function resizeFromBorder(state, dx, dy) {
 }
 
 board.addEventListener('pointerdown', event => {
+  // Suppress the click generated by a drag, never a subsequent press.
+  preventClick = false;
   if (!liveStroke) strokeBlocksClick = false;
   if (event.pointerType !== 'touch') pastePointer = { clientX: event.clientX, clientY: event.clientY };
   if (event.button !== 0 && event.button !== 1) return;
@@ -4615,7 +4655,7 @@ board.addEventListener('pointerdown', event => {
   if (event.target.closest(controls) && !(draftTitle && event.target === edit.input) &&
       !(event.target.closest('.sticky-band') && (selectionMode || event.shiftKey || event.ctrlKey || event.metaKey))) return;
   if (!mode && !draftTitle && event.button === 0 && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
-    const edge = edgeById(event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event));
+    const edge = edgeById(event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event, id));
     const geometry = edge && edgeGeometry(edge);
     if (geometry) {
       const point = worldPoint(event);
@@ -4707,7 +4747,8 @@ function moveDrag(event) {
     return;
   }
   if (!drag.moved) {
-    const threshold = drag.owner && drag.node?.content?.code ? 9 : 5;
+    const mouseCard = event.pointerType === 'mouse' && isShapeableNode(drag.node);
+    const threshold = drag.owner && drag.node?.content?.code ? 9 : mouseCard ? 3 : 5;
     if (Math.hypot(dx, dy) < threshold) return;
     drag.moved = true;
     if (!drag.lasso) dismissCodePreview();
@@ -4717,10 +4758,7 @@ function moveDrag(event) {
     if (drag.node) {
       const members = drag.groupMove ? [...multiple].map(byId).filter(Boolean) : [drag.node];
       drag.positions = new Map(members.map(node => [node.id, { node, x: node.x, y: node.y }]));
-      if (!drag.groupMove) {
-        clearMultiple();
-        selectNode(drag.node.id);
-      }
+      if (!drag.groupMove) selectPointerNode(drag.node.id, true);
     }
   }
   if (drag.lasso && drag.points) {
