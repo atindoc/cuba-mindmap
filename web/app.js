@@ -46,6 +46,7 @@ const icons = {
   compass: '<circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8z"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.8" r=".9" fill="currentColor" stroke="none"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  mindMap: '<path d="M6 12c7 0 4-7 10-7M6 12c7 0 4 7 10 7"/><circle cx="5" cy="12" r="3.5" fill="currentColor" stroke="none"/><circle cx="18.5" cy="5" r="2.8"/><circle cx="18.5" cy="19" r="2.8"/>',
   command: '<path d="M9 9H6a3 3 0 1 1 3-3v12a3 3 0 1 1-3-3h12a3 3 0 1 1-3 3V6a3 3 0 1 1 3 3Z"/>',
   download: '<path d="M12 3v12m-4-4 4 4 4-4M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/>',
   upload: '<path d="M12 21V9m-4 4 4-4 4 4M5 5V4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v1"/>',
