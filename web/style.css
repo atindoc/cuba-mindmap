@@ -1393,7 +1393,14 @@ body[data-theme="brutalist"] {
   & #branch-direction button svg { color: var(--ink); width: 20px; height: 20px; }
   & #workbench-toggle:active::before { translate: 2px 2px; box-shadow: none; }
   & #undo { background: #80d8b0; }
-  & #redo, & #search-close { background: #f080ad; }
+  & #redo { background: #f080ad; }
+  & #sidebar #search-form #search-close {
+    border: 0; border-radius: 50%; box-shadow: none; translate: none;
+    background: transparent; color: #5f6368;
+    & svg { width: 18px; height: 18px; stroke-width: 2; stroke-linecap: round; }
+    &:is(:hover, :focus-visible) { background: #20212414; color: #202124; }
+    &:active { background: #20212426; }
+  }
   & :is(.toolbar, #search-form, #workbench-tools, .media-tools, dialog) [data-icon] svg {
     stroke-width: 2.5; stroke-linejoin: miter; stroke-linecap: square;
   }
