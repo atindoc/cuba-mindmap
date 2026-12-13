@@ -89,11 +89,14 @@
         <div class="menu-items" role="group" aria-label="画布操作">
           <div class="project-switcher">
             <button id="projects" aria-expanded="false" aria-controls="project-list"><span id="project-icon" data-icon="folder" hidden></span><span id="project-label">新建脑图</span></button>
-            <button id="new-map" title="新建脑图" aria-label="新建脑图"><span class="new-mark">N.</span></button>
+            <button id="new-map" title="新建脑图" aria-label="新建脑图"><span data-icon="plus"></span></button>
           </div>
           <div id="project-list" hidden>
             <div id="project-maps"></div>
-            <button id="project-group-create" type="button"><span class="new-mark" aria-hidden="true">N.</span>新建分组</button>
+            <div id="project-create">
+              <button id="project-map-create" type="button" title="新建独立脑图"><span class="new-mark" aria-hidden="true">M</span>新建 Map</button>
+              <button id="project-group-create" type="button"><span class="new-mark" aria-hidden="true">G</span>新建 Group</button>
+            </div>
             <form id="project-group-form" hidden>
               <input id="project-group-name" aria-label="分组名称" placeholder="分组名称" required maxlength="60">
               <button type="submit">创建</button>
@@ -159,7 +162,7 @@
 
   <aside id="sidebar" aria-label="搜索">
     <form id="search-form" class="search-form">
-      <input id="search" aria-label="搜索网页" type="search" autocomplete="off">
+      <div class="search-line"><input id="search" aria-label="搜索网页" type="search" autocomplete="off"></div>
       <button type="button" id="generate-page" hidden title="生成节点（公开网页由 Microlink 或百度百科读取简介）"><span data-icon="plus"></span><span>生成节点</span></button>
       <button class="icon-button" id="search-close" aria-label="关闭侧栏" title="关闭侧栏" data-icon="close" type="button" hidden></button>
       <button class="icon-button" aria-label="搜索网页" title="搜索网页" data-icon="search" type="submit"></button>

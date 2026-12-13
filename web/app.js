@@ -5333,6 +5333,12 @@ document.addEventListener('keydown', event => {
     toggleSource();
     return;
   }
+  if (combination === 'Delete' && menu.open && browsingGroupId && !$('project-list').hidden &&
+      !event.target.closest?.('input, textarea, select, [contenteditable]')) {
+    event.preventDefault();
+    if (!event.repeat) $('project-delete-slot').querySelector('button').click();
+    return;
+  }
   if (event.target.closest?.('button, summary, input, textarea, select')) return;
   // Backtick converts the selected card(s) to a code block. It is a one-way
   // shortcut: a second press does nothing because codeAll skips code cards.
@@ -5638,9 +5644,10 @@ function updateProjectSwitcher() {
 
 const groupForm = $('project-group-form');
 const groupName = $('project-group-name');
+$('project-map-create').addEventListener('click', () => createMap(null));
 $('project-group-create').addEventListener('click', () => {
   renderProjects();
-  $('project-group-create').hidden = true;
+  $('project-create').hidden = true;
   groupForm.hidden = false;
   groupName.focus();
 });
@@ -5679,7 +5686,7 @@ function renderProjects(openId = null, mode = null) {
   groupForm.reset();
   groupName.setCustomValidity('');
   groupForm.hidden = true;
-  $('project-group-create').hidden = false;
+  $('project-create').hidden = false;
   list.replaceChildren();
   pane.replaceChildren();
   pane.hidden = !open;
@@ -5717,10 +5724,6 @@ function renderProjects(openId = null, mode = null) {
     label.textContent = group.title;
     folder.innerHTML = icon('folder');
     folder.append(label, String(members.length));
-    const browse = actionButton('查看「' + group.title + '」中的脑图', toggle, 'right');
-    browse.className = 'project-browse';
-    browse.setAttribute('aria-expanded', String(open === group));
-    browse.setAttribute('aria-controls', pane.id);
     folder.addEventListener('dragover', event => {
       if (!event.dataTransfer.types.includes('application/x-cuba-project')) return;
       event.preventDefault();
@@ -5734,14 +5737,11 @@ function renderProjects(openId = null, mode = null) {
       const item = projects.find(project => project.id === id);
       if (item) moveProject(item, group.id);
     });
-    const row = document.createElement('div');
-    row.className = 'project-row';
-    row.append(folder, browse);
-    list.append(row);
+    list.append(folder);
     if (group === open) {
       const header = document.createElement('div');
       header.className = 'project-row group-header';
-      header.append(actionButton('‹  ' + group.title, () => renderProjects()));
+      header.append(actionButton(group.title, () => renderProjects()));
       for (const [operation, label] of [['plus', '添加文件'], ['minus', '移除文件']]) {
         const enabled = mode === operation;
         const toggleMode = actionButton(label, () => {
@@ -5754,32 +5754,27 @@ function renderProjects(openId = null, mode = null) {
         header.append(toggleMode);
       }
       pane.append(header);
-      const files = mode === 'plus' ? loose : members;
-      if (mode) addHeading(pane, mode === 'plus'
-        ? (files.length ? '点击文件移入分组' : '没有可添加的独立脑图')
-        : (files.length ? '点击文件移出分组' : '没有可移出的脑图'), 'p');
-      pane.append(...files.map(item => projectRow(item, mode)));
-      if (!mode && !members.length) {
-        addHeading(pane, '空分组，点击 ＋ 添加文件', 'p');
-        pane.append(actionButton('删除空分组', () => {
-          for (const item of workspace.maps) if (item.groupId === open.id) delete item.groupId;
-          groups.splice(groups.indexOf(open), 1);
-          persist();
-          renderProjects();
-        }));
-      }
+      pane.append(...members.map(item => projectRow(item, mode === 'minus' ? mode : null)));
     }
   }
   for (const item of loose) list.append(projectRow(item, mode === 'plus' ? mode : null));
   const slot = $('project-delete-slot');
   slot.replaceChildren();
-  const remove = actionButton('Delete this Map', () => {
-    if (pendingDelete !== map.id) {
-      pendingDelete = map.id;
-      remove.lastChild.textContent = 'Confirm deletion';
+  const target = open ?? map;
+  const remove = actionButton(open ? 'Delete this Group' : 'Delete this Map', () => {
+    if (pendingDelete !== target) {
+      pendingDelete = target;
+      remove.lastChild.textContent = open ? 'Confirm delete group' : 'Confirm deletion';
       return;
     }
     finishEdit();
+    if (open) {
+      for (const item of workspace.maps) if (item.groupId === open.id) delete item.groupId;
+      workspace.groups = workspace.groups.filter(group => group.id !== open.id);
+      persist();
+      renderProjects();
+      return;
+    }
     const index = workspace.maps.indexOf(map);
     workspace.maps.splice(index, 1);
     if (!workspace.maps.length) workspace.maps.push(blank('未命名脑图'));
@@ -5787,6 +5782,7 @@ function renderProjects(openId = null, mode = null) {
     switchMap(workspace.maps[Math.min(index, workspace.maps.length - 1)], true);
   });
   remove.className = 'project-delete';
+  if (open) remove.title = '删除分组，保留所有脑图并移回根目录';
   const symbol = document.createElement('span');
   symbol.dataset.icon = 'trash';
   symbol.innerHTML = icon('trash');
