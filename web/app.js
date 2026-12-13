@@ -1443,7 +1443,8 @@ function applyTheme() {
   const defaults = mapAppearance();
   const theme = selectedTheme();
   const id = theme ? defaults.theme : 'cuba';
-  if (theme?.sketch && board.dataset.theme !== id && document.fonts) {
+  const themeChanged = board.dataset.theme !== id;
+  if (theme?.sketch && themeChanged && document.fonts) {
     document.fonts.load('20px "Patrick Hand"').then(() => {
       if (board.dataset.theme !== id) return;
       labelSizes = new WeakMap();
@@ -1471,6 +1472,7 @@ function applyTheme() {
     if (value) document.body.style.setProperty('--' + property, value);
     else document.body.style.removeProperty('--' + property);
   }
+  if (themeChanged && !workbenchTools.hidden) updateWorkbenchHeight();
   for (const button of $('theme-list').querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.value === id));
   const codeTheme = defaults.codeTheme === 'glass' ? 'glass' : 'dark';
   codePreview.dataset.codeTheme = codeTheme;
@@ -3574,9 +3576,13 @@ function setNodeFont(element, font) {
   else element.style.removeProperty('--workbench-font');
 }
 
+function updateWorkbenchHeight() {
+  workbench.style.setProperty('--workbench-tools-height', workbenchTools.offsetHeight + 'px');
+}
+
 function setWorkbenchOpen(open) {
   workbenchTools.hidden = !open;
-  if (open) workbench.style.setProperty('--workbench-tools-height', workbenchTools.offsetHeight + 'px');
+  if (open) updateWorkbenchHeight();
   const label = open ? '收起画布工具' : '展开画布工具';
   workbenchToggle.setAttribute('aria-expanded', String(open));
   workbenchToggle.setAttribute('aria-label', label);

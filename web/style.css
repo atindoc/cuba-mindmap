@@ -1330,7 +1330,7 @@ body[data-theme="macintosh"] {
   --ui-weight: 500;
   --ui-action: #fff;
   --ui-stripes: repeating-linear-gradient(#222223 0 1px, #fff 1px 3px);
-  --ui-grip: #858581;
+  --ui-grip: repeating-linear-gradient(var(--ink) 0 1px, transparent 1px 5px) center / 7px 16px no-repeat var(--ui-face);
 }
 body[data-theme]:is([data-theme="brutalist"], [data-theme="macintosh"]) {
   & :is(.toolbar, #sidebar, #workbench, dialog, .media-tools) {
@@ -1444,10 +1444,6 @@ body[data-theme="macintosh"] {
     --ui-active: #f1f1ee;
     --ui-active-text: var(--ink);
     --panel-left: calc(var(--workbench-tools-left) + var(--workbench-tools-width) + 12px);
-  }
-  & #workbench-toggle[aria-expanded] { transform: none; transition: none; }
-  & #workbench-toggle[aria-expanded]::before {
-    width: 5px; height: 48px; border: none; border-radius: 3px; box-shadow: none;
   }
   & #workbench-tools { padding: 7px; }
   & #workbench-tools button { gap: 9px; padding-inline: 9px; }
