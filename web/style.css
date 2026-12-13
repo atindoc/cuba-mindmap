@@ -396,10 +396,16 @@ body[data-theme="metro"] #management-trigger { background: var(--focus); color: 
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 4px; border-top: 1px solid var(--line);
 }
 .project-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-#project-list .format-options button { font-size: 13px; padding-left: 14px; }
+#management #project-list { overflow: visible; }
+#project-list .format-options { width: 220px; z-index: 1; }
+#project-list .format-options button { font-size: 13px; }
+/* When three columns cannot fit, keep the actions accessible below the flyout. */
+@media (max-width: 725px) {
+  #project-list .format-options { left: auto; right: 5px; bottom: 48px; }
+}
 #project-list :is(.project-controls, .project-actions) button { font-size: 14px; padding-inline: 2px; gap: 4px; white-space: nowrap; justify-content: center; }
 #project-list :is(.project-controls, .project-actions) svg { width: 16px; height: 16px; }
-@media (max-width: 520px), (max-height: 520px) {
+@media (max-width: 520px), (max-height: 280px) {
   #management > .menu-items {
     width: min(285px, calc(100vw - 44px)); max-height: calc(100dvh - 84px);
     overflow: auto; overscroll-behavior: contain; grid-template-columns: minmax(0, 1fr);
@@ -407,6 +413,9 @@ body[data-theme="metro"] #management-trigger { background: var(--focus); color: 
   #management .menu-items > .management-panel, #menu #selection-choices {
     position: static; width: 100%; margin-block: 5px; box-shadow: none;
   }
+  #management #project-list { position: relative; inset: auto; }
+  #project-list .format-options { left: auto; right: 5px; bottom: 42px; max-width: calc(100% - 10px); }
+  #project-list .format-options button { padding-block: 3px; }
 }
 #map-tags { position: absolute; z-index: 5; display: flex; flex-wrap: wrap; gap: 4px; max-width: min(400px, 78vw); justify-content: center; width: max-content; transform: translateX(-50%); }
 #map-tags button, #map-tags input { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 2px 7px; font-size: 12px; }
