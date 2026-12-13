@@ -5814,7 +5814,7 @@ for (const [id, theme] of Object.entries(themes)) {
   choice.dataset.value = id;
   $('theme-list').append(choice);
 }
-for (const [id, label] of [['dark', '深色'], ['glass', '毛玻璃']]) {
+for (const [id, label] of [['dark', 'Dark · 深色'], ['glass', '毛玻璃']]) {
   const choice = actionButton(label, () => {
     map.appearance ??= {};
     map.appearance.codeTheme = id;
