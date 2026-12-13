@@ -76,6 +76,11 @@ const surfacePen = nodeSurfaceLayer.getContext('2d');
 const ink = $('ink');
 const ctx = ink.getContext('2d');
 const menu = $('menu');
+const management = $('management');
+function closeMenus() {
+  menu.open = false;
+  management.open = false;
+}
 const catalog = globalThis.cubaBlogIndex ?? [];
 const themes = globalThis.cubaThemes ?? {};
 Object.assign(themes, {
@@ -2824,7 +2829,6 @@ function render() {
     positionNode(item, edit?.id === node.id ? edit.input.value : undefined);
   }
   for (const edge of map.edges) if (edge.routeGuide === undefined) planConnectionGuide(edge);
-  updateProjectSwitcher();
   document.title = map.title + ' · ' + (onlineEdition ? 'Cuba 在线版' : 'Cuba');
   renderTags();
   historyButtons();
@@ -3552,7 +3556,7 @@ function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
 
 function openDialog(id) {
   finishEdit();
-  menu.open = false;
+  closeMenus();
   $(id).showModal();
 }
 
@@ -3593,7 +3597,7 @@ function setWorkbenchMode(mode) {
     finishCrop(false, false);
     cancelBranchLink();
     setSelectionMode(false);
-    menu.open = false;
+    closeMenus();
   }
   for (const button of workbenchTools.querySelectorAll('[data-tool]')) {
     button.setAttribute('aria-pressed', String(button.dataset.tool === mode));
@@ -4243,7 +4247,7 @@ board.addEventListener('click', event => {
     return;
   }
   if (menuSelection) closeSubmenu('selection-choices', 'selection-menu');
-  menu.open = false;
+  closeMenus();
   const edge = event.target.closest('[data-edge]')?.dataset.edge ?? (!id && !selectionMode ? edgeAt(event) : null);
   if (branchLink) {
     finishBranchLink(id, worldPoint(event));
@@ -5126,7 +5130,7 @@ const actions = {
   importProject: openImportOptions,
   selectAll() {
     setSelectionMode(false);
-    menu.open = false;
+    closeMenus();
     selected = activeEdge = clickAnchor = branchLink = returningBranch = null;
     clearMultiple();
     for (const node of map.nodes) {
@@ -5217,6 +5221,21 @@ document.addEventListener('keydown', event => {
   // has to land in the dialog.
   if ($('key-dialog').open && capturingKey) { applyShortcut(event); return; }
   if (event.isComposing) return;
+  if (event.target === projectTitleInput) {
+    if (event.key === 'Escape' || event.key === 'Enter') {
+      event.preventDefault();
+      finishRename(event.key === 'Enter');
+      $('rename-project').focus();
+    }
+    return;
+  }
+  if (event.key === 'Escape' && (menu.open || management.open) && !document.querySelector('dialog[open]')) {
+    event.preventDefault();
+    const trigger = management.open ? $('management-trigger') : $('main-menu-trigger');
+    closeMenus();
+    trigger.focus();
+    return;
+  }
   if (stickySession) {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
       event.preventDefault();
@@ -5340,7 +5359,7 @@ document.addEventListener('keydown', event => {
     setSelectionMode(false);
     selected = null;
     activeEdge = null;
-    menu.open = false;
+    closeMenus();
     render();
     return;
   }
@@ -5530,7 +5549,7 @@ function organizeMap() {
 }
 
 function organizeCurrentMap() {
-  menu.open = false;
+  closeMenus();
   organizeMap();
 }
 $('organize').addEventListener('click', organizeCurrentMap);
@@ -5557,7 +5576,7 @@ function toggleBranches(ids = selectedRoots()) {
     if (node.folded) delete node.folded;
     else node.folded = true;
   }
-  menu.open = false;
+  closeMenus();
   setSelectionMode(false);
   activeEdge = branchLink = returningBranch = null;
   render();
@@ -5575,7 +5594,7 @@ function toggleZenMode() {
     focusRoots = next;
     historyBaseline.focusRoots = [...next];
   }
-  menu.open = false;
+  closeMenus();
   setSelectionMode(false);
   clearMultiple();
   activeEdge = branchLink = returningBranch = null;
@@ -5613,12 +5632,6 @@ function isBlankMap(item) {
     !item.nodes[0].comment);
 }
 
-function updateProjectSwitcher() {
-  const label = map.title || '未命名脑图';
-  if ($('project-label').textContent !== label) $('project-label').textContent = label;
-  $('projects').title = '管理脑图 · ' + label;
-}
-
 function renderProjects() {
   const list = $('project-maps');
   pendingDelete = null;
@@ -5631,7 +5644,7 @@ function renderProjects() {
   switcher.hidden = !others.length;
   for (const item of others) {
     const title = actionButton(item.title || '未命名脑图', () => {
-      menu.open = false;
+      closeMenus();
       switchMap(item);
     });
     title.className = 'project-name';
@@ -5651,7 +5664,7 @@ function renderProjects() {
     const index = workspace.maps.indexOf(map);
     workspace.maps.splice(index, 1);
     if (!workspace.maps.length) workspace.maps.push(blank('未命名脑图'));
-    menu.open = false;
+    closeMenus();
     switchMap(workspace.maps[Math.min(index, workspace.maps.length - 1)], true);
   });
   remove.className = 'project-delete';
@@ -5701,7 +5714,7 @@ function activateSelection(tool, toggle = false, fromMenu = false) {
   if (selectionMode) selected = activeEdge = null;
   if (!fromMenu) {
     closeSubmenu('selection-choices', 'selection-menu');
-    menu.open = false;
+    closeMenus();
   }
   render();
   focusBoard();
@@ -5710,23 +5723,10 @@ $('select-box').addEventListener('click', () => activateSelection('box', false, 
 $('select-lasso').addEventListener('click', () => activateSelection('lasso', false, true));
 $('selection-menu').addEventListener('click', () => {
   if (menuSelection) { closeSubmenu('selection-choices', 'selection-menu'); return; }
-  closeSubmenu('theme-options', 'theme-menu');
-  closeSubmenu('project-list', 'projects');
-  closeFormatMenus();
   const choices = $('selection-choices');
   activateSelection(selectionTool, false, true);
   choices.hidden = false;
   $('selection-menu').setAttribute('aria-expanded', 'true');
-});
-$('projects').addEventListener('click', () => {
-  closeSubmenu('theme-options', 'theme-menu');
-  closeSubmenu('selection-choices', 'selection-menu');
-  closeFormatMenus();
-  const list = $('project-list');
-  list.hidden = !list.hidden;
-  pendingDelete = null;
-  $('projects').setAttribute('aria-expanded', String(!list.hidden));
-  renderProjects();
 });
 const onlineThemes = ['brutalist', 'macintosh', 'metro', 'graffiti'];
 for (const [id, theme] of Object.entries(themes)) {
@@ -5765,72 +5765,95 @@ if (onlineEdition) {
   const themeFolder = $('theme-folder');
   if (themeFolder) themeFolder.hidden = true;
 }
-$('theme-menu').addEventListener('click', () => {
-  const options = $('theme-options');
-  const open = options.hidden;
-  resetMenuPanels();
-  options.hidden = !open;
-  $('theme-menu').setAttribute('aria-expanded', String(open));
-});
-function resetMenuPanels() {
-  pendingDelete = null;
-  closeSubmenu('project-list', 'projects');
-  closeSubmenu('selection-choices', 'selection-menu');
-  closeFormatMenus();
-  closeSubmenu('theme-options', 'theme-menu');
+const managementButtons = management.querySelectorAll('.menu-items > button[aria-controls]');
+const formatButtons = management.querySelectorAll('.project-actions button[aria-expanded]');
+function closeFormats() {
+  for (const button of formatButtons) closeSubmenu(button.getAttribute('aria-controls'), button.id);
 }
-const formatMenus = [['export-formats', 'export-menu'], ['import-formats', 'import-project']];
-function closeFormatMenus() {
-  for (const [panel, button] of formatMenus) closeSubmenu(panel, button);
-}
-for (const [panel, button] of formatMenus) {
-  $(button).addEventListener('click', () => {
+for (const button of formatButtons) {
+  button.addEventListener('click', () => {
+    const panel = $(button.getAttribute('aria-controls'));
+    const show = panel.hidden;
+    closeFormats();
     $('map-switcher').open = false;
-    const show = $(panel).hidden;
-    closeFormatMenus();
-    $(panel).hidden = !show;
-    $(button).setAttribute('aria-expanded', String(show));
+    panel.hidden = !show;
+    button.setAttribute('aria-expanded', String(show));
+  });
+}
+$('map-switcher').addEventListener('toggle', () => {
+  if ($('map-switcher').open) closeFormats();
+});
+function resetManagement() {
+  closeFormats();
+  pendingDelete = null;
+  for (const button of managementButtons) closeSubmenu(button.getAttribute('aria-controls'), button.id);
+}
+for (const button of managementButtons) {
+  button.addEventListener('click', () => {
+    const panel = $(button.getAttribute('aria-controls'));
+    const show = panel.hidden;
+    resetManagement();
+    if (!show) return;
+    if (button.id === 'projects') renderProjects();
+    panel.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
   });
 }
 function openImportOptions() {
   finishEdit();
-  resetMenuPanels();
-  menu.open = true;
+  menu.open = false;
+  resetManagement();
+  management.open = true;
   $('projects').click();
   $('import-project').click();
   $('choose-project').focus();
 }
-const renameProjectDialog = $('rename-project-dialog');
 const projectTitleInput = $('project-title-input');
+let renamingMap = null;
 $('rename-project').addEventListener('click', () => {
   finishEdit();
+  closeFormats();
+  renamingMap = map;
   projectTitleInput.value = map.title;
-  renameProjectDialog.showModal();
+  $('current-project').hidden = true;
+  projectTitleInput.hidden = false;
+  projectTitleInput.focus();
   projectTitleInput.select();
 });
-$('rename-project-form').addEventListener('submit', event => {
-  event.preventDefault();
+function finishRename(save) {
+  if (!renamingMap) return;
+  const target = renamingMap;
+  renamingMap = null;
+  projectTitleInput.hidden = true;
+  const current = $('current-project');
+  current.hidden = false;
   const title = projectTitleInput.value.trim();
-  if (title && title !== map.title) {
-    map.title = title;
-    persist();
-    render();
-    renderProjects();
-  }
-  renameProjectDialog.close();
-});
+  if (!save || target !== map || !title || title === map.title) return;
+  map.title = title;
+  current.textContent = current.title = title;
+  $('project-delete-slot').querySelector('button').title = '删除当前脑图 · ' + title;
+  persist();
+  render();
+}
+projectTitleInput.addEventListener('blur', () => finishRename(true));
 $('other-menu')?.addEventListener('click', () => {
-  menu.open = false;
+  closeMenus();
   drawOtherDialog();
   openDialog('other-dialog');
 });
-menu.addEventListener('click', event => {
-  if (!event.target.closest('.project-actions')) closeFormatMenus();
-});
-$('main-menu-trigger').addEventListener('click', resetMenuPanels);
-menu.addEventListener('toggle', () => { if (!menu.open) resetMenuPanels(); });
-function createMap() {
+$('main-menu-trigger').addEventListener('click', () => { management.open = false; });
+$('management-trigger').addEventListener('click', () => {
   menu.open = false;
+  resetManagement();
+});
+menu.addEventListener('toggle', () => {
+  if (!menu.open) closeSubmenu('selection-choices', 'selection-menu');
+});
+management.addEventListener('toggle', () => {
+  if (!management.open) resetManagement();
+});
+function createMap() {
+  closeMenus();
   finishEdit();
   const draft = workspace.maps.find(item => item.nodes.length === 1 && isBlankMap(item));
   if (draft) {
@@ -5850,7 +5873,7 @@ function createMap() {
 $('new-map').addEventListener('click', () => createMap());
 
 function openProjectsFolder() {
-  menu.open = false;
+  closeMenus();
   if (nativeBrowser) nativeBrowser.postMessage(JSON.stringify({ openProjectsFolder: true }));
 }
 $('undo').addEventListener('click', () => replay());
@@ -6058,7 +6081,7 @@ function drawOtherDialog() {
   drawBrowseDialog();
 }
 function openThemeFolder() {
-  menu.open = false;
+  closeMenus();
   if (nativeBrowser) nativeBrowser.postMessage(JSON.stringify({ openThemeFolder: true }));
   else workspaceError('在线版无法访问本机文件；在本地运行时会直接打开 theme 文件夹');
 }
@@ -6124,7 +6147,7 @@ function fileName(title, extension) {
 }
 $('export-md').addEventListener('click', () => {
   finishEdit();
-  menu.open = false;
+  closeMenus();
   downloadFile(new Blob([exportMarkdown(map)], { type: 'text/markdown;charset=utf-8' }), fileName(map.title, 'md'));
   focusBoard();
 });
@@ -6214,7 +6237,7 @@ function restoreCameraPosition({ x, y, scale }) {
 }
 function exportProject(extension) {
   finishEdit();
-  menu.open = false;
+  closeMenus();
   const project = structuredClone(map);
   delete project.groupId;
   const snapshot = { maps: [project], current: project.id, shortcuts: structuredClone(workspace.shortcuts) };
@@ -6585,7 +6608,7 @@ const importDialog = $('import-dialog');
 const importStatus = $('import-status');
 const markdownName = name => /\.(md|markdown)$/i.test(name);
 function showImport() {
-  menu.open = false;
+  closeMenus();
   finishEdit();
   importStatus.textContent = '';
   if (!importDialog.open) importDialog.showModal();
@@ -6666,7 +6689,7 @@ $('workspace-file').addEventListener('change', async event => {
     workspace.shortcuts = { ...archive.workspace.shortcuts, ...workspace.shortcuts };
     workspace.maps.push(...incoming);
     importDialog.close();
-    menu.open = false;
+    closeMenus();
     switchMap(first, true);
     const camera = archive.camera;
     if (camera && [camera.x, camera.y, camera.scale].every(Number.isFinite)) {
@@ -6790,7 +6813,7 @@ $('inherit-blog')?.addEventListener('click', () => inheritBlog?.());
 
 $('outline-nav').addEventListener('click', () => {
   if (panelMode === 'node-search') { hideSidebar(); focusBoard(); return; }
-  menu.open = false;
+  closeMenus();
   actions.findNode();
 });
 
