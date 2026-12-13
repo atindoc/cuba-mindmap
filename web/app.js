@@ -237,7 +237,6 @@ let commentDraft = null;
 let shownComment = null;
 let activeEdge = null;
 let clickAnchor = null;
-let hoveredBranchNode = null;
 let branchLink = null;
 let returningBranch = null;
 let pulledPhoto = null;
@@ -1213,7 +1212,31 @@ function planConnectionGuide(edge) {
   }
 }
 
+// Keep long calls outside a column of sibling functions. Large outlines
+// share a trunk instead of drawing hundreds of overlapping diagonals.
+function outlineRoute(edge, from, to) {
+  if (!map.outline || edge.startPort || edge.endPort || edge.startCorner || edge.endCorner) return;
+  const dx = to.node.x - from.node.x, dy = to.node.y - from.node.y;
+  const direction = Math.sign(dx);
+  const side = Math.sign(from.node.x) || 1;
+  if (edge.relation === 'call' && Math.abs(dx) < (from.width + to.width) / 2 && Math.abs(dy) > 110) {
+    const a = port(from, side, 0, to.node), b = port(to, side, 0, from.node, true);
+    const x = side * (Math.max(side * a.x, side * b.x) + clamp(Math.abs(dy) / 4, 38, 112));
+    const c1 = { x, y: a.y }, c2 = { x, y: b.y };
+    return { a, b, samples: cubicSamples(a, c1, c2, b),
+      commands: [['bezierCurveTo', x, a.y, x, b.y, b.x, b.y]],
+      arrival: { tx: -side, ty: 0, length: Math.abs(x - b.x) } };
+  }
+  if (edge.branch && map.nodes.length > 60 && Math.abs(dx) > (from.width + to.width) / 2 + 50 && Math.abs(dy) > 20) {
+    const a = port(from, direction, 0, to.node), b = port(to, -direction, 0, from.node, true);
+    const x = a.x + direction * 40;
+    return metroTrack([a, { x, y: a.y }, { x, y: b.y }, b]);
+  }
+}
+
 function edgeGeometry(edge, preview = false) {
+  if (map.focusCalls && edge.relation === 'call' && edge.from !== selected &&
+      edge.to !== selected && edge.id !== activeEdge) return null;
   if (!isVisible(edge.from) || !isVisible(edge.to) || (!preview && edge.to === focusModeNode)) return null;
   if (photoOwner(byId(edge.from)) || photoOwner(byId(edge.to))) return null;
   const from = nodes.get(edge.from), to = nodes.get(edge.to);
@@ -1222,7 +1245,7 @@ function edgeGeometry(edge, preview = false) {
     edge.startCorner, edge.endPort, edge.endOffset, edge.endCorner, JSON.stringify(edge.routeGuide), mapAppearance().theme].join('/');
   const cached = routeCache.get(edge.id);
   if (cached?.key === key) return cached.geometry;
-  const route = chooseRoute(edge, from, to);
+  const route = outlineRoute(edge, from, to) ?? chooseRoute(edge, from, to);
   let geometry = null;
   if (route) {
     const { a, b, samples, commands, arrival } = route;
@@ -1394,7 +1417,7 @@ function linePaint(edge) {
   const theme = selectedTheme();
   const width = theme ? (source?.main ? theme.trunkWidth ?? theme.width : theme.width) :
     style.width ?? source?.appearance?.width ?? defaults.width;
-  const type = !theme && (style.stroke ?? source?.appearance?.stroke ?? defaults.stroke);
+  const type = edge.relation === 'call' ? 'dash' : !theme && (style.stroke ?? source?.appearance?.stroke ?? defaults.stroke);
   const color = cssInk(style.color) || (theme ? base.color : style.color ?? source?.appearance?.lineColor ?? defaults.color ?? base.color);
   const arrow = Object.hasOwn(arrowStyles, style.arrowStyle) ? arrowStyles[style.arrowStyle] : null;
   if (arrow) {
@@ -1979,6 +2002,7 @@ function edgeAt(event) {
 }
 
 const nodeFeedback = new WeakMap();
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let feedbackFrame = 0;
 function nodeCanLift(node, shape, theme) {
   return (theme === themes.brutalist || theme === themes.macintosh) && !node.draft &&
@@ -1988,9 +2012,8 @@ function nodeCanLift(node, shape, theme) {
 function nodeScaleFeedback(item, liftable) {
   const id = item.node.id;
   const active = liftable && (id === selected || multiple.has(id));
-  // A 26px branch button grows by 16%. Limit larger cards to the same
-  // edge travel so the selection doesn't cover the adjacent arrowheads.
-  const growth = .16 * Math.min(1, 26 / Math.max(item.width, item.height));
+  // Give short labels a visible pop without letting wide nodes swallow their edges.
+  const growth = Math.min(.085, 18 / Math.max(item.width, item.height));
   const target = drag?.target === id ? 1.065 : active ? 1 + growth : 1;
   let state = nodeFeedback.get(item);
   if (target === 1 && !state) return 1;
@@ -1999,8 +2022,10 @@ function nodeScaleFeedback(item, liftable) {
     state = { from: state?.current ?? 1, target, start: now };
     nodeFeedback.set(item, state);
   }
-  const t = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : Math.min(1, (now - state.start) / 150);
-  state.current = target + (state.from - target) * (1 - t) ** 3;
+  const rising = target > state.from;
+  const t = reducedMotion.matches ? 1 : Math.min(1, (now - state.start) / (rising ? 220 : 140));
+  const remaining = rising ? (1 - t) ** 2 * (1 - 3 * t) : (1 - t) ** 3;
+  state.current = target + (state.from - target) * remaining;
   if (t < 1 && !feedbackFrame) feedbackFrame = requestAnimationFrame(() => { feedbackFrame = 0; draw(); });
   if (t === 1 && target === 1) nodeFeedback.delete(item);
   return state.current;
@@ -2153,7 +2178,7 @@ function defaultMapNode() {
 }
 
 function arrowOwner() {
-  const owner = byId(branchLink?.from) ?? byId(hoveredBranchNode) ?? byId(selected);
+  const owner = byId(selected);
   // Draft text has not been accepted as a node yet, so no branch buttons.
   return owner?.draft ? null : owner;
 }
@@ -2283,7 +2308,7 @@ function finishBranchLink(id, point) {
   if (!id && !link.workbench) {
     const position = branchDraftPlacement(parent, point, link.draftSize, link.side);
     routeCache.delete(link.edge.id);
-    branchLink = returningBranch = hoveredBranchNode = null;
+    branchLink = returningBranch = null;
     createNode(position.x, position.y, { parent, placedSide: link.side, frameSize: link.frameSize });
     return;
   }
@@ -2294,7 +2319,7 @@ function finishBranchLink(id, point) {
   }
   // Commit the same ports and route shown before release.
   if (link.target !== id) aimBranch(point, item);
-  branchLink = hoveredBranchNode = null;
+  branchLink = null;
   routeCache.delete(link.edge.id);
   const added = connect(link.from, id);
   if (added) {
@@ -2378,24 +2403,7 @@ board.addEventListener('pointerenter', event => {
 });
 board.addEventListener('pointermove', event => {
   if (event.pointerType !== 'touch') pastePointer = { clientX: event.clientX, clientY: event.clientY };
-  if (!branchLink) {
-    if (drag || edit || event.pointerType === 'touch' || event.target.closest('#branch-direction')) return;
-    let next = event.target.closest('[data-node]')?.dataset.node ?? null;
-    // Keep the source while crossing the gap between its border and the arrow buttons,
-    // with a forgiving halo so the arrow does not flicker out on small cursor drifts.
-    const previous = nodes.get(hoveredBranchNode);
-    if (!next && previous && !event.target.closest(controls)) {
-      const p = worldPoint(event);
-      if (Math.abs(p.x - previous.node.x) <= previous.width / 2 + 52 / view.scale &&
-          Math.abs(p.y - previous.node.y) <= previous.height / 2 + 46 / view.scale) next = previous.node.id;
-    }
-    if (hoveredBranchNode !== next) {
-      hoveredBranchNode = next;
-      drawBranchDirection();
-    }
-    return;
-  }
-  if (drag?.moved) return;
+  if (!branchLink || drag?.moved) return;
   const point = worldPoint(event);
   if (branchLink.workbench) aimBranch(point, workbenchBranchTarget(pointerNodeId(event), point));
   else aimBranch(point);
@@ -2404,8 +2412,6 @@ board.addEventListener('pointermove', event => {
 
 board.addEventListener('pointerleave', () => {
   pastePointer = null;
-  hoveredBranchNode = null;
-  drawBranchDirection();
 });
 
 function drawBranchDirection() {
@@ -2646,6 +2652,8 @@ function updateFocusView() {
 }
 
 function render() {
+  $('outline-nav').hidden = !map.outline;
+  if (map.outline && panelMode === 'node-search') refreshNodeSearch();
   branchColorMemo.clear();
   applyTheme();
   updateFocusView();
@@ -2769,6 +2777,10 @@ function fit() {
     const bottom = Math.max(...all.map(item => item.bottom));
     const scale = clamp(Math.min((width - 54) / (right - left), (height - 68) / (bottom - top)), .08, 1.28);
     view = { x: width / 2 - (left + right) / 2 * scale, y: height / 2 - (top + bottom) / 2 * scale, scale };
+    if (map.outline && scale < .38 && map.nodes.length > 45) {
+      const root = byId(focusModeNode) ?? defaultMapNode();
+      view = { x: width / 2 - root.x * .7, y: height / 2 - root.y * .7, scale: .7 };
+    }
   }
   draw();
 }
@@ -2796,7 +2808,6 @@ function worldPoint(event) {
 }
 
 function selectNode(id) {
-  hoveredBranchNode = null;
   if (cropEdit && cropEdit.item.node.id !== id) finishCrop(false, false);
   if (selected === id && !activeEdge) return;
   selected = id;
@@ -4204,8 +4215,8 @@ board.addEventListener('click', event => {
         clickAnchor = origin && origin !== id ? null : id;
         if (link) persist();
       } else clickAnchor = null;
-      selectNode(id);
-      render();
+      if (selected === id && !activeEdge) render();
+      else selectNode(id);
     }
   } else if (edge) {
     pulledPhoto = null;
@@ -4221,7 +4232,7 @@ board.addEventListener('click', event => {
     pulledPhoto = null;
     clearMultiple();
     clickAnchor = null;
-    selectNode(null);
+    selected = activeEdge = null;
     render();
   }
   focusBoard();
@@ -5941,7 +5952,7 @@ function exportMarkdown(current) {
     const attachment = safeURL(node.media?.url);
     lines.push(indent + '- ' + (url ? '[' + title + '](<' + url + '>)' : title));
     if (attachment && node.media.kind === 'image') lines.push(indent + '  ![' + title + '](<' + attachment + '>)');
-    const notes = [node.comment, node.content?.note ?? node.legacyNote, node.content?.blog?.clip, node.content?.web?.text].filter(Boolean).join('\n\n');
+    const notes = [node.comment, node.content?.note ?? node.legacyNote, node.content?.code?.text, node.content?.blog?.clip, node.content?.web?.text].filter(Boolean).join('\n\n');
     if (notes) for (const line of notes.split(/\r?\n/)) lines.push(indent + '  > ' + escape(line));
     for (const edge of current.edges.filter(edge => edge.branch && edge.from === node.id)) {
       const child = current.nodes.find(item => item.id === edge.to);
@@ -6065,10 +6076,413 @@ function exportProject(extension) {
 $('export-json').addEventListener('click', () => exportProject('json'));
 $('export-cuba').addEventListener('click', () => exportProject('cuba'));
 
+// Imports create ordinary editable nodes. Keep the temporary tree out of
+// the saved workspace and lay out siblings by their full subtree height.
+function outlineProject(title) {
+  const project = blank(title);
+  project.outline = true;
+  project.appearance = { theme: mapAppearance().theme };
+  const children = new Map();
+  function add(parent, label, fields = {}) {
+    if (project.nodes.length >= 2200) throw new Error('节点过多，请选择较小的章节或子目录（每次最多 2200 个节点）');
+    const color = !parent ? 0 : parent.main ? 1 + children.get(parent).length % 4 : parent.color;
+    const node = { id: uid(), title: label, color, x: 0, y: 0, ...fields };
+    project.nodes.push(node);
+    children.set(node, []);
+    if (parent) {
+      children.get(parent).push(node);
+      project.edges.push({ id: uid(), from: parent.id, to: node.id, branch: true, label: '', routeGuide: null });
+    }
+    return node;
+  }
+  const root = add(null, title, { main: true });
+  function layout() {
+    const boxes = new Map();
+    for (const node of [...project.nodes].reverse()) {
+      const { width, height } = measure(node);
+      const rows = children.get(node).reduce((sum, child) => sum + boxes.get(child).span, 0);
+      boxes.set(node, { width, span: Math.max(height + 34, rows) });
+    }
+    function place(parent, group, side) {
+      let y = parent.y - group.reduce((sum, node) => sum + boxes.get(node).span, 0) / 2;
+      for (const node of group) {
+        const { width, span } = boxes.get(node);
+        node.x = parent.x + side * (boxes.get(parent).width / 2 + 105 + width / 2);
+        node.y = y + span / 2;
+        y += span;
+        place(node, children.get(node), side);
+      }
+    }
+    const groups = [[], []], heights = [0, 0];
+    for (const node of children.get(root)) {
+      const i = heights[0] <= heights[1] ? 0 : 1;
+      groups[i].push(node);
+      heights[i] += boxes.get(node).span;
+    }
+    place(root, groups[0], 1);
+    place(root, groups[1], -1);
+    return project;
+  }
+  return { project, root, add, layout };
+}
+
+function markdownProject(source, fileName) {
+  const lines = source.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
+  if (!source.trim()) throw new Error('Markdown 文档为空');
+  const { project, root, add, layout } = outlineProject(fileName.replace(/\.(?:md|markdown)$/i, ''));
+  const headings = [{ level: 0, node: root }], lists = [];
+  const refs = new Map();
+  for (const line of lines) {
+    const ref = line.match(/^\s{0,3}\[([^\]^]+)\]:\s*<?([^>\s]+)/);
+    if (ref) refs.set(ref[1].toLowerCase(), ref[2]);
+  }
+  let hasTitle = false;
+  function inline(parent, text, prefix = '', level = 0) {
+    // Convert common README markup to text without injecting or loading HTML.
+    text = text.replace(/<a\s+[^>]*href=["']([^"']+)["'][^>]*>(.*?)<\/a>/gi, '[$2]($1)')
+      .replace(/<img\s+[^>]*>/gi, tag => {
+        const src = tag.match(/\bsrc=["']([^"']+)["']/i)?.[1];
+        const alt = tag.match(/\balt=["']([^"']*)["']/i)?.[1];
+        return src ? '![' + (alt || '图片') + '](' + src + ')' : tag;
+      })
+      .replace(/<\/?(?:p|strong|em|b|i|br|code|s|del|div)(?:\s[^>]*)?\/?>/gi, '')
+      .replace(/(^|\s)<(https?:\/\/[^>\s]+)>/g, '$1[$2]($2)').trim();
+    if (!text) return parent;
+    const links = [];
+    const label = text.replace(/(!?)\[([^\]]*)\](?:\(\s*(<[^>]+>|(?:[^()\s]|\([^()]*\))+)(?:\s+["'][^"']*["'])?\s*\)|\[([^\]]*)\])/g,
+      (match, image, alt, target, key) => {
+        const href = target?.replace(/^<|>$/g, '') || refs.get((key || alt).toLowerCase());
+        if (!href) return match;
+        const title = (image ? '图片 · ' : '') + (alt || href);
+        links.push({ title, href });
+        return title;
+      }).replace(/(\*\*|__|~~|`)(.+?)\1/g, '$2').replace(/(^|\s)([*_])([^*_]+)\2(?=\s|$)/g, '$1$3')
+      .replace(/\\([\\`*_\[\]<>#])/g, '$1').trim();
+    const title = prefix + label;
+    // README files often start with badges or a logo before their first H1.
+    const node = level === 1 && !hasTitle ? root : add(parent, title);
+    if (node === root) {
+      hasTitle = true;
+      project.title = root.title = title;
+    } else if (title.length > 120 && !level && !(links.length === 1 && label === links[0].title)) {
+      node.title = title.slice(0, 46);
+      node.content = { note: title };
+    }
+    for (const link of links) {
+      const target = links.length === 1 && label === link.title ? node : add(node, link.title);
+      const url = safeURL(link.href);
+      if (url) target.content = { ...target.content, pageURL: url };
+      else target.comment = link.href;
+    }
+    return node;
+  }
+  let i = 0, frontmatter = '';
+  if (lines[0].trim() === '---') {
+    const end = lines.findIndex((line, index) => index > 0 && /^(---|\.\.\.)\s*$/.test(line));
+    if (end > 0) {
+      frontmatter = lines.slice(1, end).join('\n');
+      i = end + 1;
+    }
+  }
+  const bullet = /^(\s*)([-+*]|\d+[.)])\s+(.+)/;
+  const rule = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
+  const divider = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/;
+  const fence = /^\s*(`{3,}|~{3,}|\$\$)\s*(.*)$/;
+  const indent = line => line.match(/^\s*/)[0].replace(/\t/g, '    ').length;
+  while (i < lines.length) {
+    const line = lines[i++], text = line.trim();
+    if (!text) continue;
+    const htmlHeading = text.match(/^<h([1-6])\b[^>]*>(.+?)<\/h\1>$/i);
+    const head = htmlHeading ? [text, '#'.repeat(Number(htmlHeading[1])), htmlHeading[2]] : line.match(/^\s{0,3}(#{1,6})\s+(.+)/);
+    const under = !head && !bullet.test(line) && /^(?:=+|-+)\s*$/.test(lines[i] ?? '');
+    if (head || under) {
+      const level = head ? head[1].length : lines[i++][0] === '=' ? 1 : 2;
+      while (headings.at(-1).level >= level) headings.pop();
+      const node = inline(headings.at(-1).node, head ? head[2].replace(/\s+#+\s*$/, '') : text, '', level);
+      headings.push({ level, node });
+      lists.length = 0;
+      continue;
+    }
+    const depth = indent(line);
+    while (lists.length && lists.at(-1).depth >= depth) lists.pop();
+    const parent = lists.at(-1)?.node ?? headings.at(-1).node;
+    const marker = line.match(fence);
+    const item = line.match(bullet);
+    if (text.length > 4 && text.startsWith('$$') && text.endsWith('$$')) {
+      add(parent, '公式', { content: { code: { text: text.slice(2, -2).trim(), language: 'math' } } });
+    } else if (marker) {
+      const block = [], token = marker[1];
+      while (i < lines.length && !(lines[i].trim().startsWith(token) &&
+        [...lines[i].trim()].every(c => c === token[0]))) block.push(lines[i++]);
+      i++;
+      const text = block.join('\n');
+      const language = token === '$$' ? 'math' : marker[2];
+      add(parent, language === 'math' ? '公式' : language || '代码', { content: { code: { text, language } } });
+    } else if (item) {
+      const task = item[3].match(/^\[([xX ])\]\s+/);
+      const prefix = task ? task[1] === ' ' ? '☐ ' : '☑ ' : /^\d/.test(item[2]) ? item[2] + ' ' : '';
+      const node = inline(parent, item[3].slice(task?.[0].length ?? 0), prefix);
+      lists.push({ node, depth });
+    } else if (text.includes('|') && divider.test(lines[i] ?? '')) {
+      const cells = row => row.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(s => s.trim().replaceAll('\\|', '|'));
+      const table = inline(parent, cells(text).join('  │  '), '表格 · ');
+      i++;
+      while (i < lines.length && lines[i].includes('|')) inline(table, cells(lines[i++]).join('  │  '));
+    } else if (/^>/.test(text)) {
+      const quote = [text.slice(1).trim()];
+      while (i < lines.length && /^\s*>/.test(lines[i])) quote.push(lines[i++].replace(/^\s*>\s?/, ''));
+      inline(parent, quote.join('\n'), '引用 · ');
+    } else if (depth >= 4 && !lists.length) {
+      const block = [line];
+      while (i < lines.length && indent(lines[i]) >= 4) block.push(lines[i++]);
+      add(parent, '代码', { content: { code: { text: block.map(s => s.replace(/^(\t|    )/, '')).join('\n') } } });
+    } else if (!rule.test(line) && !/^\[[^\]^]+\]:\s*/.test(text)) {
+      const paragraph = [text];
+      while (!/^!?\[/.test(text) && i < lines.length && lines[i].trim() && !/^!?\[/.test(lines[i].trim()) && !/^\s*(?:#|>|\[[^\]]+\]:)/.test(lines[i]) &&
+        !bullet.test(lines[i]) && !rule.test(lines[i]) && !fence.test(lines[i]) && !divider.test(lines[i + 1] ?? '')) {
+        paragraph.push(lines[i++].trim());
+      }
+      inline(parent, paragraph.join(' '));
+    }
+  }
+  if (frontmatter) add(root, '文档属性', { content: { code: { text: frontmatter, language: 'yaml' } } });
+  return layout();
+}
+
+// Preserve offsets while masking comments and string literals. Imported
+// sources are never evaluated, rendered as HTML, or sent to a service.
+function scanSource(source, path) {
+  const python = /\.py$/i.test(path);
+  const mask = python ? /#[^\n]*|'''[\s\S]*?'''|"""[\s\S]*?"""|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"/g
+    : /\/\/[^\n]*|\/\*[\s\S]*?\*\/|`(?:\\.|[^`\\])*`|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"/g;
+  const code = source.replace(mask, value => value.replace(/[^\n]/g, ' '));
+  const declarations = [], braces = new Map(), stack = [];
+  const lineStarts = [0];
+  for (let i = 0; i < code.length; i++) {
+    if (code[i] === '\n') lineStarts.push(i + 1);
+    if (code[i] === '{') stack.push(i);
+    if (code[i] === '}' && stack.length) braces.set(stack.pop(), i);
+  }
+  function lineNumber(pos) {
+    let left = 0, right = lineStarts.length;
+    while (left + 1 < right) {
+      const middle = (left + right) >> 1;
+      if (lineStarts[middle] <= pos) left = middle;
+      else right = middle;
+    }
+    return left + 1;
+  }
+  if (python) {
+    const blocks = [];
+    for (const [index, line] of lineStarts.entries()) {
+      const text = code.slice(line, lineStarts[index + 1]);
+      const depth = text.search(/\S/);
+      if (depth < 0) continue;
+      while (blocks.length && blocks.at(-1).depth >= depth) blocks.pop().end = line;
+      const match = text.match(/^\s*(?:async\s+)?(class|def)\s+(\w+)\b/);
+      if (!match) continue;
+      const record = { name: match[2], kind: match[1] === 'class' ? 'class' : 'function',
+        start: line, body: line + match[0].length, end: code.length, depth };
+      blocks.push(record);
+      declarations.push(record);
+    }
+  } else {
+    const ignored = new Set(['if', 'for', 'while', 'switch', 'catch', 'return', 'match', 'with', 'else', 'do', 'try', 'function']);
+    // Match declarations first, then pair each opening brace with its own
+    // closing brace, keeping nested methods separate from their callers.
+    const types = /\b(?:class|struct|interface|enum|impl)\s+([\w$]+)[^;{}\n]*\{/;
+    const named = /\b(?:function\b\s*\*?\s*|fn\s+|func\s+(?:\([^)]*\)\s*)?)([\w$]+)\s*(?:<[^>{}]*>)?\s*\([^;()]*\)[^;{}]*\{/;
+    const assigned = /\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=;\n]+)?=\s*(?:async\s*)?(?:function\s*[\w$]*\s*\([^;()]*\)\s*\{|(?:\([^;()]*\)|[\w$]+)\s*(?::[^=;\n]+)?=>\s*\{?)/;
+    const method = /\b([\w$]+)\s*(?:<[^>\n{}]*>)?\s*\([^();{}]*\)\s*(?:(?::|throws\b|->)[^;{}]+)?\s*\{/;
+    const definitions = new RegExp([types, named, assigned, method].map(re => re.source).join('|'), 'g');
+    for (const match of code.matchAll(definitions)) {
+      const name = match[1] || match[2] || match[3] || match[4];
+      if (ignored.has(name)) continue;
+      const body = match.index + match[0].length;
+      const end = code[body - 1] === '{' ? braces.get(body - 1) : body + code.slice(body).match(/^[^;\n]*/)[0].length;
+      if (end == null) continue;
+      declarations.push({ name, kind: match[1] ? 'class' : 'function', start: match.index, body, end });
+    }
+  }
+  const scopes = [];
+  for (const entry of declarations) {
+    while (scopes.length && scopes.at(-1).end <= entry.start) scopes.pop();
+    entry.parent = scopes.at(-1);
+    entry.line = lineNumber(entry.start);
+    entry.calls = new Set();
+    entry.path = path;
+    scopes.push(entry);
+  }
+  scopes.length = 0;
+  let index = 0;
+  for (const call of code.matchAll(/\b(?:([\w$]+)\s*(?:\?\.|\.|::)\s*)?([\w$]+)\s*(?:<[^>\n;{}]*>)?\s*\(/g)) {
+    while (index < declarations.length && declarations[index].start <= call.index) scopes.push(declarations[index++]);
+    while (scopes.length && scopes.at(-1).end <= call.index) scopes.pop();
+    const owner = scopes.at(-1);
+    if (owner?.kind !== 'function' || call.index < owner.body) continue;
+    owner.calls.add(call[1] ? call[1] + '.' + call[2] : call[2]);
+  }
+  return declarations;
+}
+
+function sourceImports(source, path) {
+  const links = new Map();
+  function bind(module, names) {
+    for (const part of names.split(',')) {
+      const [name, alias = name] = part.trim().split(/\s+as\s*|\s*:\s*/);
+      if (name) links.set(alias, { module, name });
+    }
+  }
+  if (path.endsWith('.py')) {
+    for (const [, module, alias] of source.matchAll(/^\s*import\s+([\w.]+)\s+as\s+(\w+)/gm)) links.set(alias, { module: module.replaceAll('.', '/') });
+    for (const [, module, names] of source.matchAll(/^\s*from\s+([\w.]+)\s+import\s+([^\n#]+)/gm)) bind(module.replace(/^\.+/, '').replaceAll('.', '/'), names);
+  } else {
+    for (const [, names, module] of source.matchAll(/\b(?:import|const|let|var)\s*\{([^}]+)\}\s*(?:from\s*|=\s*require\s*\(\s*)['"]([^'"]+)/g)) bind(module, names);
+    for (const [, alias, module] of source.matchAll(/\bimport\s+(?:\*\s+as\s+)?(\w+)\s+from\s+['"]([^'"]+)/g)) {
+      links.set(alias, { module });
+    }
+  }
+  return links;
+}
+
+async function repositoryProject(files, status) {
+  const folder = files[0].webkitRelativePath.split('/')[0];
+  const { root, add, project, layout } = outlineProject(folder);
+  const directories = new Map([['', root]]), symbols = new Map(), functions = [];
+  const ignored = /(^|\/)(?:\.git|\.hg|\.svn|\.next|\.cache|\.venv|venv|node_modules|vendor|dist|build|target|coverage|__pycache__|\.idea|\.vscode)(\/|$)/;
+  const sourceFiles = files.filter(file => !ignored.test(file.webkitRelativePath.slice(folder.length + 1)) &&
+    !/(?:^\.env(?:\.|$)|\.min\.[cm]?js$|\.map$|\.pem$|\.key$|^\.DS_Store$)/i.test(file.name))
+    .sort((a, b) => a.webkitRelativePath.localeCompare(b.webkitRelativePath));
+  if (!sourceFiles.length) throw new Error('没有找到可导入的项目文件');
+  let skipped = 0;
+  for (const [index, file] of sourceFiles.entries()) {
+    if (!importDialog.open) return null;
+    const path = file.webkitRelativePath.slice(folder.length + 1);
+    if (index % 30 === 0) {
+      status.textContent = '正在解析 ' + (index + 1) + ' / ' + sourceFiles.length + ' · ' + file.name;
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    let parent = root, dir = '';
+    for (const segment of path.split('/').slice(0, -1)) {
+      dir += segment + '/';
+      if (!directories.has(dir)) directories.set(dir, add(parent, segment + '/'));
+      parent = directories.get(dir);
+    }
+    const fileNode = add(parent, file.name, { comment: path, sourceLocation: path });
+    if (!/\.(?:[cm]?[jt]sx?|vue|svelte|py|go|java|rs|c|cpp|cc|hpp|h|cs|php|kt)$/i.test(path)) continue;
+    if (file.size > 1024 * 1024) { skipped++; continue; }
+    const source = await file.text();
+    const imports = sourceImports(source, path);
+    for (const entry of scanSource(source, path)) {
+      entry.node = add(entry.parent?.node ?? fileNode, entry.name + (entry.kind === 'class' ? '' : '()'));
+      entry.node.sourceLocation = entry.node.comment = path + ':' + entry.line;
+      if (entry.kind === 'class') continue;
+      entry.imports = imports;
+      functions.push(entry);
+      if (!symbols.has(entry.name)) symbols.set(entry.name, []);
+      symbols.get(entry.name).push(entry);
+    }
+  }
+  let calls = 0;
+  for (const fn of functions) {
+    const targets = new Set();
+    for (const key of fn.calls) {
+      const parts = key.split('.'), name = parts.at(-1);
+      const qualifier = parts.length > 1 ? parts[0] : null;
+      const binding = fn.imports.get(parts[0]);
+      let choices = symbols.get(binding?.name || name) ?? [];
+      if (binding) {
+        const parts = binding.module.startsWith('.') ? fn.path.split('/').slice(0, -1) : [];
+        for (const part of binding.module.split('/')) {
+          if (part === '..') parts.pop();
+          else if (part && part !== '.') parts.push(part);
+        }
+        const modulePath = parts.join('/').replace(/\.[cm]?[jt]sx?$/, '');
+        const matches = entry => {
+          const stem = entry.path.replace(/\.\w+$/, '').replace(/\/index$/, '');
+          return stem === modulePath || (!binding.module.startsWith('.') && stem.endsWith('/' + modulePath));
+        };
+        if (!choices.length && !binding.name && !qualifier) choices = functions;
+        choices = choices.filter(matches);
+      } else if (qualifier) {
+        const local = ['this', 'self', 'cls'].includes(qualifier);
+        choices = choices.filter(entry => local ? entry.parent && entry.parent === fn.parent :
+          entry.parent?.name === qualifier || entry.path.split('/').pop().split('.')[0] === qualifier);
+      } else {
+        const same = choices.filter(entry => entry.path === fn.path);
+        const scoped = same.filter(entry => entry.parent === fn || entry.parent === fn.parent);
+        const otherFiles = choices.filter(entry => !entry.parent &&
+          entry.path.split('.').at(-1) === fn.path.split('.').at(-1));
+        choices = scoped.length ? scoped : same.length ? same : otherFiles;
+      }
+      if (choices.length === 1) targets.add(choices[0]);
+    }
+    if (targets.size) {
+      fn.node.comment += '\n调用 ' + [...targets].map(entry => entry.name + '()' + (entry === fn ? '（递归）' : '')).join('、');
+    }
+    for (const target of targets) {
+      if (fn === target) continue;
+      project.edges.push({ id: uid(), from: fn.node.id, to: target.node.id, branch: false,
+        relation: 'call', label: '调用', appearance: { color: '#b64662' }, routeGuide: null });
+      calls++;
+    }
+  }
+  project.focusCalls = calls > 30;
+  root.comment = sourceFiles.length + ' 个文件 · ' + functions.length + ' 个函数 · ' + calls + ' 条调用关系' +
+    '\n实线表示层级，虚线表示推断的调用方向。' + (skipped ? '\n' + skipped + ' 个超过 1 MB 的源文件仅展示文件名。' : '');
+  return layout();
+}
+
+const importDialog = $('import-dialog');
+const importStatus = $('import-status');
+const markdownName = name => /\.(md|markdown)$/i.test(name);
+function showImport() {
+  menu.open = false;
+  finishEdit();
+  importStatus.textContent = '';
+  if (!importDialog.open) importDialog.showModal();
+}
+
+async function importStructure(files, folder = false) {
+  if (!files.length || importDialog.getAttribute('aria-busy') === 'true') return;
+  showImport();
+  importDialog.setAttribute('aria-busy', 'true');
+  const choices = importDialog.querySelectorAll('.import-choice');
+  for (const choice of choices) choice.disabled = true;
+  try {
+    const file = files[0];
+    importStatus.textContent = '正在解析 ' + file.name;
+    if (!folder && file.size > 2 * 1024 * 1024) throw new Error('文档超过 2 MB，请分章节导入');
+    const next = folder ? await repositoryProject(files, importStatus) : markdownProject(await file.text(), file.name);
+    if (!next || !importDialog.open) return;
+    workspace.maps.push(next);
+    importDialog.close();
+    switchMap(next, true);
+    if (next.nodes.length > 45 && innerWidth >= 940) actions.findNode();
+  } catch (error) {
+    importStatus.textContent = '导入失败 · ' + error.message;
+  } finally {
+    importDialog.removeAttribute('aria-busy');
+    for (const choice of choices) choice.disabled = false;
+  }
+}
+$('import-outline').addEventListener('click', showImport);
+$('choose-folder').addEventListener('click', () => $('source-folder').click());
+$('choose-document').addEventListener('click', () => $('markdown-file').click());
+for (const input of [$('source-folder'), $('markdown-file')]) {
+  input.addEventListener('change', () => {
+    const files = Array.from(input.files);
+    input.value = '';
+    importStructure(files, input.id === 'source-folder');
+  });
+}
+
+
 $('workspace-file').addEventListener('change', async event => {
   const file = event.target.files[0];
   event.target.value = '';
   if (!file) return;
+  if (markdownName(file.name)) return importStructure([file]);
   try {
     const archive = JSON.parse(await file.text());
     const incoming = archive.workspace?.maps;
@@ -6217,9 +6631,73 @@ function setSearchValue(value) {
 
 $('inherit-blog')?.addEventListener('click', () => inheritBlog?.());
 
+$('outline-nav').addEventListener('click', () => {
+  if (panelMode === 'node-search') { hideSidebar(); focusBoard(); return; }
+  menu.open = false;
+  actions.findNode();
+});
+
+function outlineResults(term) {
+  const index = new Map(map.nodes.map(node => [node.id, node]));
+  const parent = new Map(), calls = [], callers = [];
+  for (const edge of map.edges) {
+    if (edge.branch) parent.set(edge.to, edge.from);
+    if (edge.relation !== 'call') continue;
+    if (edge.from === selected) calls.push(index.get(edge.to));
+    if (edge.to === selected) callers.push(index.get(edge.from));
+  }
+  function list(name, entries, nested = false) {
+    if (!entries.length) return;
+    addHeading(sidebar, name + ' · ' + entries.length, 'h3');
+    for (const node of entries) {
+      if (!node) continue;
+      const button = actionButton(labelOf(node), () => {
+        if (innerWidth < 940) hideSidebar();
+        clearMultiple();
+        shownComment = null;
+        selected = node.id;
+        activeEdge = null;
+        if (panelMode === 'node-search') setSearchValue('');
+        render();
+        view.scale = Math.max(view.scale, .86);
+        centerNode(node);
+        focusBoard();
+      });
+      button.className = 'map-search-result';
+      if (nested) {
+        let depth = 0, id = node.id;
+        while (parent.has(id) && depth < 8) { depth++; id = parent.get(id); }
+        button.style.paddingLeft = (10 + depth * 14) + 'px';
+      }
+      if (node.id === selected) button.setAttribute('aria-current', 'true');
+      if (node.sourceLocation && (!nested || node.sourceLocation.includes(':'))) addHeading(button, node.sourceLocation, 'small');
+      sidebar.append(button);
+    }
+  }
+  if (!term) {
+    const current = index.get(selected);
+    if (map.focusCalls && !current) addHeading(sidebar, '选中函数可查看调用方与被调用方。', 'p');
+    if (current && (calls.length || callers.length)) {
+      addHeading(sidebar, labelOf(current));
+      list('调用', calls);
+      list('被调用于', callers);
+    }
+    list('项目结构', map.nodes, true);
+  } else {
+    const matches = map.nodes.filter(node => [node.title, node.sourceLocation, node.content?.code?.text, node.content?.note]
+      .some(text => typeof text === 'string' && text.toLowerCase().includes(term)));
+    if (matches.length) list('搜索结果', matches);
+    else addHeading(sidebar, '没有匹配的节点', 'p');
+  }
+  sidebar.scrollTop = 0;
+  showSidebarPanel(true);
+}
+
+
 function refreshNodeSearch() {
   const term = search.value.trim().toLowerCase();
   sidebar.replaceChildren();
+  if (map.outline) { search.placeholder = '查找节点、文件或函数'; outlineResults(term); return; }
   const matches = term ? map.nodes.filter(node => node.title?.toLowerCase().includes(term)) : [];
   for (const node of matches.slice(0, 30)) {
     const button = actionButton(labelOf(node), () => {
@@ -6245,6 +6723,7 @@ function showSidebarPanel(visible) {
 function sidebarContent(mode) {
   if (mode !== 'content') sourceNode = null;
   panelMode = mode;
+  $('outline-nav').setAttribute('aria-expanded', String(mode === 'node-search'));
   trackExcerpt = null;
   searchForm.dataset.mode = mode;
   search.removeAttribute('placeholder');
@@ -6260,6 +6739,7 @@ function hideSidebar(clearSearch = true) {
   imageSearch?.abort();
   imageSearch = null;
   panelMode = sourceNode = null;
+  $('outline-nav').setAttribute('aria-expanded', 'false');
   blogSearchRefresh = blogSearchSubmit = inheritBlog = null;
   trackExcerpt = null;
   sidebar.hidden = true;
@@ -8197,6 +8677,9 @@ board.addEventListener('drop', async event => {
   event.preventDefault();
   finishEdit();
   const transfer = event.dataTransfer;
+  if (transfer.files.length === 1 && markdownName(transfer.files[0].name)) {
+    return importStructure([transfer.files[0]]);
+  }
   const point = worldPoint(event);
   const mapId = map.id;
   const owner = photoDropOwner(point);

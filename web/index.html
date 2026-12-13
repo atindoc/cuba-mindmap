@@ -103,7 +103,10 @@
               </div>
             </div>
           </div>
-          <input id="workspace-file" type="file" accept=".cuba,.json,application/json" hidden>
+          <input id="workspace-file" type="file" accept=".cuba,.json,application/json,.md,.markdown,text/markdown" hidden>
+          <input id="markdown-file" type="file" accept=".md,.markdown,text/markdown" hidden>
+          <input id="source-folder" type="file" webkitdirectory multiple hidden>
+          <button id="import-outline"><span data-icon="upload"></span>导入文档或代码库</button>
           <button id="selection-menu" aria-expanded="false" aria-controls="selection-choices"><span data-icon="select"></span>框选</button>
           <div id="selection-choices" hidden><button id="select-box" aria-pressed="false"><span data-icon="select"></span>框选</button><button id="select-lasso" aria-pressed="false"><span data-icon="lasso"></span>套索</button></div>
           <button id="organize"><span data-icon="tidy"></span>一键整理</button>
@@ -134,6 +137,7 @@
       </div>
       <div id="workbench-panel" hidden></div>
     </div>
+    <button id="outline-nav" type="button" hidden aria-controls="sidebar-body"><span data-icon="classicMenu"></span>结构导航</button>
     <div id="branch-direction" hidden>
       <button id="branch-left" aria-label="从左侧添加分支" title="分支向左 (←)" data-icon="branchLeft"></button>
       <button id="branch-right" aria-label="从右侧添加分支" title="分支向右 (→)" data-icon="branchRight"></button>
@@ -162,6 +166,20 @@
     <textarea id="sticky-input" aria-label="便签内容" spellcheck="false"></textarea>
     <button id="sticky-save" type="button" title="保存便签（Ctrl+S）">保存</button>
   </section>
+  <dialog id="import-dialog" aria-labelledby="import-heading">
+    <form method="dialog" class="dialog-heading">
+      <h1 id="import-heading">导入为新脑图</h1>
+      <button class="icon-button" aria-label="关闭" data-icon="close"></button>
+    </form>
+    <button id="choose-document" class="import-choice" type="button">
+      <span data-icon="paper"></span><span><strong>Markdown 文档</strong><small>按标题和列表分层，保留正文、表格、链接和代码块</small></span>
+    </button>
+    <button id="choose-folder" class="import-choice" type="button">
+      <span data-icon="folder"></span><span><strong>代码库文件夹</strong><small>实线表示目录和函数归属，虚线从调用方指向被调用方</small></span>
+    </button>
+    <p>文件仅在浏览器内解析。调用关系由静态分析推断，可能不完整。</p>
+    <output id="import-status" role="status"></output>
+  </dialog>
   <dialog id="sticky-confirm" aria-labelledby="sticky-confirm-title">
     <h2 id="sticky-confirm-title">保存便签？</h2>
     <p>这张便签有未保存的修改。</p>
