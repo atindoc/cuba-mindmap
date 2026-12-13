@@ -87,8 +87,10 @@
       <details id="menu" class="menu">
         <summary id="main-menu-trigger" class="icon-button" aria-label="菜单" title="菜单" data-icon="more"></summary>
         <div class="menu-items" role="group" aria-label="画布操作">
-          <button id="new-map"><span data-icon="plus"></span>新建脑图</button>
-          <button id="projects" aria-expanded="false" aria-controls="project-list"><span data-icon="folder"></span>脑图项目</button>
+          <div class="project-switcher">
+            <button id="projects" aria-expanded="false" aria-controls="project-list"><span id="project-icon" data-icon="mindmap"></span><span id="project-label">新建脑图</span></button>
+            <button id="new-map" title="新建脑图" aria-label="新建脑图"><span data-icon="plus"></span></button>
+          </div>
           <div id="project-list" hidden>
             <div id="project-maps"></div>
             <button id="project-group-create" type="button"><span data-icon="plus"></span>新建分组</button>
