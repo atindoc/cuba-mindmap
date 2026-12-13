@@ -1393,7 +1393,10 @@ body[data-theme="brutalist"] {
     box-shadow: 3px 3px var(--ink);
   }
   & #main-menu-trigger { background: var(--ui-active); }
-  & #search-form #search { border-bottom: 6px solid var(--ink); }
+  & #search-form #search {
+    border-bottom: 2px solid #a3a3a3; border-radius: 0 0 2px 2px;
+  }
+  & #search-form #search:focus { border-bottom-color: #000; }
   & #branch-direction button svg { color: var(--ink); width: 20px; height: 20px; }
   & #workbench-toggle:active::before { translate: 2px 2px; box-shadow: none; }
   & #undo { background: #80d8b0; }
