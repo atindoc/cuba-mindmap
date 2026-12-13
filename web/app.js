@@ -247,7 +247,6 @@ function clearMultiple() {
 }
 let selectionMode = false;
 let menuSelection = false;
-let focusMode = false;
 let focusModeNode = null;
 let visibleNodes = null;
 const SELECTION_TOOL = 'cuba.selection.tool';
@@ -303,6 +302,7 @@ function replay(redo = false) {
   workspace.maps = JSON.parse(previous.maps);
   workspace.current = previous.current;
   map = workspace.maps.find(item => item.id === previous.current) ?? workspace.maps[0];
+  if (!sameProject) focusModeNode = null;
   selected = activeEdge = clickAnchor = null;
   clearMultiple();
   setSelectionMode(false);
@@ -1199,7 +1199,7 @@ function planConnectionGuide(edge) {
 }
 
 function edgeGeometry(edge, preview = false) {
-  if (!isVisible(edge.from) || !isVisible(edge.to) || (!preview && focusMode && edge.to === focusModeNode)) return null;
+  if (!isVisible(edge.from) || !isVisible(edge.to) || (!preview && edge.to === focusModeNode)) return null;
   if (photoOwner(byId(edge.from)) || photoOwner(byId(edge.to))) return null;
   const from = nodes.get(edge.from), to = nodes.get(edge.to);
   if (!from || !to) return null;
@@ -2530,9 +2530,9 @@ function isVisible(id) {
 }
 
 function updateFocusView() {
-  const selection = byId(selected);
-  const root = focusMode && (photoOwner(selection) ?? selection ?? byId(focusModeNode) ?? defaultMapNode());
+  const root = byId(focusModeNode);
   focusModeNode = root?.id ?? null;
+  $('focus-mode').setAttribute('aria-pressed', String(Boolean(root)));
   let next = null;
   if (root) {
     const outgoing = new Map();
@@ -2543,6 +2543,11 @@ function updateFocusView() {
     next = new Set([root.id]);
     for (const id of next) for (const child of outgoing.get(id) ?? []) {
       if (!photoOwner(byId(child))) next.add(child);
+    }
+    // Keep selected cards outside the branch available for editing or refocusing.
+    for (const id of [selected, ...multiple]) {
+      const node = byId(id);
+      if (node) next.add((photoOwner(node) ?? node).id);
     }
     for (const node of map.nodes) if (next.has(photoOwner(node)?.id)) next.add(node.id);
   }
@@ -4920,10 +4925,6 @@ function pasteNodes(point) {
   const pasted = snapshot.selectedIds.map(id => ids.get(id));
   selected = pasted.length === 1 ? pasted[0] : null;
   if (pasted.length > 1) for (const id of pasted) multiple.add(id);
-  if (focusMode && pasted.length > 1) {
-    const incoming = new Set(snapshot.edges.filter(edge => ids.has(edge.from)).map(edge => edge.to));
-    focusModeNode = ids.get(snapshot.selectedIds.find(id => !incoming.has(id))) ?? pasted[0];
-  }
   persist();
   render();
 }
@@ -5330,8 +5331,10 @@ $('organize').addEventListener('click', organizeCurrentMap);
 
 function toggleZenMode() {
   finishEdit();
-  focusMode = !focusMode;
-  $('focus-mode').setAttribute('aria-pressed', String(focusMode));
+  const selection = byId(selected);
+  const target = photoOwner(selection) ?? selection;
+  if (!focusModeNode) focusModeNode = (target ?? defaultMapNode())?.id ?? null;
+  else focusModeNode = target && target.id !== focusModeNode ? target.id : null;
   menu.open = false;
   clearMultiple();
   activeEdge = branchLink = returningBranch = null;
@@ -5930,7 +5933,7 @@ function currentCamera() {
   return {
     x: (viewport.width / 2 - view.x) / view.scale,
     y: (viewport.height / 2 - view.y) / view.scale,
-    scale: view.scale, selected, zen: focusMode, zenNode: focusModeNode,
+    scale: view.scale, selected, zen: focusModeNode !== null, zenNode: focusModeNode,
   };
 }
 function exportProject(extension) {
@@ -5982,10 +5985,10 @@ $('workspace-file').addEventListener('change', async event => {
     switchMap(first, true);
     const camera = archive.camera;
     if (camera && [camera.x, camera.y, camera.scale].every(Number.isFinite)) {
-      focusMode = camera.zen === true;
-      focusModeNode = byId(camera.zenNode)?.id ?? null;
-      selected = byId(camera.selected)?.id ?? null;
-      $('focus-mode').setAttribute('aria-pressed', String(focusMode));
+      const selection = byId(camera.selected);
+      const target = byId(camera.zenNode) ?? photoOwner(selection) ?? selection ?? defaultMapNode();
+      focusModeNode = camera.zen === true ? target?.id ?? null : null;
+      selected = selection?.id ?? null;
       view.scale = zoomScale(camera.scale);
       view.x = viewport.width / 2 - camera.x * view.scale;
       view.y = viewport.height / 2 - camera.y * view.scale;
