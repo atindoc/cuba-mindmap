@@ -1533,7 +1533,7 @@ button[aria-busy="true"]::before {
   visibility: hidden;
 }
 #board :is(.media-tools:not(.crop-inline-tools) button, .page-link) {
-  border-radius: 50%;
+  border-radius: 0;
   color: color-mix(in srgb, var(--ink) 60%, transparent);
   &:is(:hover, :focus-visible) {
     color: var(--ink);
