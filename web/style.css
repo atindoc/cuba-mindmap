@@ -1324,7 +1324,7 @@ body[data-theme="macintosh"] {
   --ui-weight: 500;
   --ui-action: #fff;
   --ui-stripes: repeating-linear-gradient(#222223 0 1px, #fff 1px 3px);
-  --ui-grip: var(--ui-stripes) center / 9px 45px no-repeat white;
+  --ui-grip: #858581;
 }
 body[data-theme]:is([data-theme="brutalist"], [data-theme="macintosh"]) {
   & :is(.toolbar, #sidebar, #workbench, dialog, .media-tools) {
@@ -1395,11 +1395,11 @@ body[data-theme="brutalist"] {
   & :is(#main-menu-trigger, #management-trigger) { background: var(--ui-active); }
   & .search-field {
     display: flex; position: relative; flex: 1; min-width: 0; align-self: stretch;
-    border-bottom: 2px solid #77736a; cursor: text;
+    border-bottom: 3px solid #77736a; cursor: text;
   }
   & .search-field:focus-within { border-color: var(--ink); }
   & .search-field::after {
-    content: ""; position: absolute; right: 0; bottom: -2px;
+    content: ""; position: absolute; right: 0; bottom: -3px;
     width: 8px; height: 8px; border: var(--ui-border);
     background: #ffbd39; box-shadow: var(--ui-key-shadow);
   }
@@ -1436,8 +1436,36 @@ body[data-theme="brutalist"] {
   & .dialog-heading h1 { background: #ffbd39; padding: 2px 7px; }
 }
 body[data-theme="macintosh"] {
-  & #workbench-toggle:hover::before { filter: invert(1); }
-  & #search:focus { border-bottom-width: 2px; }
+  & #search-form #search { border-bottom-width: 3px; }
+  & #projects .map-icon { background: transparent; color: inherit; border: none; width: 18px; height: 18px; }
+  & #workbench {
+    --workbench-tools-width: 90px;
+    --workbench-row: 38px;
+    --workbench-row-gap: 6px;
+    --ui-active: #f1f1ee;
+    --ui-active-text: var(--ink);
+    --panel-left: calc(var(--workbench-tools-left) + var(--workbench-tools-width) + 12px);
+  }
+  & #workbench-toggle[aria-expanded] { transform: none; transition: none; }
+  & #workbench-toggle[aria-expanded]::before {
+    width: 5px; height: 48px; border: none; border-radius: 3px; box-shadow: none;
+  }
+  & #workbench-tools { padding: 7px; }
+  & #workbench-tools button { gap: 9px; padding-inline: 9px; }
+  & #workbench-panel {
+    left: var(--panel-left); width: min(256px, calc(100vw - var(--panel-left) - 18px));
+    padding: 12px; gap: 14px;
+  }
+  & #workbench-panel .workbench-choices:not(.workbench-colors, .workbench-width) { gap: 8px; }
+  & #workbench-panel .workbench-shapes {
+    grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+  }
+  & #workbench-panel .workbench-shapes button {
+    padding: 9px 2px; gap: 6px; white-space: nowrap;
+  }
+  & #workbench :is(#workbench-tools, #workbench-panel) button[aria-pressed="true"]:not(.workbench-swatch) {
+    background: #e5e5e1; color: var(--ink); box-shadow: inset 0 0 0 1px #aaa9a4;
+  }
   & #search-form button {
     background: white; color: var(--ink); border: var(--ui-border); box-shadow: var(--ui-shadow);
   }
@@ -1452,11 +1480,7 @@ body[data-theme="macintosh"] {
   }
   & .toolbar :is(#main-menu-trigger, #management-trigger, #undo, #redo):not(:disabled):hover,
   & .toolbar #menu[open] #main-menu-trigger { background: var(--ui-active); color: white; }
-  & .menu-items { left: -1px; padding-top: 21px; }
-  & .menu-items::before {
-    content: ""; position: absolute; inset: 3px 3px auto; height: 13px;
-    background: var(--ui-stripes); pointer-events: none;
-  }
+  & .menu-items { left: -1px; }
   & .dialog-heading { background: var(--ui-stripes) left 50% / 100% 16px no-repeat; padding-bottom: 0; }
   & .dialog-heading :is(h1,button) { background: white; padding-inline: 8px; }
   & dialog::backdrop {
@@ -1465,7 +1489,6 @@ body[data-theme="macintosh"] {
   & #node-footer :is(.comment-card, #comment-preview) {
     background: white; border: var(--ui-border); border-radius: 0; box-shadow: var(--ui-shadow);
   }
-  & #workbench-panel button:is(:hover, :focus-visible, [aria-pressed="true"]) canvas { filter: invert(1); }
 }
 @media (max-width: 640px) {
   body[data-theme]:is([data-theme="brutalist"], [data-theme="macintosh"]) .toolbar { top: 11px; left: 11px; }
