@@ -88,23 +88,11 @@
         <summary id="main-menu-trigger" class="icon-button" aria-label="菜单" title="菜单" data-icon="more"></summary>
         <div class="menu-items" role="group" aria-label="画布操作">
           <div class="project-switcher">
-            <button id="projects" aria-expanded="false" aria-controls="project-list"><span id="project-icon" data-icon="folder" hidden></span><span id="project-label">新建脑图</span></button>
-            <button id="new-map" title="新建脑图" aria-label="新建脑图"><span data-icon="plus"></span></button>
+            <button id="projects" aria-expanded="false" aria-controls="project-list"><span id="project-label">未命名脑图</span></button>
           </div>
           <div id="project-list" hidden>
             <div id="project-maps"></div>
-            <div id="project-create">
-              <button id="project-map-create" type="button" title="新建独立脑图"><span class="new-mark" aria-hidden="true">M</span>新建 Map</button>
-              <button id="project-group-create" type="button"><span class="new-mark" aria-hidden="true">G</span>新建 Group</button>
-            </div>
-            <form id="project-group-form" hidden>
-              <input id="project-group-name" aria-label="分组名称" placeholder="分组名称" required maxlength="60">
-              <button type="submit">创建</button>
-              <button type="button" id="project-group-cancel">取消</button>
-            </form>
-            <div id="project-group-pane" hidden></div>
             <div class="project-actions">
-              <div id="project-delete-slot"></div>
               <button id="export-menu" type="button" aria-expanded="false" aria-controls="export-formats"><span data-icon="download"></span>导出</button>
               <button id="import-project" type="button" aria-expanded="false" aria-controls="import-formats"><span data-icon="upload"></span>导入</button>
               <button id="rename-project" type="button" aria-haspopup="dialog" aria-controls="rename-project-dialog"><span data-icon="pen"></span>重命名</button>
@@ -118,6 +106,10 @@
                 <button id="export-json" type="button">JSON (.json)</button>
                 <button id="export-cuba" type="button">Cuba 项目 (.cuba)</button>
               </div>
+            </div>
+            <div class="project-footer">
+              <button id="new-map" type="button"><span data-icon="plus"></span>新建脑图</button>
+              <div id="project-delete-slot"></div>
             </div>
           </div>
           <input id="workspace-file" type="file" accept=".cuba,.json,application/json,.md,.markdown,text/markdown" hidden>
