@@ -1393,16 +1393,11 @@ body[data-theme="brutalist"] {
   }
   & :is(#main-menu-trigger, #management-trigger) { background: var(--ui-active); }
   & .search-field {
-    display: flex; position: relative; flex: 1; min-width: 0; align-self: stretch;
+    display: flex; flex: 1; min-width: 0; align-self: stretch;
     border-bottom: 3px solid #77736a; cursor: text;
   }
   & .search-field:focus-within { border-color: var(--ink); }
-  & .search-field::after {
-    content: ""; position: absolute; right: 0; bottom: -3px;
-    width: 8px; height: 8px; border: var(--ui-border);
-    background: #ffbd39; box-shadow: var(--ui-key-shadow);
-  }
-  & #search-form #search { border-bottom: 0; padding-right: 16px; }
+  & #search-form #search { border-bottom: 0; }
   & #workbench-toggle:active::before { translate: 2px 2px; box-shadow: none; }
   & #undo { background: #80d8b0; }
   & #redo { background: #f080ad; }
