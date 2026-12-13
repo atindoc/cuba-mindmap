@@ -1406,13 +1406,20 @@ body[data-theme]:is([data-theme="brutalist"], [data-theme="macintosh"]) {
 }
 body[data-theme="brutalist"] {
   & .toolbar { gap: 9px; }
-  & :is(#main-menu-trigger, #undo, #redo) {
+  & :is(#main-menu-trigger, #undo, #redo, #search-form button) {
     border: var(--ui-border); border-radius: 0; color: var(--ink);
     box-shadow: 3px 3px var(--ink);
   }
-  & #main-menu-trigger { background: #ffbd39; }
+  & #sidebar #search-form { padding: 0; gap: 9px; min-height: 35px; border: 0; box-shadow: none; }
+  & #search {
+    align-self: stretch; padding-inline: 5px; border-radius: 0;
+    border-bottom: var(--ui-border); box-shadow: 0 3px var(--ui-action);
+  }
+  & #search:focus { box-shadow: 0 3px var(--ui-active); }
+  & #sidebar #search-form .icon-button { width: 35px; height: 35px; }
+  & #main-menu-trigger, & #search-form [type="submit"] { background: var(--ui-active); }
   & #undo { background: #80d8b0; }
-  & #redo { background: #f080ad; }
+  & #redo, & #search-close { background: #f080ad; }
   & :is(.toolbar, #search-form, #workbench-tools, .media-tools, dialog) [data-icon] svg {
     stroke-width: 2.5; stroke-linejoin: miter; stroke-linecap: square;
   }
@@ -1425,10 +1432,12 @@ body[data-theme="brutalist"] {
   & .menu-items > button:nth-of-type(4n) > [data-icon] { background: #74aaf4; }
   & #project-icon[data-icon="folder"] { background: #80d8b0; }
   & .project-switcher button, & .menu-items > button { padding-block: 5px; }
-  & .toolbar :is(#main-menu-trigger, #undo, #redo):not(:disabled):hover {
+  & .toolbar :is(#main-menu-trigger, #undo, #redo):not(:disabled):hover,
+  & #search-form button:enabled:hover {
     color: white; background: var(--ink);
   }
-  & .toolbar :is(#main-menu-trigger, #undo, #redo):not(:disabled):active {
+  & .toolbar :is(#main-menu-trigger, #undo, #redo):not(:disabled):active,
+  & #search-form button:enabled:active {
     translate: 3px 3px; box-shadow: none;
   }
   & .dialog-heading h1 { background: #ffbd39; padding: 2px 7px; }
