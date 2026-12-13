@@ -2640,11 +2640,11 @@ function layoutPhotos() {
         // reads as collected into the node, but only a shallow sliver is
         // hidden so the picture itself stays easy to read. Only the row
         // touching the card is tucked; rows stacked above keep clear.
-        const tuck = !photo.node.media?.siteIcon && !open && index === 0 ? Math.min(height * .16, anchor.height * .32) : 0;
+        const tuck = !open && index === 0 ? Math.min(height * .16, anchor.height * .32) : 0;
         const caption = open ? visibleCaptionHeight(photo) * scale : 0;
         const center = columnLeft + slots[column] / 2;
         columnLeft += slots[column] + gap;
-        const imageBottom = bottom - (open ? gap : photo.node.media?.siteIcon ? 5 : 0) + tuck;
+        const imageBottom = bottom - (open ? gap : 0) + tuck;
         const imageTop = imageBottom - height - caption;
         return { photo, open, code, previewed, center, scale, width, height, tuck, imageTop, imageBottom };
       });
