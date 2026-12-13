@@ -91,15 +91,18 @@
             <button id="projects" aria-expanded="false" aria-controls="project-list"><span id="project-label">未命名脑图</span></button>
           </div>
           <div id="project-list" hidden>
-            <div id="project-maps"></div>
+            <div id="current-project" class="project-name" aria-current="true"></div>
+            <div class="project-controls">
+              <button id="new-map" type="button"><span data-icon="plus"></span>新建脑图</button>
+              <div id="project-delete-slot"></div>
+            </div>
             <div class="project-actions">
               <button id="export-menu" type="button" aria-expanded="false" aria-controls="export-formats"><span data-icon="download"></span>导出</button>
               <button id="import-project" type="button" aria-expanded="false" aria-controls="import-formats"><span data-icon="upload"></span>导入</button>
               <button id="rename-project" type="button" aria-haspopup="dialog" aria-controls="rename-project-dialog"><span data-icon="pen"></span>重命名</button>
               <div id="import-formats" hidden>
-                <button id="choose-document" type="button">Markdown (.md)</button>
-                <button id="choose-project" type="button">Cuba 项目 (.cuba / .json)</button>
-                <button id="choose-folder" type="button">代码库文件夹</button>
+                <button id="choose-project" type="button">文件（.md / .cuba / .json）</button>
+                <button id="choose-folder" type="button">文件夹</button>
               </div>
               <div id="export-formats" hidden>
                 <button id="export-md" type="button">Markdown (.md)</button>
@@ -107,13 +110,12 @@
                 <button id="export-cuba" type="button">Cuba 项目 (.cuba)</button>
               </div>
             </div>
-            <div class="project-footer">
-              <button id="new-map" type="button"><span data-icon="plus"></span>新建脑图</button>
-              <div id="project-delete-slot"></div>
-            </div>
+            <details id="map-switcher" hidden>
+              <summary>切换脑图</summary>
+              <div id="project-maps"></div>
+            </details>
           </div>
           <input id="workspace-file" type="file" accept=".cuba,.json,application/json,.md,.markdown,text/markdown" hidden>
-          <input id="markdown-file" type="file" accept=".md,.markdown,text/markdown" hidden>
           <input id="source-folder" type="file" webkitdirectory multiple hidden>
           <button id="selection-menu" aria-expanded="false" aria-controls="selection-choices"><span data-icon="select"></span>框选</button>
           <div id="selection-choices" hidden><button id="select-box" aria-pressed="false"><span data-icon="select"></span>框选</button><button id="select-lasso" aria-pressed="false"><span data-icon="lasso"></span>套索</button></div>
@@ -128,7 +130,7 @@
               <button id="code-theme-tab" type="button" aria-controls="code-theme-list" aria-pressed="false">代码区主题</button>
             </div>
           </div>
-          <button id="shortcuts"><span data-icon="keyboard"></span>快捷键</button>
+          <button id="shortcuts"><span data-icon="command"></span>快捷键</button>
         </div>
       </details>
       <button class="icon-button" id="undo" aria-label="撤销" title="撤销" data-icon="undo"></button>

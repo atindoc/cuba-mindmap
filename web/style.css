@@ -303,12 +303,15 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 }
 #menu #projects:focus-visible { outline: 1px dashed currentColor; outline-offset: -2px; }
 #project-label { flex: 1; border-bottom: var(--ui-border, 1px solid currentColor); padding-bottom: 2px; max-width: 165px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-#projects::after {
+#projects::after, #map-switcher > summary::after {
   content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0;
   transform: rotate(45deg); margin: 0 5px 4px auto; flex-shrink: 0;
 }
-#projects[aria-expanded="true"]::after { transform: rotate(225deg); margin-bottom: -4px; }
-#project-list .project-name[aria-current="true"] {
+#projects[aria-expanded="true"]::after, #map-switcher[open] > summary::after { transform: rotate(225deg); margin-bottom: -4px; }
+#map-switcher { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
+#map-switcher > summary { display: flex; align-items: center; padding: 7px 8px; font-size: 14px; }
+#current-project {
+  padding: 7px 8px;
   background: var(--ui-active, var(--menu-hover)); color: var(--ui-active-text, var(--ink));
 }
 #project-maps { max-height: min(36dvh, 280px); overflow-y: auto; }
@@ -380,11 +383,11 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .project-actions > div { grid-column: 1 / -1; }
-.project-footer {
+.project-controls {
   display: grid; grid-template-columns: 1fr 1fr; margin-top: 4px; border-top: 1px solid var(--line);
 }
-#project-list .project-footer button { font-size: 14px; gap: 5px; white-space: nowrap; justify-content: center; }
-#project-list .project-footer svg { width: 16px; height: 16px; }
+#project-list .project-controls button { font-size: 14px; gap: 5px; white-space: nowrap; justify-content: center; }
+#project-list .project-controls svg { width: 16px; height: 16px; }
 #project-list .project-actions > button {
   justify-content: center; gap: 4px; padding-inline: 4px; font-size: 14px; white-space: nowrap;
 }
@@ -1313,7 +1316,7 @@ body[data-theme="brutalist"] {
   --ui-active-text: var(--ink);
   --ui-weight: 700;
   --ui-action: #80d8b0;
-  --ui-grip: repeating-linear-gradient(#19191b 0 2px, transparent 2px 5px) center / 7px 17px no-repeat #ffbd39;
+  --ui-grip: repeating-linear-gradient(#19191b 0 2px, transparent 2px 5px) center / 7px 17px no-repeat #80d8b0;
 }
 body[data-theme="macintosh"] {
   --ui-face: #fff;

@@ -46,7 +46,7 @@ const icons = {
   compass: '<circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8z"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.8" r=".9" fill="currentColor" stroke="none"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
-  keyboard: '<rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M6.5 9h.1m3.5 0h.1m3.6 0h.1m3.6 0h.1M6.5 12.5h.1m3.5 0h.1m3.6 0h.1m3.6 0h.1M8 15.5h8"/>',
+  command: '<path d="M9 9H6a3 3 0 1 1 3-3v12a3 3 0 1 1-3-3h12a3 3 0 1 1-3 3V6a3 3 0 1 1 3 3Z"/>',
   download: '<path d="M12 3v12m-4-4 4 4 4-4M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/>',
   upload: '<path d="M12 21V9m-4 4 4-4 4 4M5 5V4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v1"/>',
   plus: '<path d="M5 12h14m-7-7v14"/>',
@@ -5624,15 +5624,18 @@ function renderProjects() {
   pendingDelete = null;
   list.replaceChildren();
   const others = workspace.maps.filter(item => item !== map && !isBlankMap(item));
-  for (const item of [map, ...others]) {
+  const current = $('current-project');
+  current.textContent = current.title = map.title || '未命名脑图';
+  const switcher = $('map-switcher');
+  switcher.open = false;
+  switcher.hidden = !others.length;
+  for (const item of others) {
     const title = actionButton(item.title || '未命名脑图', () => {
       menu.open = false;
-      if (item !== map) switchMap(item);
-      else focusBoard();
+      switchMap(item);
     });
     title.className = 'project-name';
     title.title = item.title;
-    title.setAttribute('aria-current', String(item === map));
     list.append(title);
   }
   list.scrollTop = 0;
@@ -5782,6 +5785,7 @@ function closeFormatMenus() {
 }
 for (const [panel, button] of formatMenus) {
   $(button).addEventListener('click', () => {
+    $('map-switcher').open = false;
     const show = $(panel).hidden;
     closeFormatMenus();
     $(panel).hidden = !show;
@@ -5794,7 +5798,7 @@ function openImportOptions() {
   menu.open = true;
   $('projects').click();
   $('import-project').click();
-  $('choose-document').focus();
+  $('choose-project').focus();
 }
 const renameProjectDialog = $('rename-project-dialog');
 const projectTitleInput = $('project-title-input');
@@ -6614,15 +6618,11 @@ async function importStructure(files, folder = false) {
 }
 $('choose-project').addEventListener('click', () => $('workspace-file').click());
 $('choose-folder').addEventListener('click', () => $('source-folder').click());
-$('choose-document').addEventListener('click', () => $('markdown-file').click());
-for (const input of [$('source-folder'), $('markdown-file')]) {
-  input.addEventListener('change', () => {
-    const files = Array.from(input.files);
-    input.value = '';
-    importStructure(files, input.id === 'source-folder');
-  });
-}
-
+$('source-folder').addEventListener('change', event => {
+  const files = Array.from(event.target.files);
+  event.target.value = '';
+  importStructure(files, true);
+});
 
 $('workspace-file').addEventListener('change', async event => {
   const file = event.target.files[0];
