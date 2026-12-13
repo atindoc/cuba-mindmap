@@ -335,6 +335,7 @@ body[data-theme="metro"] #management-trigger { background: var(--focus); color: 
   display: flex; gap: 8px; align-items: center; padding: 1px 5px 1px 10px; min-height: 36px;
   border-bottom: 1px solid var(--line); color: var(--muted); background: var(--paper);
 }
+.search-field { display: contents; }
 .search-form input { flex: 1; min-width: 0; border: 0; background: none; outline-offset: 3px; }
 .search-form button { width: 27px; height: 27px; }
 #sidebar-body {
@@ -1392,10 +1393,17 @@ body[data-theme="brutalist"] {
     box-shadow: 3px 3px var(--ink);
   }
   & :is(#main-menu-trigger, #management-trigger) { background: var(--ui-active); }
-  & #search-form #search {
-    border-bottom: 2px solid #a3a3a3; border-radius: 0 0 2px 2px;
+  & .search-field {
+    display: flex; position: relative; flex: 1; min-width: 0; align-self: stretch;
+    border-bottom: 2px solid #77736a; cursor: text;
   }
-  & #search-form #search:focus { border-bottom-color: #000; }
+  & .search-field:focus-within { border-color: var(--ink); }
+  & .search-field::after {
+    content: ""; position: absolute; right: 0; bottom: -2px;
+    width: 8px; height: 8px; border: var(--ui-border);
+    background: #ffbd39; box-shadow: var(--ui-key-shadow);
+  }
+  & #search-form #search { border-bottom: 0; padding-right: 16px; }
   & #branch-direction button svg { color: var(--ink); width: 20px; height: 20px; }
   & #workbench-toggle:active::before { translate: 2px 2px; box-shadow: none; }
   & #undo { background: #80d8b0; }

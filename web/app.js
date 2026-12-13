@@ -5653,10 +5653,10 @@ function renderProjects() {
   list.scrollTop = 0;
   const slot = $('project-delete-slot');
   slot.replaceChildren();
-  const remove = actionButton('删除当前', () => {
+  const remove = actionButton('Delete', () => {
     if (pendingDelete !== map) {
       pendingDelete = map;
-      remove.lastChild.textContent = '确认删除';
+      remove.lastChild.textContent = 'Confirm';
       return;
     }
     finishEdit();
