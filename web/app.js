@@ -6047,24 +6047,8 @@ function packSelection() {
   } else arrangePack(members, center, map.nodes.filter(node => !memberIds.has(node.id)));
   map.nodes.push(center);
 
-  const kept = [];
-  const rewired = new Map();
-  for (const edge of map.edges) {
-    const fromInside = memberIds.has(edge.from);
-    const toInside = memberIds.has(edge.to);
-    if (fromInside === toInside) { kept.push(edge); continue; }
-    const from = fromInside ? center.id : edge.from;
-    const to = toInside ? center.id : edge.to;
-    const key = JSON.stringify([from, to]);
-    const previous = rewired.get(key);
-    if (previous) {
-      if (edge.label && !previous.labels.has(edge.label)) previous.labels.add(edge.label);
-      previous.edge.branch ||= Boolean(edge.branch);
-    } else {
-      rewired.set(key, { edge: { ...edge, from, to }, labels: new Set(edge.label ? [edge.label] : []) });
-    }
-  }
-  map.edges = kept.concat([...rewired.values()].map(({ edge, labels }) => ({ ...edge, label: [...labels].join(' · ') })));
+  // The new group replaces incoming branches from former parents outside the selection.
+  map.edges = map.edges.filter(edge => !(edge.branch && memberIds.has(edge.to) && !memberIds.has(edge.from)));
   for (const member of members) {
     const edge = connect(center.id, member.id, true);
     edge.pack = true;
