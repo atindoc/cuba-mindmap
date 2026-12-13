@@ -683,7 +683,7 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
   background: var(--canvas-paper); font: 14px/1.55 system-ui, sans-serif;
 }
 #comment-preview, .comment-card {
-  pointer-events: auto; width: 215px; padding: 8px; text-align: left;
+  pointer-events: auto; width: var(--comment-width); padding: 8px; text-align: left;
   border: 1px solid #ded6c8; border-radius: 7px; box-shadow: 0 3px 10px #49322024;
 }
 #comment-preview { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -2098,6 +2098,7 @@ function draw() {
     const rect = anchor.getBoundingClientRect();
     const origin = layer.getBoundingClientRect();
     const footer = $('node-footer');
+    footer.style.setProperty('--comment-width', item.width + 'px');
     footer.style.left = ((rect.left + rect.width / 2 - origin.left) / view.scale) + 'px';
     footer.style.top = ((rect.bottom - origin.top) / view.scale + (item.node.media ? 2 : 10)) + 'px';
   }
