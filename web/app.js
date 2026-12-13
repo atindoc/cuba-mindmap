@@ -37,7 +37,6 @@ const icons = {
   trash: '<path d="M4 6h16M9 6V3h6v3M6 6l1 14h10l1-14M10 10v6m4-6v6"/>',
   search: '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/>',
   photo: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m4 17 5-4 3 2 4-5 4 5"/>',
-  mindmap: '<path d="M2 19h9M21 5l-8 7 8 7"/>',
   minus: '<path d="M5 12h14"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   link: '<path d="m10 13 4-4m-5 7-2 2a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0m2-1 2-2a3.5 3.5 0 0 1 5 5l-4 4a3.5 3.5 0 0 1-5 0"/>',
@@ -5133,7 +5132,7 @@ function pasteNodes(point) {
 
 const actions = {
   newMap: createMap,
-  importProject: showImport,
+  importProject: openImportOptions,
   selectAll() {
     setSelectionMode(false);
     menu.open = false;
@@ -5630,12 +5629,7 @@ function currentGroup() {
 function updateProjectSwitcher() {
   const group = currentGroup();
   const label = group?.title ?? (isBlankMap(map) ? '新建脑图' : map.title);
-  const symbol = group ? 'folder' : 'mindmap';
-  const badge = $('project-icon');
-  if (badge.dataset.icon !== symbol) {
-    badge.dataset.icon = symbol;
-    badge.innerHTML = icon(symbol);
-  }
+  $('project-icon').hidden = !group;
   if ($('project-label').textContent !== label) $('project-label').textContent = label;
   $('projects').title = label;
   $('new-map').title = group ? '在「' + group.title + '」中新建脑图' : '新建独立脑图';
@@ -5666,14 +5660,14 @@ groupForm.addEventListener('submit', event => {
   renderProjects(group.id);
 });
 
-function moveProject(item, groupId) {
+function moveProject(item, groupId, openId = groupId, mode = null) {
   if (groupId) item.groupId = groupId;
   else delete item.groupId;
   persist();
-  renderProjects(groupId);
+  renderProjects(openId, mode);
 }
 
-function renderProjects(openId = null, moving = null) {
+function renderProjects(openId = null, mode = null) {
   const list = $('project-maps');
   const pane = $('project-group-pane');
   const groups = workspace.groups;
@@ -5681,55 +5675,46 @@ function renderProjects(openId = null, moving = null) {
   browsingGroupId = open?.id ?? null;
   updateProjectSwitcher();
   const projects = workspace.maps.filter(item => !isBlankMap(item));
-  if (open || moving) pendingDelete = null;
+  pendingDelete = null;
   groupForm.reset();
   groupName.setCustomValidity('');
   groupForm.hidden = true;
   $('project-group-create').hidden = false;
   list.replaceChildren();
   pane.replaceChildren();
-  pane.hidden = !open && !moving;
+  pane.hidden = !open;
+  const loose = projects.filter(item => !groups.some(group => group.id === item.groupId));
 
-  function projectRow(item) {
-    const row = document.createElement('div');
-    row.className = 'project-row';
-    const title = actionButton(item.title, () => { menu.open = false; switchMap(item); });
-    const name = document.createElement('span');
-    name.textContent = item.title;
-    title.innerHTML = icon('mindmap');
-    title.append(name);
+  function projectRow(item, transfer = null) {
+    const title = actionButton(item.title, () => {
+      if (transfer) {
+        moveProject(item, transfer === 'plus' ? open.id : null, open.id, transfer);
+        return;
+      }
+      menu.open = false;
+      switchMap(item);
+    });
     title.className = 'project-name';
     title.title = item.title;
     title.setAttribute('aria-current', String(item.id === map.id));
-    title.draggable = true;
+    title.draggable = !transfer;
     title.addEventListener('dragstart', event => {
       event.dataTransfer.effectAllowed = 'move';
       event.dataTransfer.setData('application/x-cuba-project', item.id);
     });
-    row.append(title);
-    if (groups.length) {
-      const move = actionButton('移动到分组', () => renderProjects(null, item), 'folder');
-      move.className = 'project-move';
-      row.append(move);
-    }
-    return row;
+    return title;
   }
 
   for (const group of groups) {
     const members = projects.filter(item => item.groupId === group.id);
-    const active = group === currentGroup();
     const toggle = () => renderProjects(open === group ? null : group.id);
-    const folder = actionButton(group.title, active ? () => createMap(null) : toggle);
-    if (active) {
-      folder.title = '退出分组，新建独立脑图';
-      folder.setAttribute('aria-current', 'true');
-    }
+    const folder = actionButton(group.title, toggle);
+    folder.title = group.title;
     folder.className = 'project-folder';
     folder.setAttribute('aria-expanded', String(open === group));
     folder.setAttribute('aria-controls', pane.id);
     const label = document.createElement('span');
     label.textContent = group.title;
-    if (!active) label.title = group.title;
     folder.innerHTML = icon('folder');
     folder.append(label, String(members.length));
     const browse = actionButton('查看「' + group.title + '」中的脑图', toggle, 'right');
@@ -5757,19 +5742,25 @@ function renderProjects(openId = null, moving = null) {
       const header = document.createElement('div');
       header.className = 'project-row group-header';
       header.append(actionButton('‹  ' + group.title, () => renderProjects()));
-      if (!isBlankMap(map)) {
-        const inside = map.groupId === group.id;
-        const label = inside ? '将当前脑图移出分组' : '将当前脑图移入分组';
-        const move = actionButton(label, () => moveProject(map, inside ? null : group.id), inside ? 'minus' : 'plus');
-        move.className = 'group-transfer';
-        header.append(move);
+      for (const [operation, label] of [['plus', '添加文件'], ['minus', '移除文件']]) {
+        const enabled = mode === operation;
+        const toggleMode = actionButton(label, () => {
+          renderProjects(open.id, enabled ? null : operation);
+          pane.querySelector('[data-operation="' + operation + '"]').focus({ preventScroll: true });
+        }, operation);
+        toggleMode.className = 'group-transfer';
+        toggleMode.dataset.operation = operation;
+        toggleMode.setAttribute('aria-pressed', String(enabled));
+        header.append(toggleMode);
       }
       pane.append(header);
-      const add = actionButton('新建脑图', () => createMap(group.id));
-      add.insertAdjacentHTML('afterbegin', '<span class="new-mark" aria-hidden="true">N.</span>');
-      pane.append(add, ...members.map(projectRow));
-      if (!members.length) addHeading(pane, '空分组，可将脑图拖到分组上', 'p');
-      if (!members.length) {
+      const files = mode === 'plus' ? loose : members;
+      if (mode) addHeading(pane, mode === 'plus'
+        ? (files.length ? '点击文件移入分组' : '没有可添加的独立脑图')
+        : (files.length ? '点击文件移出分组' : '没有可移出的脑图'), 'p');
+      pane.append(...files.map(item => projectRow(item, mode)));
+      if (!mode && !members.length) {
+        addHeading(pane, '空分组，点击 ＋ 添加文件', 'p');
         pane.append(actionButton('删除空分组', () => {
           for (const item of workspace.maps) if (item.groupId === open.id) delete item.groupId;
           groups.splice(groups.indexOf(open), 1);
@@ -5779,19 +5770,10 @@ function renderProjects(openId = null, moving = null) {
       }
     }
   }
-  for (const item of projects) {
-    if (!groups.some(group => group.id === item.groupId)) list.append(projectRow(item));
-  }
-  if (moving) {
-    pane.append(actionButton('‹  移动「' + moving.title + '」到', () => renderProjects(moving.groupId)));
-    if (moving.groupId) pane.append(actionButton('移出分组', () => moveProject(moving, null)));
-    for (const group of groups) {
-      if (group.id !== moving.groupId) pane.append(actionButton(group.title, () => moveProject(moving, group.id)));
-    }
-  }
+  for (const item of loose) list.append(projectRow(item, mode === 'plus' ? mode : null));
   const slot = $('project-delete-slot');
   slot.replaceChildren();
-  const remove = actionButton(pendingDelete === map.id ? 'Confirm deletion' : 'Delete this Map', () => {
+  const remove = actionButton('Delete this Map', () => {
     if (pendingDelete !== map.id) {
       pendingDelete = map.id;
       remove.lastChild.textContent = 'Confirm deletion';
@@ -5865,7 +5847,7 @@ $('selection-menu').addEventListener('click', () => {
   if (menuSelection) { closeSubmenu('selection-choices', 'selection-menu'); return; }
   closeSubmenu('theme-options', 'theme-menu');
   closeSubmenu('project-list', 'projects');
-  closeSubmenu('export-formats', 'export-menu');
+  closeFormatMenus();
   const choices = $('selection-choices');
   activateSelection(selectionTool, false, true);
   choices.hidden = false;
@@ -5874,7 +5856,7 @@ $('selection-menu').addEventListener('click', () => {
 $('projects').addEventListener('click', () => {
   closeSubmenu('theme-options', 'theme-menu');
   closeSubmenu('selection-choices', 'selection-menu');
-  closeSubmenu('export-formats', 'export-menu');
+  closeFormatMenus();
   const list = $('project-list');
   if (!list.hidden && currentGroup()) {
     createMap(null);
@@ -5933,20 +5915,29 @@ function resetMenuPanels() {
   pendingDelete = null;
   closeSubmenu('project-list', 'projects');
   closeSubmenu('selection-choices', 'selection-menu');
-  closeSubmenu('export-formats', 'export-menu');
+  closeFormatMenus();
   closeSubmenu('theme-options', 'theme-menu');
 }
-$('export-menu').addEventListener('click', () => {
-  const formats = $('export-formats');
-  if (!formats.hidden) {
-    closeSubmenu('export-formats', 'export-menu');
-    return;
-  }
-  closeSubmenu('theme-options', 'theme-menu');
-  closeSubmenu('selection-choices', 'selection-menu');
-  formats.hidden = false;
-  $('export-menu').setAttribute('aria-expanded', 'true');
-});
+const formatMenus = [['export-formats', 'export-menu'], ['import-formats', 'import-project']];
+function closeFormatMenus() {
+  for (const [panel, button] of formatMenus) closeSubmenu(panel, button);
+}
+for (const [panel, button] of formatMenus) {
+  $(button).addEventListener('click', () => {
+    const show = $(panel).hidden;
+    closeFormatMenus();
+    $(panel).hidden = !show;
+    $(button).setAttribute('aria-expanded', String(show));
+  });
+}
+function openImportOptions() {
+  finishEdit();
+  resetMenuPanels();
+  menu.open = true;
+  $('projects').click();
+  $('import-project').click();
+  $('choose-document').focus();
+}
 const renameProjectDialog = $('rename-project-dialog');
 const projectTitleInput = $('project-title-input');
 $('rename-project').addEventListener('click', () => {
@@ -5972,7 +5963,7 @@ $('other-menu')?.addEventListener('click', () => {
   openDialog('other-dialog');
 });
 menu.addEventListener('click', event => {
-  if (event.target.closest('[aria-controls]:not(#export-menu):not(#theme-menu), summary')) closeSubmenu('export-formats', 'export-menu');
+  if (!event.target.closest('.project-actions')) closeFormatMenus();
 });
 $('main-menu-trigger').addEventListener('click', resetMenuPanels);
 menu.addEventListener('toggle', () => { if (!menu.open) resetMenuPanels(); });
@@ -6002,7 +5993,6 @@ function openProjectsFolder() {
   menu.open = false;
   if (nativeBrowser) nativeBrowser.postMessage(JSON.stringify({ openProjectsFolder: true }));
 }
-$('import-project').addEventListener('click', showImport);
 $('undo').addEventListener('click', () => replay());
 $('redo').addEventListener('click', () => replay(true));
 $('shortcuts')?.addEventListener('click', () => {
@@ -6743,7 +6733,7 @@ function showImport() {
 
 function setImportBusy(busy) {
   importDialog.setAttribute('aria-busy', String(busy));
-  for (const choice of importDialog.querySelectorAll('.import-choice')) choice.disabled = busy;
+  for (const choice of $('import-formats').querySelectorAll('button')) choice.disabled = busy;
 }
 
 async function importStructure(files, folder = false) {
@@ -6784,6 +6774,7 @@ $('workspace-file').addEventListener('change', async event => {
   if (!file) return;
   if (markdownName(file.name)) return importStructure([file]);
   if (importDialog.getAttribute('aria-busy') === 'true') return;
+  showImport();
   setImportBusy(true);
   importStatus.textContent = '正在导入 ' + file.name;
   try {

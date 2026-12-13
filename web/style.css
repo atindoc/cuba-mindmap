@@ -295,33 +295,42 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 }
 .menu-items > button:hover, .menu-items > button[aria-pressed="true"], #selection-menu[aria-expanded="true"],
 #project-list button:hover, #selection-choices > button:hover, #selection-choices > button[aria-pressed="true"],
-#project-list [aria-current="true"],
 #other-menu[aria-expanded="true"], #theme-menu[aria-expanded="true"] { background: #f0e7df; }
 .project-switcher { display: flex; min-width: 0; align-items: stretch; }
-#projects { flex: 1; min-width: 0; }
+#projects { flex: 1; min-width: 0; cursor: default; }
+#board #menu #projects, #board #menu #project-list button:is([aria-current="true"],[aria-expanded="true"]):not(:hover,:focus-visible) {
+  background: transparent; color: var(--ink); box-shadow: none;
+}
+#menu #projects:focus-visible { outline: 1px dashed currentColor; outline-offset: -2px; }
 #project-label { max-width: 165px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 #new-map { width: 36px; justify-content: center; flex-shrink: 0; }
 #project-list .project-folder { flex: 1; min-width: 0; }
-#project-list .project-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#project-list .project-name svg, #project-group-pane button svg { width: 17px; height: 17px; flex-shrink: 0; }
+#project-group-pane button svg { width: 17px; height: 17px; flex-shrink: 0; }
 #project-maps { max-height: min(36dvh, 280px); overflow-y: auto; }
-#project-group-form { display: flex; align-items: center; }
-#project-group-form input { min-width: 0; flex: 1; padding: 5px; color: inherit; background: var(--surface); border: 1px solid currentColor; }
+#project-group-form { display: flex; align-items: center; gap: 4px; padding: 4px; }
+#project-group-form input {
+  min-width: 0; flex: 1; padding: 5px 3px; font: inherit; color: inherit; background: transparent;
+  border: 0; border-radius: 0; border-bottom: 1px solid currentColor;
+}
+#project-group-form input:focus { outline: none; box-shadow: inset 0 -1px currentColor; }
 #project-list #project-group-form button { width: auto; padding-inline: 5px; }
-#project-list :is(.project-move, .project-browse) { width: 30px; padding: 6px; justify-content: center; }
-#project-list :is(.project-move, .project-browse) svg, .project-folder svg { width: 17px; height: 17px; }
+#project-list .project-browse { width: 30px; padding: 6px; justify-content: center; }
+#project-list .project-browse svg, .project-folder svg { width: 17px; height: 17px; }
 .project-folder span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .project-folder.drop-target { background: var(--menu-hover); outline: 1px dashed currentColor; outline-offset: -2px; }
 #project-group-pane { max-height: min(60dvh, 440px); overflow-y: auto; overflow-wrap: anywhere; }
-#project-group-pane .group-header, #project-group-pane > button:first-child { border-bottom: 1px solid var(--line); }
+#project-group-pane .group-header { border-bottom: 1px solid var(--line); }
 #project-group-pane .group-header > button:first-child { min-width: 0; flex: 1; }
 #project-group-pane .group-transfer { width: 34px; justify-content: center; }
 .new-mark { width: 18px; font: bold 15px/1 monospace; }
-#new-map [data-icon], #project-group-pane .group-transfer svg {
-  width: 26px; height: 26px; background: var(--ui-action, var(--menu-hover)); color: var(--ink);
-  border: var(--ui-border, 1px solid currentColor); border-radius: 4px;
+#new-map .new-mark { font-size: 17px; }
+#project-group-pane .group-transfer svg { stroke-width: 2.3; }
+#menu #project-group-pane .group-transfer[aria-pressed="false"]:not(:hover) {
+  background: transparent; color: var(--ink); box-shadow: none;
 }
-#project-group-pane .group-transfer svg { padding: 3px; stroke-width: 2.5; }
+#menu #project-group-pane .group-transfer[aria-pressed="true"] {
+  background: var(--ui-active, var(--menu-hover)); color: var(--ui-active-text, var(--ink));
+}
 #project-group-pane p { margin: 10px 8px; font-size: 13px; opacity: .75; }
 .map-node .expand-branch {
   position: absolute; top: -25px; left: calc(50% - 11px); z-index: 2; width: 22px; height: 22px;
@@ -331,7 +340,7 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 .map-node .expand-branch svg { width: 14px; height: 14px; }
 .map-node .expand-branch:hover { background: var(--menu-hover); }
 .project-row { display: flex; align-items: stretch; }
-#project-list .project-name { flex: 1; min-width: 0; display: flex; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#project-list .project-name { min-width: 0; display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .map-node.main { font-size: 30px; font-weight: 725; letter-spacing: .035em; }
 .map-node:not(.editing) > span { transform: rotate(var(--lean, 0deg)); }
 .map-node.media { padding: 6px; border-radius: 8px 12px 9px 10px; background: #fffdf8; box-shadow: 2px 3px #c4b19a38; }
@@ -383,7 +392,7 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 .search-form { border-bottom: 1px solid var(--inactive-tool); }
 .search-form.has-query { border-bottom-color: var(--ink); }
 .menu-items { overflow: visible; }
-#project-list, #project-group-pane, #selection-choices, #export-formats {
+#project-list, #project-group-pane, #selection-choices {
   position: absolute; top: 40px; left: calc(100% + 6px); width: min(258px, 58vw);
   padding: 5px; background: var(--surface); border: 1px solid #ded6c8; border-radius: 8px;
   box-shadow: 2px 3px #e5ddd280;
@@ -394,9 +403,6 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
   #project-list:has(#project-group-pane:not([hidden])) > :not(#project-group-pane) { display: none; }
 }
 #selection-choices { top: 38px; width: max-content; }
-#export-formats { top: auto; bottom: 35px; width: max-content; }
-#export-formats button { display: block; width: 100%; text-align: left; padding: 7px 9px; border-radius: 5px; }
-#export-formats button:hover, #export-menu[aria-expanded="true"] { background: #f0e7df; }
 .project-actions {
   margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); display: grid; gap: 1px;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -411,12 +417,12 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 @media (max-width: 480px) {
   #project-list { left: 0; top: 100%; width: min(242px, calc(100vw - 22px)); }
 }
-#project-list #export-formats {
+#project-list :is(#export-formats, #import-formats) {
   position: static; width: auto; margin: 1px 0 2px; padding: 1px 0;
   background: transparent; border: 0; box-shadow: none;
 }
-#project-list #export-formats button { padding-left: 26px; font-size: 13px; color: var(--muted); }
-#project-list #export-formats button:hover { color: var(--ink); }
+#project-list :is(#export-formats, #import-formats) button { padding-left: 26px; font-size: 13px; color: var(--muted); }
+#project-list :is(#export-formats, #import-formats) button:hover { color: var(--ink); }
 #map-tags { position: absolute; z-index: 5; display: flex; flex-wrap: wrap; gap: 4px; max-width: min(400px, 78vw); justify-content: center; width: max-content; transform: translateX(-50%); }
 #map-tags button, #map-tags input { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 2px 7px; font-size: 12px; }
 #map-tags input { width: 98px; }
@@ -809,7 +815,7 @@ body[data-theme]:not([data-theme="cuba"]) {
   --focus: var(--theme-accent);
   --menu-hover: color-mix(in srgb, var(--theme-ink) 12%, var(--surface));
 }
-body[data-theme]:not([data-theme="cuba"]) :is(.menu-items,#project-list,#project-group-pane,#selection-choices,#theme-options,#export-formats,dialog) {
+body[data-theme]:not([data-theme="cuba"]) :is(.menu-items,#project-list,#project-group-pane,#selection-choices,#theme-options,dialog) {
   color: var(--ink); background: var(--surface); border-color: var(--line);
   box-shadow: 0 3px 10px #1714201a;
 }
@@ -1292,7 +1298,7 @@ body[data-theme="graffiti"] :is(.toolbar, #sidebar, #workbench, dialog, #map-tag
 }
 body[data-theme="graffiti"] :is(.toolbar > .icon-button, #main-menu-trigger),
 :is(body, #board)[data-theme="graffiti"] :is(
-  .menu-items, #project-list, #project-group-pane, #selection-choices, #theme-options, #export-formats, #sidebar-body,
+  .menu-items, #project-list, #project-group-pane, #selection-choices, #theme-options, #sidebar-body,
   #workbench-tools, #workbench-panel, dialog, #comment-preview) {
   background: #fffef9; border: 2px solid var(--ink);
   border-radius: 11px 24px 13px 18px / 18px 9px 21px 10px;
@@ -1425,14 +1431,12 @@ body[data-theme="brutalist"] {
   & :is(.toolbar, #search-form, #workbench-tools, .media-tools, dialog) [data-icon] svg {
     stroke-width: 2.5; stroke-linejoin: miter; stroke-linecap: square;
   }
-  & #new-map [data-icon], & #project-group-pane .group-transfer svg { border-radius: 0; border-width: 1.5px; background: #ffbd39; }
-  & #project-icon, & .menu-items > button > [data-icon] {
+  & .menu-items > button > [data-icon] {
     width: 26px; height: 26px; background: #ffbd39; border: 1.5px solid var(--ink);
   }
   & .menu-items > button:nth-of-type(3n + 2) > [data-icon] { background: #80d8b0; }
   & .menu-items > button:nth-of-type(3n) > [data-icon] { background: #f080ad; }
   & .menu-items > button:nth-of-type(4n) > [data-icon] { background: #74aaf4; }
-  & #project-icon[data-icon="folder"] { background: #80d8b0; }
   & .project-switcher button, & .menu-items > button { padding-block: 5px; }
   & .toolbar :is(#main-menu-trigger, #undo, #redo):not(:disabled):hover,
   & #search-form button:enabled:hover {
@@ -1518,15 +1522,7 @@ button[aria-busy="true"]::before {
 
 #search-form { border-bottom: 1px solid var(--muted); }
 #search-form:focus-within { box-shadow: 0 1px var(--ink); }
-#import-dialog .import-choice {
-  display: flex; align-items: center; width: 100%; gap: 15px; padding: 14px 12px;
-  border: var(--ui-border, 1px solid var(--line)); margin: 10px 0; text-align: left;
-}
-#import-dialog .import-choice:not(:disabled):hover { background: var(--ui-active, var(--menu-hover)); color: var(--ui-active-text, var(--ink)); }
-#import-dialog .import-choice svg { width: 24px; height: 24px; }
-#import-dialog small { display: block; margin-top: 4px; font-weight: 400; }
 #import-dialog p, #import-status { font-size: 13px; font-weight: 400; }
-#import-dialog[aria-busy="true"] button:disabled { opacity: .55; }
 #import-status:not(:empty) { display: block; padding: 10px; background: var(--paper); }
 #outline-nav {
   position: absolute; bottom: 18px; left: 20px; z-index: 5; padding: 7px 12px;
