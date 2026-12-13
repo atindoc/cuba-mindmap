@@ -338,7 +338,7 @@ function replay(redo = false) {
   pendingDelete = null;
   hideSidebar();
   persist(false);
-  render();
+  renderLayoutChange();
   if (!sameProject && !previous.camera) fit();
   renderProjects();
   focusBoard();
@@ -5482,6 +5482,18 @@ function nearestOpenPosition(preferred, blocked, minimum = -Infinity, maximum = 
   return end <= maximum ? end : null;
 }
 
+// Cards move immediately during layout changes. Commit their attachments in
+// the same frame before restoring the normal photo preview transitions.
+function renderLayoutChange() {
+  board.classList.add('organizing');
+  try {
+    render();
+    photoLayer.getBoundingClientRect();
+  } finally {
+    board.classList.remove('organizing');
+  }
+}
+
 function organizeMap() {
   finishEdit();
   const current = byId(selected);
@@ -5610,11 +5622,8 @@ function organizeMap() {
   }
   if (!region) selected = center.id;
   activeEdge = clickAnchor = branchLink = null;
-  board.classList.add('organizing');
-  render();
+  renderLayoutChange();
   persist();
-  photoLayer.getBoundingClientRect();
-  board.classList.remove('organizing');
   focusBoard();
 }
 
