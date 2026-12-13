@@ -3,6 +3,8 @@
    不要改 dist/、desktop.py 等本地版文件。build-web.py 只同步 icon.svg、
    theme/ 和 vendor/ 这些共享静态资源，不会覆盖本文件。 */
 const icons = {
+  tiles: '<path fill="currentColor" stroke="none" d="M2 2h9v9H2zm11 0h9v9h-9zM2 13h9v9H2zm11 0h9v9h-9z"/>',
+  classicMenu: '<path fill="currentColor" stroke="none" d="M2 4h3v3H2zm6 0h14v3H8zM2 11h3v3H2zm6 0h14v3H8zM2 18h3v3H2zm6 0h14v3H8z"/>',
   check: '<path d="m5 12 4 4 10-10"/>',
   blogRipple: '<circle cx="12" cy="12" r="2.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="5.7" opacity=".75"/><circle cx="12" cy="12" r="9.4" opacity=".36"/>',
   compassArrow: '<path d="m7 5 9 7-9 7m-2-7h11"/><circle cx="6" cy="12" r="1.2" fill="currentColor"/>',
@@ -76,7 +78,8 @@ const menu = $('menu');
 const catalog = globalThis.cubaBlogIndex ?? [];
 const themes = globalThis.cubaThemes ?? {};
 Object.assign(themes, {
-  macintosh: { ...themes.macintosh, routing: 'compact' },
+  brutalist: { ...themes.brutalist, menuIcon: 'tiles' },
+  macintosh: { ...themes.macintosh, menuIcon: 'classicMenu', routing: 'compact' },
   metro: { ...themes.metro, label: 'Metro · 城市地铁', routing: 'metro', fillOpacity: 1,
     fill: ['#f5c3c3', '#bcdbef', '#b5ddc8', '#f4d991', '#dcc4ed'] },
   graffiti: {
@@ -1415,7 +1418,7 @@ function applyTheme() {
   }
   document.body.dataset.theme = board.dataset.theme = id;
   const trigger = $('main-menu-trigger');
-  const menuIcon = id === 'steampunk' ? 'gear' : 'more';
+  const menuIcon = theme?.menuIcon ?? (id === 'steampunk' ? 'gear' : 'more');
   if (trigger.dataset.icon !== menuIcon) {
     trigger.dataset.icon = menuIcon;
     trigger.innerHTML = icon(menuIcon);

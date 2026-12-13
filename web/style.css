@@ -1285,3 +1285,136 @@ body[data-theme="graffiti"] #workbench-toggle::before {
   body[data-theme="graffiti"] #sidebar:not(:has(#sidebar-body:not([hidden]))) { max-width: calc(100vw - 162px); }
   body[data-theme="graffiti"] .toolbar { gap: 4px; }
 }
+
+/* Match the controls to the two square-cornered canvas themes. */
+body[data-theme="brutalist"] {
+  --ui-face: #fffdf6;
+  --ui-border: 2px solid var(--ink);
+  --ui-shadow: 4px 4px var(--ink);
+  --ui-key-shadow: 2px 2px var(--ink);
+  --ui-active: #ffbd39;
+  --ui-active-text: var(--ink);
+  --ui-weight: 700;
+  --ui-action: #80d8b0;
+  --ui-grip: repeating-linear-gradient(#19191b 0 2px, transparent 2px 5px) center / 7px 17px no-repeat #ffbd39;
+}
+body[data-theme="macintosh"] {
+  --ui-face: #fff;
+  --ui-border: 1px solid var(--ink);
+  --ui-shadow: 2px 2px var(--ink);
+  --ui-key-shadow: 1px 1px var(--ink);
+  --ui-active: #191919;
+  --ui-active-text: #fff;
+  --ui-weight: 500;
+  --ui-action: #fff;
+  --ui-stripes: repeating-linear-gradient(#222223 0 1px, #fff 1px 3px);
+  --ui-grip: var(--ui-stripes) center / 9px 45px no-repeat white;
+}
+body[data-theme]:is([data-theme="brutalist"], [data-theme="macintosh"]) {
+  & :is(.toolbar, #sidebar, #workbench, dialog, .media-tools) {
+    font-family: var(--theme-font);
+    font-weight: var(--ui-weight);
+  }
+  & :is(.menu-items, #project-list, #selection-choices, #theme-options, #search-form, #sidebar-body,
+    #workbench-tools, #workbench-panel, dialog, .media-tools) {
+    background: var(--ui-face);
+    color: var(--ink);
+    border: var(--ui-border);
+    border-radius: 0;
+    box-shadow: var(--ui-shadow);
+  }
+  & :is(.menu-items, #workbench-tools, #workbench-panel, #sidebar-body, dialog, .media-tools) button {
+    color: var(--ink);
+    border-radius: 0;
+  }
+  & :is(.menu-items, #workbench-tools, #workbench-panel, #sidebar-body, #search-form, dialog, .media-tools, #branch-direction)
+    button:not(:disabled, .workbench-swatch):is(:hover, :focus-visible, [aria-pressed="true"], [aria-expanded="true"], [aria-current="true"]) {
+    background: var(--ui-active);
+    color: var(--ui-active-text);
+    box-shadow: none;
+  }
+  & #sidebar { max-width: calc(100vw - 165px); }
+  & #search-form { padding: 0 0 0 10px; gap: 0; }
+  & #search-form:focus-within { outline: 1px solid var(--ink); outline-offset: 2px; }
+  & #search-form button { width: 36px; height: 34px; border-radius: 0; border-left: var(--ui-border); }
+  & #workbench-toggle::before {
+    width: 15px; height: 50px; border: var(--ui-border); border-radius: 0;
+    background: var(--ui-grip); box-shadow: var(--ui-key-shadow);
+  }
+  & #workbench-toggle:hover::before { filter: invert(1); }
+  & #branch-direction button, & #map-tags .map-tag, & dialog :is(.shortcut-key, .form-button, .sticky-confirm-actions button) {
+    border: var(--ui-border); border-radius: 0; color: var(--ink);
+    background: var(--ui-face); box-shadow: var(--ui-key-shadow);
+  }
+  & #branch-direction button svg { color: inherit; }
+  & #map-tags .map-tag, & dialog :is(.form-button, #sticky-confirm-save) { background: var(--ui-action); }
+  & dialog :is(input, select) { background: white; border: var(--ui-border); border-radius: 0; }
+  & dialog :is(.shortcut-label, .shortcut-hint, .shortcut-group h2) { color: var(--ink); }
+  & .shortcut-row { border-color: var(--line); }
+  & .dialog-heading { border-bottom: var(--ui-border); padding-bottom: 6px; }
+  & .toolbar > button:disabled { opacity: .58; }
+  & .toolbar { top: 18px; }
+  @media (max-width: 520px), (max-height: 520px) {
+    & .menu-items {
+      max-height: calc(100dvh - 72px); overflow: auto; overscroll-behavior: contain;
+      grid-template-columns: minmax(0, 1fr); width: min(285px, calc(100vw - 44px));
+    }
+    & .menu-items > :is(#theme-options, #project-list, #selection-choices) {
+      position: static; width: 100%; margin-block: 5px; box-shadow: none;
+    }
+  }
+}
+body[data-theme="brutalist"] {
+  & .toolbar { gap: 9px; }
+  & :is(#main-menu-trigger, #undo, #redo) {
+    border: var(--ui-border); border-radius: 0; color: var(--ink);
+    box-shadow: 3px 3px var(--ink);
+  }
+  & #main-menu-trigger { background: #ffbd39; }
+  & #undo { background: #80d8b0; }
+  & #redo { background: #f080ad; }
+  & #search-form [data-icon="search"] { background: #74aaf4; }
+  & :is(.toolbar, #search-form, #workbench-tools, .media-tools, dialog) [data-icon] svg {
+    stroke-width: 2.5; stroke-linejoin: miter; stroke-linecap: square;
+  }
+  & .menu-items > button > [data-icon] {
+    width: 26px; height: 26px; background: #ffbd39; border: 1.5px solid var(--ink);
+  }
+  & .menu-items > button:nth-of-type(3n + 2) > [data-icon] { background: #80d8b0; }
+  & .menu-items > button:nth-of-type(3n) > [data-icon] { background: #f080ad; }
+  & .menu-items > button:nth-of-type(4n) > [data-icon] { background: #74aaf4; }
+  & .menu-items > button { padding-block: 5px; }
+  & .toolbar :is(#main-menu-trigger, #undo, #redo):not(:disabled):hover {
+    color: white; background: var(--ink);
+  }
+  & .toolbar :is(#main-menu-trigger, #undo, #redo):not(:disabled):active {
+    translate: 3px 3px; box-shadow: none;
+  }
+  & .dialog-heading h1 { background: #ffbd39; padding: 2px 7px; }
+}
+body[data-theme="macintosh"] {
+  & .toolbar {
+    background: white; gap: 0; border: var(--ui-border); box-shadow: var(--ui-shadow);
+  }
+  & .toolbar > button { border-left: var(--ui-border); border-radius: 0; color: var(--ink); }
+  & #main-menu-trigger { border-radius: 0; }
+  & .toolbar :is(#main-menu-trigger, #undo, #redo):not(:disabled):hover,
+  & .toolbar #menu[open] #main-menu-trigger { background: var(--ui-active); color: white; }
+  & .menu-items { left: -1px; padding-top: 21px; }
+  & .menu-items::before {
+    content: ""; position: absolute; inset: 3px 3px auto; height: 13px;
+    background: var(--ui-stripes); pointer-events: none;
+  }
+  & .dialog-heading { background: var(--ui-stripes) left 50% / 100% 16px no-repeat; padding-bottom: 0; }
+  & .dialog-heading :is(h1,button) { background: white; padding-inline: 8px; }
+  & dialog::backdrop {
+    background: repeating-conic-gradient(#0004 0 25%, transparent 0 50%) 0 0 / 4px 4px;
+  }
+  & #node-footer :is(.comment-card, #comment-preview) {
+    background: white; border: var(--ui-border); border-radius: 0; box-shadow: var(--ui-shadow);
+  }
+  & #workbench-panel button:is(:hover, :focus-visible, [aria-pressed="true"]) canvas { filter: invert(1); }
+}
+@media (max-width: 640px) {
+  body[data-theme]:is([data-theme="brutalist"], [data-theme="macintosh"]) .toolbar { top: 11px; left: 11px; }
+}
