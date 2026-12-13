@@ -308,13 +308,6 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 #management .management-panel {
   top: auto; bottom: 0; max-height: calc(100dvh - 86px); overflow: auto;
 }
-#map-switcher > summary::after {
-  content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0;
-  transform: rotate(45deg); margin: 0 5px 4px auto; flex-shrink: 0;
-}
-#map-switcher[open] > summary::after { transform: rotate(225deg); margin-bottom: -4px; }
-#map-switcher { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
-#map-switcher > summary { display: flex; align-items: center; padding: 7px 8px; font-size: 14px; }
 #project-title-input {
   width: 100%; min-width: 0; border: 0; outline-offset: -2px;
   font: inherit; color: var(--ink); background: var(--surface);

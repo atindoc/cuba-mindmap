@@ -102,6 +102,7 @@
           <div id="project-list" class="management-panel" hidden>
             <div id="current-project" class="project-name" aria-current="true"></div>
             <input id="project-title-input" aria-label="脑图名称" maxlength="220" autocomplete="off" hidden>
+            <div id="project-maps"></div>
             <div class="project-controls">
               <button id="new-map" type="button"><span data-icon="plus"></span>新建脑图</button>
               <div id="project-delete-slot"></div>
@@ -120,10 +121,6 @@
               <button id="export-json" type="button">JSON (.json)</button>
               <button id="export-cuba" type="button">Cuba 项目 (.cuba)</button>
             </div>
-            <details id="map-switcher" hidden>
-              <summary>切换脑图</summary>
-              <div id="project-maps"></div>
-            </details>
           </div>
           <input id="workspace-file" type="file" accept=".cuba,.json,application/json,.md,.markdown,text/markdown" hidden>
           <input id="source-folder" type="file" webkitdirectory multiple hidden>

@@ -5639,9 +5639,6 @@ function renderProjects() {
   const others = workspace.maps.filter(item => item !== map && !isBlankMap(item));
   const current = $('current-project');
   current.textContent = current.title = map.title || '未命名脑图';
-  const switcher = $('map-switcher');
-  switcher.open = false;
-  switcher.hidden = !others.length;
   for (const item of others) {
     const title = actionButton(item.title || '未命名脑图', () => {
       closeMenus();
@@ -5775,14 +5772,10 @@ for (const button of formatButtons) {
     const panel = $(button.getAttribute('aria-controls'));
     const show = panel.hidden;
     closeFormats();
-    $('map-switcher').open = false;
     panel.hidden = !show;
     button.setAttribute('aria-expanded', String(show));
   });
 }
-$('map-switcher').addEventListener('toggle', () => {
-  if ($('map-switcher').open) closeFormats();
-});
 function resetManagement() {
   closeFormats();
   pendingDelete = null;
