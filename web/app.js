@@ -2829,6 +2829,9 @@ function render() {
     positionNode(item, edit?.id === node.id ? edit.input.value : undefined);
   }
   for (const edge of map.edges) if (edge.routeGuide === undefined) planConnectionGuide(edge);
+  const projectName = map.title || '未命名脑图';
+  $('current-project').textContent = projectName;
+  $('projects').title = '脑图管理 · ' + projectName;
   document.title = map.title + ' · ' + (onlineEdition ? 'Cuba 在线版' : 'Cuba');
   renderTags();
   historyButtons();
@@ -5637,8 +5640,6 @@ function renderProjects() {
   pendingDelete = null;
   list.replaceChildren();
   const others = workspace.maps.filter(item => item !== map && !isBlankMap(item));
-  const current = $('current-project');
-  current.textContent = current.title = map.title || '未命名脑图';
   for (const item of others) {
     const title = actionButton(item.title || '未命名脑图', () => {
       closeMenus();
@@ -5808,7 +5809,6 @@ $('rename-project').addEventListener('click', () => {
   closeFormats();
   renamingMap = map;
   projectTitleInput.value = map.title;
-  $('current-project').hidden = true;
   projectTitleInput.hidden = false;
   projectTitleInput.focus();
   projectTitleInput.select();
@@ -5818,12 +5818,9 @@ function finishRename(save) {
   const target = renamingMap;
   renamingMap = null;
   projectTitleInput.hidden = true;
-  const current = $('current-project');
-  current.hidden = false;
   const title = projectTitleInput.value.trim();
   if (!save || target !== map || !title || title === map.title) return;
   map.title = title;
-  current.textContent = current.title = title;
   $('project-delete-slot').querySelector('button').title = '删除当前脑图 · ' + title;
   persist();
   render();
