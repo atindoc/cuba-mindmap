@@ -5888,6 +5888,7 @@ $('rename-project').addEventListener('click', () => {
   projectTitleInput.hidden = false;
   projectTitleInput.focus();
   projectTitleInput.select();
+  projectTitleInput.scrollLeft = 0;
 });
 function finishRename(save) {
   if (!renamingMap) return;

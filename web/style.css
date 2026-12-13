@@ -314,19 +314,24 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 #management .management-panel {
   top: auto; bottom: 0; max-height: calc(100dvh - 86px); overflow: auto;
 }
-#projects { min-width: 0; }
+#management { --map-icon-size: 26px; }
+#projects, #project-title-input { grid-area: 1 / 1; min-width: 0; }
+#management:has(#project-title-input:not([hidden])) #projects { pointer-events: none; }
+#management:has(#project-title-input:not([hidden])) #current-project { visibility: hidden; }
 #management #projects[aria-expanded="true"]:not(:hover, :focus-visible) { background: transparent; color: var(--ink); }
 body[data-theme="metro"] #management-trigger { background: var(--focus); color: white; border-radius: 0; }
 #projects .map-icon {
-  display: grid; place-items: center; flex: none; width: 26px; height: 26px;
+  display: grid; place-items: center; flex: none; width: var(--map-icon-size); height: var(--map-icon-size);
   background: #74aaf4; color: #19191b; border: var(--ui-border, 1px solid currentColor);
 }
 #projects .map-icon svg { width: 20px; height: 20px; stroke-width: 2; }
 #current-project { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #project-title-input {
-  width: 100%; min-width: 0; border: 0; outline-offset: -2px;
-  font: inherit; color: var(--ink); background: var(--surface);
-  padding: 7px 8px;
+  /* Share the title row without nesting an input inside the menu button. */
+  margin-inline: calc(8px + var(--map-icon-size) + 8px) 8px;
+  justify-self: stretch; align-self: center; z-index: 1;
+  padding: 0; border: 0; outline: none; background: transparent;
+  color: var(--ink); font: inherit; user-select: text;
 }
 #project-maps { max-height: min(36dvh, 280px); overflow-y: auto; }
 #project-list .project-name { min-width: 0; display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -1436,7 +1441,8 @@ body[data-theme="brutalist"] {
 }
 body[data-theme="macintosh"] {
   & #search-form #search { border-bottom-width: 3px; }
-  & #projects .map-icon { background: transparent; color: inherit; border: none; width: 18px; height: 18px; }
+  & #management { --map-icon-size: 18px; }
+  & #projects .map-icon { background: transparent; color: inherit; border: none; }
   & #workbench {
     --workbench-tools-width: 90px;
     --workbench-row: 38px;
