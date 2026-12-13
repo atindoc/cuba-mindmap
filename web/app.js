@@ -37,7 +37,8 @@ const icons = {
   trash: '<path d="M4 6h16M9 6V3h6v3M6 6l1 14h10l1-14M10 10v6m4-6v6"/>',
   search: '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/>',
   photo: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m4 17 5-4 3 2 4-5 4 5"/>',
-  mindmap: '<rect x="2" y="9" width="7" height="6" rx="1.5"/><path d="M9 12h4m3-7h-3v14h3"/><rect x="16" y="2.5" width="6" height="5" rx="1"/><rect x="16" y="16.5" width="6" height="5" rx="1"/>',
+  mindmap: '<path d="M2 19h9M21 5l-8 7 8 7"/>',
+  minus: '<path d="M5 12h14"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   link: '<path d="m10 13 4-4m-5 7-2 2a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0m2-1 2-2a3.5 3.5 0 0 1 5 5l-4 4a3.5 3.5 0 0 1-5 0"/>',
   book: '<path d="M12 6c-2-2-5-2-9-1v14c4-1 7-1 9 1 2-2 5-2 9-1V5c-4-1-7-1-9 1zm0 0v14"/>',
@@ -123,6 +124,7 @@ const keys = {
   lasso: { label: '套索', bind: 'L' },
   sticky: { label: '新建便签', bind: 'W' },
   toCode: { label: '转换为代码块', bind: String.fromCharCode(96) },
+  selectAll: { label: '全选可见节点', bind: 'Ctrl+A' },
   copy: { label: '复制节点', bind: 'Ctrl+C' },
   cut: { label: '剪切知识点', bind: 'Ctrl+X' },
   paste: { label: '粘贴知识点', bind: 'Ctrl+V' },
@@ -2195,14 +2197,15 @@ function branchArrowPoint(node, side) {
   const item = nodes.get(node.id);
   const { width } = item ?? measure(node);
   const scale = nodeFeedback.get(item)?.current ?? 1;
-  const x = node.x + side * (width * scale / 2 + 18 / view.scale);
+  const unit = 1 / Math.max(1, view.scale);
+  const x = node.x + side * (width * scale / 2 + 18 * unit);
   const collides = map.edges.some(edge => {
     if (edge.from !== node.id && edge.to !== node.id) return false;
     const route = edgeGeometry(edge);
-    return route?.samples.some(point => Math.abs(point.x - x) * view.scale < 13 &&
-      Math.abs(point.y - node.y) * view.scale < 11);
+    return route?.samples.some(point => Math.abs(point.x - x) < 13 * unit &&
+      Math.abs(point.y - node.y) < 11 * unit);
   });
-  return { x, y: node.y + (collides ? 19 / view.scale : 0) };
+  return { x, y: node.y + (collides ? 19 * unit : 0) };
 }
 
 function setBranchDirection(side, startLink = false) {
@@ -2429,6 +2432,8 @@ function drawBranchDirection() {
   choices.hidden = !item || !isVisible(root.id) || Boolean(edit || selectionMode || cropEdit ||
     photoOwner(root) || item.element.dataset.imagePending || drag?.moved || multiple.size);
   if (choices.hidden) return;
+  const zoom = Math.min(1, view.scale);
+  choices.style.transform = 'scale(' + zoom + ')';
   for (const [id, side, action] of [['branch-left', -1, 'branchLeft'], ['branch-right', 1, 'branchRight']]) {
     const button = $(id);
     const theme = selectedTheme();
@@ -2442,8 +2447,8 @@ function drawBranchDirection() {
     const linking = branchLink?.from === root.id && branchLink.side === side;
     const rest = branchArrowPoint(root, side);
     button.hidden = false;
-    button.style.left = view.x + rest.x * view.scale + 'px';
-    button.style.top = view.y + rest.y * view.scale + 'px';
+    button.style.left = (view.x + rest.x * view.scale) / zoom + 'px';
+    button.style.top = (view.y + rest.y * view.scale) / zoom + 'px';
     button.setAttribute('aria-pressed', String(linking));
     button.classList.toggle('arrow-in-flight', moving?.from === root.id && moving.side === side);
     button.setAttribute('aria-label', linking ? '取消连线' : (side === -1 ? '从左侧添加分支' : '从右侧添加分支'));
@@ -4937,7 +4942,7 @@ const keyGroups = [
   { title: '项目', actions: ['newMap', 'importProject', 'save', 'openFolder'] },
   { title: '画布', actions: ['organize', 'fold', 'zen', 'branchLeft', 'branchRight', 'lasso'] },
   { title: '节点', actions: ['edit', 'child', 'sticky', 'toCode', 'parent', 'source', 'comment', 'search', 'findNode'] },
-  { title: '编辑', actions: ['copy', 'cut', 'paste', 'remove'] },
+  { title: '编辑', actions: ['selectAll', 'copy', 'cut', 'paste', 'remove'] },
 ];
 function drawShortcuts() {
   const list = $('key-list');
@@ -5128,7 +5133,18 @@ function pasteNodes(point) {
 
 const actions = {
   newMap: createMap,
-  importProject,
+  importProject: showImport,
+  selectAll() {
+    setSelectionMode(false);
+    menu.open = false;
+    selected = activeEdge = clickAnchor = branchLink = returningBranch = null;
+    clearMultiple();
+    for (const node of map.nodes) {
+      if (isVisible(node.id) && !photoOwner(node)) multiple.add(node.id);
+    }
+    render();
+    focusBoard();
+  },
   save: () => exportProject('cuba'),
   openFolder: openProjectsFolder,
   organize: organizeCurrentMap,
@@ -5360,9 +5376,11 @@ document.addEventListener('keydown', event => {
     return;
   }
   const action = Object.keys(actions).find(name => keyFor(name) === combination) ??
+    (combination === 'Meta+A' && keyFor('selectAll') === 'Ctrl+A' ? 'selectAll' : null) ??
     (combination === 'Backspace' && (isInkNode(byId(selected)) || [...multiple].some(id => isInkNode(byId(id)))) ? 'remove' : null) ??
     (combination === 'Delete' ? 'remove' : combination === 'Meta+C' && keyFor('copy') === 'Ctrl+C' ? 'copy' : null);
   if (!action) return;
+  if (action === 'selectAll' && (event.target.isContentEditable || cropEdit || event.target.closest?.('#sidebar'))) return;
   if (action === 'child' && combination === 'Tab' && document.activeElement !== board) return;
   if ((action === 'copy' || action === 'cut') &&
       (document.activeElement !== board || (!selected && !multiple.size))) return;
@@ -5736,14 +5754,21 @@ function renderProjects(openId = null, moving = null) {
     row.append(folder, browse);
     list.append(row);
     if (group === open) {
-      pane.append(actionButton('‹  ' + group.title, () => renderProjects()));
+      const header = document.createElement('div');
+      header.className = 'project-row group-header';
+      header.append(actionButton('‹  ' + group.title, () => renderProjects()));
+      if (!isBlankMap(map)) {
+        const inside = map.groupId === group.id;
+        const label = inside ? '将当前脑图移出分组' : '将当前脑图移入分组';
+        const move = actionButton(label, () => moveProject(map, inside ? null : group.id), inside ? 'minus' : 'plus');
+        move.className = 'group-transfer';
+        header.append(move);
+      }
+      pane.append(header);
       const add = actionButton('新建脑图', () => createMap(group.id));
-      add.insertAdjacentHTML('afterbegin', icon('plus'));
+      add.insertAdjacentHTML('afterbegin', '<span class="new-mark" aria-hidden="true">N.</span>');
       pane.append(add, ...members.map(projectRow));
       if (!members.length) addHeading(pane, '空分组，可将脑图拖到分组上', 'p');
-      if (!isBlankMap(map) && map.groupId !== open.id) {
-        pane.append(actionButton('移入当前脑图', () => moveProject(map, open.id)));
-      }
       if (!members.length) {
         pane.append(actionButton('删除空分组', () => {
           for (const item of workspace.maps) if (item.groupId === open.id) delete item.groupId;
@@ -5766,11 +5791,10 @@ function renderProjects(openId = null, moving = null) {
   }
   const slot = $('project-delete-slot');
   slot.replaceChildren();
-  const remove = actionButton(pendingDelete === map.id ? '确认删除当前脑图' : '删除当前脑图', () => {
+  const remove = actionButton(pendingDelete === map.id ? 'Confirm deletion' : 'Delete this Map', () => {
     if (pendingDelete !== map.id) {
       pendingDelete = map.id;
-      renderProjects();
-      $('project-list').querySelector('.project-delete')?.focus();
+      remove.lastChild.textContent = 'Confirm deletion';
       return;
     }
     finishEdit();
@@ -5978,11 +6002,7 @@ function openProjectsFolder() {
   menu.open = false;
   if (nativeBrowser) nativeBrowser.postMessage(JSON.stringify({ openProjectsFolder: true }));
 }
-function importProject() {
-  menu.open = false;
-  $('workspace-file').click();
-}
-$('import-project').addEventListener('click', importProject);
+$('import-project').addEventListener('click', showImport);
 $('undo').addEventListener('click', () => replay());
 $('redo').addEventListener('click', () => replay(true));
 $('shortcuts')?.addEventListener('click', () => {
@@ -6721,12 +6741,15 @@ function showImport() {
   if (!importDialog.open) importDialog.showModal();
 }
 
+function setImportBusy(busy) {
+  importDialog.setAttribute('aria-busy', String(busy));
+  for (const choice of importDialog.querySelectorAll('.import-choice')) choice.disabled = busy;
+}
+
 async function importStructure(files, folder = false) {
   if (!files.length || importDialog.getAttribute('aria-busy') === 'true') return;
   showImport();
-  importDialog.setAttribute('aria-busy', 'true');
-  const choices = importDialog.querySelectorAll('.import-choice');
-  for (const choice of choices) choice.disabled = true;
+  setImportBusy(true);
   try {
     const file = files[0];
     importStatus.textContent = '正在解析 ' + file.name;
@@ -6740,11 +6763,10 @@ async function importStructure(files, folder = false) {
   } catch (error) {
     importStatus.textContent = '导入失败 · ' + error.message;
   } finally {
-    importDialog.removeAttribute('aria-busy');
-    for (const choice of choices) choice.disabled = false;
+    setImportBusy(false);
   }
 }
-$('import-outline').addEventListener('click', showImport);
+$('choose-project').addEventListener('click', () => $('workspace-file').click());
 $('choose-folder').addEventListener('click', () => $('source-folder').click());
 $('choose-document').addEventListener('click', () => $('markdown-file').click());
 for (const input of [$('source-folder'), $('markdown-file')]) {
@@ -6761,6 +6783,9 @@ $('workspace-file').addEventListener('change', async event => {
   event.target.value = '';
   if (!file) return;
   if (markdownName(file.name)) return importStructure([file]);
+  if (importDialog.getAttribute('aria-busy') === 'true') return;
+  setImportBusy(true);
+  importStatus.textContent = '正在导入 ' + file.name;
   try {
     const archive = JSON.parse(await file.text());
     const incoming = archive.workspace?.maps;
@@ -6779,6 +6804,7 @@ $('workspace-file').addEventListener('change', async event => {
       await mediaFile(key, new Blob([bytes], { type: data[1] }));
       assets.set(id, key);
     }
+    if (!importDialog.open) return;
     const first = incoming.find(project => project.id === archive.workspace.current) ?? incoming[0];
     for (const project of incoming) {
       project.id = uid();
@@ -6792,6 +6818,7 @@ $('workspace-file').addEventListener('change', async event => {
     }
     workspace.shortcuts = { ...archive.workspace.shortcuts, ...workspace.shortcuts };
     workspace.maps.push(...incoming);
+    importDialog.close();
     menu.open = false;
     switchMap(first, true);
     const camera = archive.camera;
@@ -6806,7 +6833,9 @@ $('workspace-file').addEventListener('change', async event => {
       render();
     }
   } catch {
-    workspaceError('导入失败，请选择完整的 cuba 项目');
+    importStatus.textContent = '导入失败，请选择完整的 Cuba 项目';
+  } finally {
+    setImportBusy(false);
   }
 });
 function arrangePack(members, center, outside) {

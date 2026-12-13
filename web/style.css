@@ -313,7 +313,15 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 .project-folder span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .project-folder.drop-target { background: var(--menu-hover); outline: 1px dashed currentColor; outline-offset: -2px; }
 #project-group-pane { max-height: min(60dvh, 440px); overflow-y: auto; overflow-wrap: anywhere; }
-#project-group-pane > button:first-child { border-bottom: 1px solid var(--line); }
+#project-group-pane .group-header, #project-group-pane > button:first-child { border-bottom: 1px solid var(--line); }
+#project-group-pane .group-header > button:first-child { min-width: 0; flex: 1; }
+#project-group-pane .group-transfer { width: 34px; justify-content: center; }
+.new-mark { width: 18px; font: bold 15px/1 monospace; }
+#new-map [data-icon], #project-group-pane .group-transfer svg {
+  width: 26px; height: 26px; background: var(--ui-action, var(--menu-hover)); color: var(--ink);
+  border: var(--ui-border, 1px solid currentColor); border-radius: 4px;
+}
+#project-group-pane .group-transfer svg { padding: 3px; stroke-width: 2.5; }
 #project-group-pane p { margin: 10px 8px; font-size: 13px; opacity: .75; }
 .map-node .expand-branch {
   position: absolute; top: -25px; left: calc(50% - 11px); z-index: 2; width: 22px; height: 22px;
@@ -385,15 +393,16 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
   #project-list #project-group-pane { position: static; width: 100%; box-shadow: none; border: none; padding: 0; }
   #project-list:has(#project-group-pane:not([hidden])) > :not(#project-group-pane) { display: none; }
 }
-#selection-choices { top: 76px; width: max-content; }
+#selection-choices { top: 38px; width: max-content; }
 #export-formats { top: auto; bottom: 35px; width: max-content; }
 #export-formats button { display: block; width: 100%; text-align: left; padding: 7px 9px; border-radius: 5px; }
 #export-formats button:hover, #export-menu[aria-expanded="true"] { background: #f0e7df; }
 .project-actions {
   margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); display: grid; gap: 1px;
-  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(max-content, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .project-actions > div { grid-column: 1 / -1; }
+#project-delete-slot { min-width: 0; }
 #project-delete-slot:not(:empty) { margin-bottom: 4px; border-bottom: 1px solid var(--line); }
 #project-list .project-actions > button {
   justify-content: center; gap: 4px; padding-inline: 4px; font-size: 14px; white-space: nowrap;
@@ -598,7 +607,7 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 }
 .board .toolbar > .icon-button, .board .toolbar .menu > summary { color: var(--canvas-tool); }
 .board[data-paper="dark"] .toolbar .menu[open] > summary { color: #615044; }
-#branch-direction { position: absolute; z-index: 5; inset: 0; pointer-events: none; }
+#branch-direction { transform-origin: 0 0; position: absolute; z-index: 5; inset: 0; pointer-events: none; }
 #branch-direction button {
   position: absolute; transform: translate(-50%, -50%); pointer-events: auto; display: grid; place-items: center;
   width: 26px; height: 26px; padding: 0; background: transparent;
@@ -686,7 +695,7 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 .map-node.collected-photo { filter: drop-shadow(0 2px 3px #38271b45); }
 .map-node.collected-photo:not(.pulled-photo) :is(.media-tools, .media-caption:not(:has(input))) { visibility: hidden; }
 .map-node.collected-photo .media-tools { display: none; }
-#project-list .project-delete { margin: 0 0 4px; }
+#project-list .project-delete { line-height: 22px; white-space: nowrap; margin: 0 0 4px; }
 #map-tags { pointer-events: auto; max-width: 360px; }
 
 #map-tags select { border: 0; background: var(--surface); font-size: 12px; }
@@ -732,7 +741,7 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 .style-panel .paper-options { position: static; width: 100%; padding: 4px 0 0; border: 0; box-shadow: none; background: transparent; }
 .style-tabs { grid-template-columns: repeat(3, 1fr); }
 #theme-options {
-  position: absolute; left: calc(100% + 6px); top: 185px; width: min(228px, 53vw);
+  position: absolute; left: calc(100% + 6px); top: 148px; width: min(228px, 53vw);
   display: grid;
   max-height: min(61vh, 405px); overflow: auto; padding: 5px; border: 1px solid #ded6c8;
   border-radius: 8px; background: var(--surface); box-shadow: 2px 3px #e5ddd280;
@@ -1407,6 +1416,7 @@ body[data-theme="brutalist"] {
   & :is(.toolbar, #search-form, #workbench-tools, .media-tools, dialog) [data-icon] svg {
     stroke-width: 2.5; stroke-linejoin: miter; stroke-linecap: square;
   }
+  & #new-map [data-icon], & #project-group-pane .group-transfer svg { border-radius: 0; border-width: 1.5px; background: #ffbd39; }
   & #project-icon, & .menu-items > button > [data-icon] {
     width: 26px; height: 26px; background: #ffbd39; border: 1.5px solid var(--ink);
   }

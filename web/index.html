@@ -93,7 +93,7 @@
           </div>
           <div id="project-list" hidden>
             <div id="project-maps"></div>
-            <button id="project-group-create" type="button"><span data-icon="plus"></span>新建分组</button>
+            <button id="project-group-create" type="button"><span class="new-mark" aria-hidden="true">N.</span>新建分组</button>
             <form id="project-group-form" hidden>
               <input id="project-group-name" aria-label="分组名称" placeholder="分组名称" required maxlength="60">
               <button type="submit">创建</button>
@@ -103,7 +103,7 @@
             <div class="project-actions">
               <div id="project-delete-slot"></div>
               <button id="export-menu" type="button" aria-expanded="false" aria-controls="export-formats"><span data-icon="download"></span>导出</button>
-              <button id="import-project" type="button"><span data-icon="upload"></span>导入</button>
+              <button id="import-project" type="button" aria-haspopup="dialog"><span data-icon="upload"></span>导入</button>
               <button id="rename-project" type="button" aria-haspopup="dialog" aria-controls="rename-project-dialog"><span data-icon="pen"></span>重命名</button>
               <div id="export-formats" hidden>
                 <button id="export-md" type="button">Markdown (.md)</button>
@@ -115,7 +115,6 @@
           <input id="workspace-file" type="file" accept=".cuba,.json,application/json,.md,.markdown,text/markdown" hidden>
           <input id="markdown-file" type="file" accept=".md,.markdown,text/markdown" hidden>
           <input id="source-folder" type="file" webkitdirectory multiple hidden>
-          <button id="import-outline"><span data-icon="upload"></span>导入文档或代码库</button>
           <button id="selection-menu" aria-expanded="false" aria-controls="selection-choices"><span data-icon="select"></span>框选</button>
           <div id="selection-choices" hidden><button id="select-box" aria-pressed="false"><span data-icon="select"></span>框选</button><button id="select-lasso" aria-pressed="false"><span data-icon="lasso"></span>套索</button></div>
           <button id="organize"><span data-icon="tidy"></span>一键整理</button>
@@ -180,6 +179,9 @@
       <h1 id="import-heading">导入为新脑图</h1>
       <button class="icon-button" aria-label="关闭" data-icon="close"></button>
     </form>
+    <button id="choose-project" class="import-choice" type="button">
+      <span data-icon="mindmap"></span><span><strong>Cuba 脑图</strong><small>打开已导出的 .cuba 或 .json 项目文件</small></span>
+    </button>
     <button id="choose-document" class="import-choice" type="button">
       <span data-icon="paper"></span><span><strong>Markdown 文档</strong><small>按标题和列表分层，保留正文、表格、链接和代码块</small></span>
     </button>
