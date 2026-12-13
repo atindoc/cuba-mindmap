@@ -1370,9 +1370,16 @@ body[data-theme]:is([data-theme="brutalist"], [data-theme="macintosh"]) {
     box-shadow: none;
   }
   & #sidebar { max-width: calc(100vw - 165px); }
-  & #search-form { padding: 0 0 0 10px; gap: 0; }
-  & #search-form:focus-within { border-bottom-color: var(--ink); }
-  & #search-form button { width: 36px; height: 34px; border-radius: 0; }
+  & #sidebar #search-form {
+    padding: 0; gap: 9px; min-height: 35px; border: 0; box-shadow: none;
+    --ui-active: var(--ink); --ui-active-text: #fff;
+  }
+  & #search {
+    align-self: stretch; padding-inline: 5px; border-radius: 0;
+    color: var(--ink); border-bottom: var(--ui-border); box-shadow: none;
+  }
+  & #search-form button { height: 35px; border-radius: 0; }
+  & #sidebar #search-form .icon-button { width: 35px; height: 35px; }
   & #workbench-toggle::before {
     width: 15px; height: 50px; border: var(--ui-border); border-radius: 0;
     background: var(--ui-grip); box-shadow: var(--ui-key-shadow);
@@ -1410,14 +1417,9 @@ body[data-theme="brutalist"] {
     border: var(--ui-border); border-radius: 0; color: var(--ink);
     box-shadow: 3px 3px var(--ink);
   }
-  & #sidebar #search-form { padding: 0; gap: 9px; min-height: 35px; border: 0; box-shadow: none; }
-  & #search {
-    align-self: stretch; padding-inline: 5px; border-radius: 0;
-    border-bottom: var(--ui-border); box-shadow: 0 3px var(--ui-action);
-  }
-  & #search:focus { box-shadow: 0 3px var(--ui-active); }
-  & #sidebar #search-form .icon-button { width: 35px; height: 35px; }
-  & #main-menu-trigger, & #search-form [type="submit"] { background: var(--ui-active); }
+  & #main-menu-trigger { background: var(--ui-active); }
+  & #search-form [type="submit"] { background: #74aaf4; }
+  & #search:focus { border-bottom-width: 3px; }
   & #undo { background: #80d8b0; }
   & #redo, & #search-close { background: #f080ad; }
   & :is(.toolbar, #search-form, #workbench-tools, .media-tools, dialog) [data-icon] svg {
@@ -1443,6 +1445,11 @@ body[data-theme="brutalist"] {
   & .dialog-heading h1 { background: #ffbd39; padding: 2px 7px; }
 }
 body[data-theme="macintosh"] {
+  & #search:focus { border-bottom-width: 2px; }
+  & #search-form button {
+    background: white; color: var(--ink); border: var(--ui-border); box-shadow: var(--ui-shadow);
+  }
+  & #search-form button:enabled:active { translate: 2px 2px; box-shadow: none; }
   & .toolbar {
     background: white; gap: 0; border: var(--ui-border); box-shadow: var(--ui-shadow);
   }
