@@ -1346,6 +1346,11 @@ body[data-theme]:is([data-theme="brutalist"], [data-theme="macintosh"]) {
     border: var(--ui-border); border-radius: 0; color: var(--ink);
     background: var(--ui-face); box-shadow: var(--ui-key-shadow);
   }
+  /* Match the centered cubic ease-out in nodeScaleFeedback. */
+  & #branch-direction button { transition-timing-function: ease, cubic-bezier(.333333, 1, .666667, 1); }
+  @media (prefers-reduced-motion: reduce) {
+    & #branch-direction button { transition: none; }
+  }
   & #branch-direction button svg { color: inherit; }
   & #map-tags .map-tag, & dialog :is(.form-button, #sticky-confirm-save) { background: var(--ui-action); }
   & dialog :is(input, select) { background: white; border: var(--ui-border); border-radius: 0; }
@@ -1368,7 +1373,7 @@ body[data-theme="brutalist"] {
   & .toolbar { gap: 9px; }
   & :is(#main-menu-trigger, #undo, #redo) {
     border: var(--ui-border); border-radius: 0; color: var(--ink);
-    box-shadow: none;
+    box-shadow: 3px 3px var(--ink);
   }
   & #main-menu-trigger { background: #ffbd39; }
   & #undo { background: #80d8b0; }
@@ -1387,12 +1392,14 @@ body[data-theme="brutalist"] {
   & .toolbar :is(#main-menu-trigger, #undo, #redo):not(:disabled):hover {
     color: white; background: var(--ink);
   }
-
+  & .toolbar :is(#main-menu-trigger, #undo, #redo):not(:disabled):active {
+    translate: 3px 3px; box-shadow: none;
+  }
   & .dialog-heading h1 { background: #ffbd39; padding: 2px 7px; }
 }
 body[data-theme="macintosh"] {
   & .toolbar {
-    background: white; gap: 0; border: var(--ui-border);
+    background: white; gap: 0; border: var(--ui-border); box-shadow: var(--ui-shadow);
   }
   & .toolbar > button { border-left: var(--ui-border); border-radius: 0; color: var(--ink); }
   & #main-menu-trigger { border-radius: 0; }
@@ -1449,26 +1456,6 @@ button[aria-busy="true"]::before {
 .map-node:is(:hover, :focus-within, [aria-pressed="true"]) .page-link { opacity: 1; pointer-events: auto; }
 .map-node .page-link svg { width: 15px; height: 15px; }
 
-/* Follow the node's raised state without moving the surrounding layout. */
-body[data-theme]:is([data-theme="brutalist"], [data-theme="macintosh"]) {
-  & :is(#main-menu-trigger, #undo, #redo, #search-form, .media-tools, .page-link),
-  & #workbench-toggle::before {
-    box-shadow: none;
-    transition: translate .1s ease-out, box-shadow .1s ease-out;
-  }
-  & #menu[open] #main-menu-trigger, & #main-menu-trigger:active,
-  & :is(#undo, #redo):is(:active, .lifting),
-  & #search-form:is(:focus-within, :active, :has([aria-busy="true"])),
-  & #workbench-toggle:is(:active, [aria-expanded="true"])::before,
-  & .media-tools:active, & .page-link:active {
-    translate: 0 -4px; box-shadow: var(--ui-shadow); transition-duration: .15s;
-  }
-  & #workbench-toggle[aria-expanded="true"]::before { translate: 4px 0; }
-  @media (prefers-reduced-motion: reduce) {
-    & :is(#main-menu-trigger, #undo, #redo, #search-form, .media-tools, .page-link),
-    & #workbench-toggle::before { transition: none; }
-  }
-}
 @media (max-width: 860px) {
   .toolbar #status {
     position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%);

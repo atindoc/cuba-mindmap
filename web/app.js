@@ -1631,8 +1631,6 @@ function drawArrow(edge, { endX, endY, tx, ty, endLead }) {
 }
 
 const nodeOutlineInsetY = 3;
-const nodeLiftOffset = 2.5;
-const nodeLiftHeight = 4;
 
 function nodeIsActive(node) {
   return node.id === selected || multiple.has(node.id) ||
@@ -1653,14 +1651,14 @@ function outlineNode(shape, x, y, width, height, extra = 0, pen = ctx) {
     shape === 'rect' ? 1 : [8, 10, 7, 9]);
 }
 
-function drawNodeContact({ node, width, height }, { scale, lift }, paint, theme) {
+function drawNodeContact({ node, width, height }, scale, paint, theme) {
   if (theme?.sketch || node.draft || isInkNode(node) || node.media?.kind === 'image' || theme?.glow || theme?.pipe) return;
   const attachment = !isShapeableNode(node);
   const shape = attachment ? 'round' : paint.shape;
   if (shape === 'underline' || shape === 'plain') return;
   const { x, y } = node;
   const brutalist = !attachment && theme === themes.brutalist;
-  const shadow = attachment ? 0 : (theme?.shadow ?? 0) + lift * nodeLiftOffset;
+  const shadow = attachment ? 0 : theme?.shadow ?? 0;
   const w = width * scale, h = height * scale;
   const reach = (Math.max(w, h) / 2 + shadow * scale + 6) * view.scale;
   const screenX = view.x + x * view.scale, screenY = view.y + y * view.scale;
@@ -1810,7 +1808,7 @@ function sketchCard(node, paint, width, height) {
   ctx.restore();
 }
 
-function drawNode({ node, width, height }, { scale, lift }, paint, theme, liftable) {
+function drawNode({ node, width, height }, paint, theme, liftable) {
   const { x, y } = node;
   const brutalist = theme === themes.brutalist;
   const active = nodeIsActive(node);
@@ -1830,12 +1828,11 @@ function drawNode({ node, width, height }, { scale, lift }, paint, theme, liftab
       ctx.globalAlpha = 1;
     }
     if (theme?.shadow && paint.shape !== 'plain') {
-      const offset = theme.shadow + lift * nodeLiftOffset;
+      const offset = theme.shadow;
       ctx.fillStyle = paint.shadow;
       outlineNode(paint.shape, x + offset, y + offset, width, height);
       ctx.fill();
     }
-    if (lift) ctx.translate(0, -nodeLiftHeight * lift / scale);
     const sketch = theme?.sketch && paint.shape === 'round';
     if (sketch) sketchCard(node, paint, width, height);
     else if (paint.fill === 'solid') {
@@ -1982,36 +1979,30 @@ function edgeAt(event) {
 }
 
 const nodeFeedback = new WeakMap();
-const restingNode = { scale: 1, lift: 0 };
 let feedbackFrame = 0;
 function nodeCanLift(node, shape, theme) {
   return (theme === themes.brutalist || theme === themes.macintosh) && !node.draft &&
     isShapeableNode(node) && shape !== 'plain' && shape !== 'underline';
 }
 
-function nodeMotion(item, liftable) {
+function nodeScaleFeedback(item, liftable) {
   const id = item.node.id;
-  const lift = liftable && (id === selected || multiple.has(id)) ? 1 : 0;
-  const scale = drag?.target === id ? 1.065 : 1 + lift * .02;
+  const active = liftable && (id === selected || multiple.has(id));
+  // A 26px branch button grows by 16%. Limit larger cards to the same
+  // edge travel so the selection doesn't cover the adjacent arrowheads.
+  const growth = .16 * Math.min(1, 26 / Math.max(item.width, item.height));
+  const target = drag?.target === id ? 1.065 : active ? 1 + growth : 1;
   let state = nodeFeedback.get(item);
-  if (scale === 1 && !state) return restingNode;
+  if (target === 1 && !state) return 1;
   const now = performance.now();
-  if (!state) {
-    state = { from: restingNode, to: restingNode, current: restingNode, start: now };
+  if (state?.target !== target) {
+    state = { from: state?.current ?? 1, target, start: now };
     nodeFeedback.set(item, state);
   }
-  if (scale !== state.to.scale || lift !== state.to.lift) {
-    Object.assign(state, { from: state.current, to: { scale, lift }, start: now });
-  }
-  const duration = lift < state.from.lift ? 100 : 150;
-  const t = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : Math.min(1, (now - state.start) / duration);
-  const remaining = (1 - t) ** 3;
-  state.current = {
-    scale: scale + (state.from.scale - scale) * remaining,
-    lift: lift + (state.from.lift - lift) * remaining,
-  };
+  const t = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : Math.min(1, (now - state.start) / 150);
+  state.current = target + (state.from - target) * (1 - t) ** 3;
   if (t < 1 && !feedbackFrame) feedbackFrame = requestAnimationFrame(() => { feedbackFrame = 0; draw(); });
-  if (t === 1 && scale === 1) nodeFeedback.delete(item);
+  if (t === 1 && target === 1) nodeFeedback.delete(item);
   return state.current;
 }
 
@@ -2041,17 +2032,15 @@ function draw() {
   const guide = branchLink ?? returningBranch;
   const source = guide && nodes.get(guide.from);
   const sourcePaint = source && nodePaint(source.node);
-  const sourceMotion = source && nodeMotion(source, nodeCanLift(source.node, sourcePaint.shape, theme));
+  const sourceScale = source && nodeScaleFeedback(source, nodeCanLift(source.node, sourcePaint.shape, theme));
   // Like saved connections, previews go under the node face and its border.
-  if (source) drawBranchGuide(guide, source, sourceMotion);
+  if (source) drawBranchGuide(guide, source, sourceScale);
   for (const item of nodes.values()) {
     if (!isVisible(item.node.id) || photoOwner(item.node) || item.element.dataset.imagePending) continue;
     const paint = item === source ? sourcePaint : nodePaint(item.node);
     const liftable = nodeCanLift(item.node, paint.shape, theme);
-    const motion = item === source ? sourceMotion : nodeMotion(item, liftable);
-    const { scale, lift } = motion;
-    item.lift = lift * nodeLiftHeight;
-    drawNodeContact(item, motion, paint, theme);
+    const scale = item === source ? sourceScale : nodeScaleFeedback(item, liftable);
+    drawNodeContact(item, scale, paint, theme);
     item.element.style.scale = scale === 1 ? '' : String(scale);
     ctx.save();
     if (isInkNode(item.node)) {
@@ -2064,7 +2053,7 @@ function draw() {
       ctx.scale(scale, scale);
       ctx.translate(-item.node.x, -item.node.y);
     }
-    drawNode(item, motion, paint, theme, liftable);
+    drawNode(item, paint, theme, liftable);
     ctx.restore();
   }
   if (shapeDrag?.preview) drawShapePreview(shapeDrag.preview);
@@ -2170,8 +2159,10 @@ function arrowOwner() {
 }
 
 function branchArrowPoint(node, side) {
-  const { width } = nodes.get(node.id) ?? measure(node);
-  const x = node.x + side * (width / 2 + 18 / view.scale);
+  const item = nodes.get(node.id);
+  const { width } = item ?? measure(node);
+  const scale = nodeFeedback.get(item)?.current ?? 1;
+  const x = node.x + side * (width * scale / 2 + 18 / view.scale);
   const collides = map.edges.some(edge => {
     if (edge.from !== node.id && edge.to !== node.id) return false;
     const route = edgeGeometry(edge);
@@ -2360,7 +2351,7 @@ function freeBranchRoute(a, b, side) {
     arrival: { tx: (b.x - c2.x) / length, ty: (b.y - c2.y) / length, length } };
 }
 
-function drawBranchGuide(link, start, { scale, lift }) {
+function drawBranchGuide(link, start, scale) {
   if (link.target) {
     const route = edgeGeometry(link.edge, true);
     if (route) {
@@ -2372,7 +2363,7 @@ function drawBranchGuide(link, start, { scale, lift }) {
   const { side, point } = link;
   const a = port(start, side, 0, point, false, 0);
   a.x = start.node.x + (a.x - start.node.x) * scale;
-  a.y = start.node.y + (a.y - start.node.y) * scale - nodeLiftHeight * lift;
+  a.y = start.node.y + (a.y - start.node.y) * scale;
   const metro = selectedTheme()?.routing === 'metro';
   const b = { ...point, nx: 0, ny: 0 };
   const route = metro ? metroDirect(a, b, []) : freeBranchRoute(a, b, side);
@@ -2541,8 +2532,7 @@ function layoutPhotos() {
     item.element.classList.toggle('attachment-selected', isResizableAttachment(item) &&
       (item.node.id === selected || multiple.has(item.node.id)));
     item.element.classList.toggle('code-previewed', previewed);
-    const lift = collected ? previewed ? codePreviewLift : 0 : item.lift;
-    item.element.style.translate = lift ? '0 -' + lift + 'px' : '';
+    item.element.style.translate = previewed ? '0 -' + codePreviewLift + 'px' : '';
     if (collected && code) {
       item.element.setAttribute('aria-controls', codePreview.id);
       item.element.setAttribute('aria-expanded', String(previewed));
@@ -4369,7 +4359,9 @@ function drawResizeFrame() {
   } else delete board.dataset.attachmentResizeSide;
   resizeFrame.hidden = !visible || isAttachment;
   if (resizeFrame.hidden) return;
-  const { node, width, height } = item;
+  const { node } = item;
+  const scale = nodeFeedback.get(item)?.current ?? 1;
+  const width = item.width * scale, height = item.height * scale;
   const left = node.x - width / 2, top = node.y - height / 2;
   Object.assign(resizeFrame.style, {
     left: view.x + left * view.scale + 'px', top: view.y + top * view.scale + 'px',
@@ -4414,7 +4406,8 @@ function contourSide(event) {
   if (shape !== 'ellipse' && shape !== 'diamond') return '';
   const point = worldPoint(event);
   const x = point.x - item.node.x, y = point.y - item.node.y;
-  const rx = item.width / 2 - 2, ry = item.height / 2 - 3;
+  const scale = nodeFeedback.get(item)?.current ?? 1;
+  const rx = (item.width / 2 - 2) * scale, ry = (item.height / 2 - nodeOutlineInsetY) * scale;
   const nx = x / rx, ny = y / ry;
   const radius = shape === 'ellipse' ? Math.hypot(nx, ny) : Math.abs(nx) + Math.abs(ny);
   if (!radius || Math.abs(1 - 1 / radius) * Math.hypot(x, y) * view.scale > 5) return '';
@@ -5702,14 +5695,6 @@ function importProject() {
   $('workspace-file').click();
 }
 $('import-project').addEventListener('click', importProject);
-for (const button of [$('undo'), $('redo')]) {
-  let lower;
-  button.addEventListener('click', () => {
-    clearTimeout(lower);
-    button.classList.add('lifting');
-    lower = setTimeout(() => button.classList.remove('lifting'), 220);
-  });
-}
 $('undo').addEventListener('click', () => replay());
 $('redo').addEventListener('click', () => replay(true));
 $('shortcuts')?.addEventListener('click', () => {
