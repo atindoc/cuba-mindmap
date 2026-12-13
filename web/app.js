@@ -2823,13 +2823,6 @@ function render() {
         if (item.pageLink && item.pageLink.parentNode !== element) element.append(item.pageLink);
       }
     }
-    if (node.folded && edit?.id !== node.id) {
-      if (!item.expand) {
-        item.expand = actionButton('展开子节点', () => toggleBranches([node.id]), 'plus');
-        item.expand.classList.add('expand-branch');
-      }
-      if (item.expand.parentNode !== element) element.append(item.expand);
-    } else item.expand?.remove();
     positionNode(item, edit?.id === node.id ? edit.input.value : undefined);
   }
   for (const edge of map.edges) if (edge.routeGuide === undefined) planConnectionGuide(edge);

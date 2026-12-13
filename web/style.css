@@ -341,13 +341,6 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
 #menu #project-group-pane .group-transfer[aria-pressed="true"] {
   background: var(--ui-active, var(--menu-hover)); color: var(--ui-active-text, var(--ink));
 }
-.map-node .expand-branch {
-  position: absolute; top: -25px; left: calc(50% - 11px); z-index: 2; width: 22px; height: 22px;
-  display: grid; place-items: center; padding: 0; border: 2px solid currentColor;
-  border-radius: 50%; color: var(--ink); background: var(--surface); cursor: pointer;
-}
-.map-node .expand-branch svg { width: 14px; height: 14px; }
-.map-node .expand-branch:hover { background: var(--menu-hover); }
 .project-row { display: flex; align-items: stretch; }
 #project-list .project-name { min-width: 0; display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .map-node.main { font-size: 30px; font-weight: 725; letter-spacing: .035em; }
@@ -1383,7 +1376,8 @@ body[data-theme]:is([data-theme="brutalist"], [data-theme="macintosh"]) {
     color: var(--ink);
     border-radius: 0;
   }
-  & :is(.menu-items, #workbench-tools, #workbench-panel, #sidebar-body, #search-form, dialog, .media-tools, #branch-direction)
+  &[data-theme="macintosh"] #branch-direction button:is(:hover, :focus-visible, [aria-pressed="true"]),
+  & :is(.menu-items, #workbench-tools, #workbench-panel, #sidebar-body, #search-form, dialog, .media-tools)
     button:not(:disabled, .workbench-swatch):is(:hover, :focus-visible, [aria-pressed="true"], [aria-expanded="true"], [aria-current="true"]) {
     background: var(--ui-active);
     color: var(--ui-active-text);
@@ -1405,7 +1399,7 @@ body[data-theme]:is([data-theme="brutalist"], [data-theme="macintosh"]) {
     background: var(--ui-grip); box-shadow: var(--ui-key-shadow);
   }
 
-  & #branch-direction button, & #map-tags .map-tag, & dialog :is(.shortcut-key, .form-button, .sticky-confirm-actions button) {
+  &[data-theme="macintosh"] #branch-direction button, & #map-tags .map-tag, & dialog :is(.shortcut-key, .form-button, .sticky-confirm-actions button) {
     border: var(--ui-border); border-radius: 0; color: var(--ink);
     background: var(--ui-face); box-shadow: var(--ui-key-shadow);
   }
@@ -1413,7 +1407,7 @@ body[data-theme]:is([data-theme="brutalist"], [data-theme="macintosh"]) {
   @media (prefers-reduced-motion: reduce) {
     & #branch-direction button { transition: none; }
   }
-  & #branch-direction button svg { color: inherit; }
+  &[data-theme="macintosh"] #branch-direction button svg { color: inherit; }
   & #map-tags .map-tag, & dialog :is(.form-button, #sticky-confirm-save) { background: var(--ui-action); }
   & dialog :is(input, select) { background: white; border: var(--ui-border); border-radius: 0; }
   & dialog :is(.shortcut-label, .shortcut-hint, .shortcut-group h2) { color: var(--ink); }
@@ -1439,13 +1433,12 @@ body[data-theme="brutalist"] {
   }
   & #main-menu-trigger { background: var(--ui-active); }
   & #search-form [type="submit"] { background: #74aaf4; }
-  & .search-line { display: flex; align-self: stretch; flex: 1; min-width: 0; position: relative; }
-  & .search-line #search { border-bottom: 0; }
-  & .search-line::after {
-    content: ""; position: absolute; inset: auto 0 0; height: 3px; background: var(--ink);
-    box-shadow: 3px 3px var(--ink); pointer-events: none;
+  & .search-line #search {
+    border-bottom: 1px solid var(--ink);
+    border-bottom-color: color-mix(in srgb, var(--ink) 55%, transparent);
   }
-  & .search-line:focus-within::after { height: 4px; }
+  & .search-line #search:focus { border-bottom-color: var(--ink); }
+  & #branch-direction button svg { color: var(--ink); width: 20px; height: 20px; }
   & #workbench-toggle:active::before { translate: 2px 2px; box-shadow: none; }
   & #undo { background: #80d8b0; }
   & #redo, & #search-close { background: #f080ad; }
