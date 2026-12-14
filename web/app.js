@@ -704,7 +704,12 @@ function port(item, nx, ny, toward, arrow = false, offset) {
   const card = nodeCanLift(node, shape, theme);
   const shadow = card && (nx > 0 || ny > 0) ? theme.shadow * (item.outlineScale ?? 1) : 0;
   const outlined = isShapeableNode(node) && shape !== 'plain' && shape !== 'underline';
-  const clearance = card ? shadow : arrow && !outlined ? 4 : 1;
+  let clearance = card ? shadow : arrow && !outlined ? 4 : 1;
+  if (arrow && item.tipRadius && card && shape === 'rect') {
+    // A round line cap touches the outer rim. The displaced shadow has no stroke.
+    const outline = theme === themes.macintosh && nodeIsActive(node) ? 3.2 : theme.outline;
+    clearance = (shadow || outline * (item.outlineScale ?? 1) / 2) + item.tipRadius;
+  }
   let x, y;
   if (isShapeableNode(node) && ((Object.hasOwn(shapePolygons, shape) &&
       (shape !== 'diamond' || node.appearance?.shape === 'diamond')) || shape === 'capsule')) {
@@ -1256,10 +1261,10 @@ function outlineRoute(edge, from, to) {
 }
 
 // Match the scaled canvas outline without changing the stored node dimensions.
-function routingFrame(item, scale) {
-  if (scale === 1) return item;
+function routingFrame(item, scale, tipRadius = 0) {
+  if (scale === 1 && !tipRadius) return item;
   return {
-    node: item.node, outlineScale: scale, width: (item.width - 4) * scale + 4,
+    node: item.node, outlineScale: scale, tipRadius, width: (item.width - 4) * scale + 4,
     height: (item.height - 2 * nodeOutlineInsetY) * scale + 2 * nodeOutlineInsetY,
   };
 }
@@ -1273,10 +1278,13 @@ function edgeGeometry(edge, preview = false) {
   const fromScale = nodeFeedback.get(from)?.current ?? 1;
   const toScale = nodeFeedback.get(to)?.current ?? 1;
   const key = [edge.from, edge.to, from.routeKey, to.routeKey, fromScale, toScale, edge.startPort, edge.startOffset, edge.startPortPinned,
-    edge.startCorner, edge.endPort, edge.endOffset, edge.endCorner, JSON.stringify(edge.routeGuide), mapAppearance().theme].join('/');
+    edge.startCorner, edge.endPort, edge.endOffset, edge.endCorner, edge.appearance?.arrowStyle, edge.appearance?.arrowWidth,
+    JSON.stringify(edge.routeGuide), mapAppearance().theme].join('/');
   const cached = routeCache.get(edge.id);
   if (cached?.key === key) return cached.geometry;
-  const source = routingFrame(from, fromScale), target = routingFrame(to, toScale);
+  const paint = linePaint(edge);
+  const tipRadius = paint.noHead || paint.headSteps ? 0 : paint.width / 2;
+  const source = routingFrame(from, fromScale), target = routingFrame(to, toScale, tipRadius);
   const route = outlineRoute(edge, source, target) ?? chooseRoute(edge, source, target);
   let geometry = null;
   if (route) {
