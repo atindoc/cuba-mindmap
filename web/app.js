@@ -698,12 +698,13 @@ function shapeBoundary(shape, w, h, dx, dy) {
 
 function port(item, nx, ny, toward, arrow = false, offset) {
   const { node, width, height } = item;
-  // Start at the shadow edge, but leave a small gap for incoming arrowheads.
+  // Meet the visible outline at both ends, including the card shadow.
   const theme = selectedTheme();
   const shape = nodePaint(node).shape;
   const card = nodeCanLift(node, shape, theme);
   const shadow = card && (nx > 0 || ny > 0) ? theme.shadow * (item.outlineScale ?? 1) : 0;
-  const clearance = arrow ? 4 + shadow : card ? shadow : 1;
+  const outlined = isShapeableNode(node) && shape !== 'plain' && shape !== 'underline';
+  const clearance = card ? shadow : arrow && !outlined ? 4 : 1;
   let x, y;
   if (isShapeableNode(node) && ((Object.hasOwn(shapePolygons, shape) &&
       (shape !== 'diamond' || node.appearance?.shape === 'diamond')) || shape === 'capsule')) {
@@ -725,7 +726,7 @@ function port(item, nx, ny, toward, arrow = false, offset) {
     const inset = node.media || node.content?.web || node.content?.code ? 0 : shape === 'underline' ? 6 : 2;
     x = node.x + nx * (width / 2 - inset + clearance) + (ny ? (offset ?? 0) * (width / 2 - 4) : 0);
     // The routing box is inset by 2, one unit less than the painted top edge.
-    const verticalGap = card && !arrow ? Math.max(-2, clearance - nodeOutlineInsetY) : clearance;
+    const verticalGap = card || (arrow && outlined) ? Math.max(-2, clearance - nodeOutlineInsetY) : clearance;
     y = node.y + ny * (height / 2 + verticalGap) + (nx ? (offset ?? 0) * (height / 2 - 4) : 0);
   }
   return { x, y, nx, ny, offset };
