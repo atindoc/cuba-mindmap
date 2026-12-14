@@ -1583,7 +1583,7 @@ button[aria-busy="true"]::before {
     width: 26px; height: 26px; background: var(--neo-cyan); border: var(--ui-border); color: #000;
   }
   & :is(#projects, #selection-menu) > [data-icon] { background: var(--neo-pink); }
-  & #sidebar #search-form { gap: 12px; background: var(--theme-paper); border: 0; }
+  & #sidebar #search-form { gap: 12px; background: transparent; border: 0; }
   & .search-field {
     display: flex; flex: 1; min-width: 0; align-self: stretch;
     border-bottom: var(--ui-border); cursor: text; background: transparent;
@@ -1593,7 +1593,6 @@ button[aria-busy="true"]::before {
   & dialog :is(input, select):focus {
     box-shadow: var(--ui-key-shadow); outline: none;
   }
-  & #sidebar { width: min(336px, calc(100vw - 165px)); }
   & #sidebar-body { margin-top: 8px; font-weight: 400; }
   & #sidebar-body h2 { font-weight: 900; }
   & #workbench-toggle::before {
