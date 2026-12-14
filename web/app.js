@@ -930,21 +930,25 @@ const curveProfiles = {
   sketch: { reach: .49, parallelReach: .63, offset: .82 },
 };
 
-// Keep both tangents normal to the facing sides. A shorter first handle on steep links
-// lets outer branches separate earlier without a kink at either end.
+// Ease each tangent away from the face normal as the link gets steeper.
+// Keep a shallower approach at the tip so the arrow stays clear of the card.
 function facingBezier(a, b, run, profile = curveProfiles[selectedTheme()?.routing] ?? curveProfiles.standard) {
-  const horizontal = a.nx !== 0;
-  const rise = Math.abs(horizontal ? b.y - a.y : b.x - a.x);
-  const steepness = rise / Math.hypot(run, rise);
+  const axis = a.nx ? 'x' : 'y';
+  const cross = a.nx ? 'y' : 'x';
+  const rise = b[cross] - a[cross];
+  const bend = Math.abs(rise) / Math.hypot(2.8 * run, rise);
   const reach = profile.parallelReach;
-  const axis = horizontal ? 'x' : 'y';
   const c1 = { x: a.x, y: a.y };
   const c2 = { x: b.x, y: b.y };
-  c1[axis] = a[axis] + run * (reach + .06 - .24 * steepness ** 2);
-  c2[axis] = a[axis] + run * (1 - reach);
+  c1[axis] += run * reach * (1 - .92 * bend ** 4);
+  c1[cross] += rise * .105 * bend;
+  c2[axis] = a[axis] + run * (1 - reach) * (1 - .32 * bend ** 2);
+  const lead = Math.abs(b[axis] - c2[axis]);
+  c2[cross] -= rise * .19 * bend / Math.hypot(1, .18 * rise / lead);
+  const length = pointDistance(c2, b);
   return { a, b, samples: cubicSamples(a, c1, c2, b),
     commands: [['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, b.x, b.y]],
-    arrival: { tx: a.nx, ty: a.ny, length: Math.abs(b[axis] - c2[axis]) } };
+    arrival: { tx: (b.x - c2.x) / length, ty: (b.y - c2.y) / length, length } };
 }
 
 function aestheticRoute(a, b, profile = curveProfiles.standard) {
