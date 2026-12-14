@@ -1313,7 +1313,7 @@ function edgeGeometry(edge, preview = false) {
   const toScale = nodeFeedback.get(to)?.current ?? 1;
   const key = [edge.from, edge.to, from.routeKey, to.routeKey, from.shift, to.shift, fromScale, toScale, edge.startPort, edge.startOffset, edge.startPortPinned,
     edge.startCorner, edge.endPort, edge.endOffset, edge.endCorner, edge.appearance?.arrowStyle, edge.appearance?.arrowWidth,
-    JSON.stringify(edge.routeGuide), mapAppearance().theme, nodeIsActive(to.node)].join('/');
+    JSON.stringify(edge.routeGuide), mapAppearance().theme, nodeIsActive(to.node), macintoshEdgeSelected(edge)].join('/');
   const cached = routeCache.get(edge.id);
   if (cached?.key === key) return cached.geometry;
   const paint = linePaint(edge);
@@ -1498,7 +1498,21 @@ function nodePaint(node, includeLocalColor = true) {
   };
 }
 
+function macintoshEdgeSelected(edge) {
+  return edge.id === activeEdge && selectedTheme() === themes.macintosh;
+}
+
 function linePaint(edge) {
+  const paint = baseLinePaint(edge);
+  if (macintoshEdgeSelected(edge)) {
+    // Match the selected card outline without adding a translucent halo.
+    paint.color = '#111';
+    paint.width = Math.max(3.2, paint.width + 1.5);
+  }
+  return paint;
+}
+
+function baseLinePaint(edge) {
   const source = nodes.get(edge.from)?.node, target = nodes.get(edge.to)?.node;
   const style = edge.appearance ?? {};
   const base = nodePaint(source?.main ? target : source, false);
@@ -1574,7 +1588,7 @@ function applyTheme() {
 
 function drawEdge(edge, g, paint = linePaint(edge)) {
   const { x, y, commands } = g;
-  const highlighted = edge.id === activeEdge;
+  const highlighted = edge.id === activeEdge && !macintoshEdgeSelected(edge);
   const theme = paint.customArrow ? null : selectedTheme();
   function trace(offsetX = 0, offsetY = 0) {
     ctx.beginPath();
