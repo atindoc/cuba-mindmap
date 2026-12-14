@@ -3423,6 +3423,8 @@ function openNodeSlot(preferred, size, boxes, {
   return best;
 }
 
+const siblingGap = 32;
+
 function childNodeSlot(parent, siblings, size, boxes, side) {
   const radius = (parent.width + size.width) / 2;
   const limit = parent.x + side * (radius + 42);
@@ -3435,16 +3437,15 @@ function childNodeSlot(parent, siblings, size, boxes, side) {
   const earlier = onSide.at(-2);
   const dy = latest.y - (earlier?.y ?? latest.y);
   const direction = dy < -Math.max(24, latest.height * .5) ? -1 : 1;
-  const gap = clamp(20 + Math.min(size.height, latest.height) * .2, 28, 44);
   const top = Math.min(...column.map(node => node.y - node.height / 2));
   const bottom = Math.max(...column.map(node => node.y + node.height / 2 + (node.caption ?? 0)));
-  const y = direction > 0 ? bottom + size.height / 2 + gap : top - size.height / 2 - gap;
+  const y = direction > 0 ? bottom + size.height / 2 + siblingGap : top - size.height / 2 - siblingGap;
   return openNodeSlot({ x: latest.x, y }, size, boxes, {
     side, limit, centerY: latest.y, ...(direction > 0 ? { minY: y } : { maxY: y }),
   });
 }
 
-// Reserve the last row for the new draft before searching for a gap in another column.
+// Center the first pair, then append odd rows and lift the column for even rows.
 function liftSiblingColumn(parent, siblings, last, size) {
   if (!last || Math.abs(last.x - parent.x) < 24) return null;
   const anchor = layoutNode(last);
@@ -3455,7 +3456,7 @@ function liftSiblingColumn(parent, siblings, last, size) {
     (Math.abs(node.x - last.x) <= 28 || Math.abs(near(node) - edge) <= 28));
   if (column.some(node => node.y > last.y)) return null;
 
-  const step = (anchor.height + size.height) / 2 + anchor.caption + 32;
+  const step = (anchor.height + size.height) / 2 + anchor.caption + siblingGap;
   const x = edge + side * size.width / 2;
   const slot = { left: x - size.width / 2, right: x + size.width / 2,
     top: last.y - size.height / 2, bottom: last.y + size.height / 2 };
@@ -3466,20 +3467,30 @@ function liftSiblingColumn(parent, siblings, last, size) {
   const moving = new Set(column);
   for (const node of map.nodes) if (descendants.has(node.id) && !photoOwner(node)) moving.add(node);
   const fixed = nodeObstacles(moving);
-  // Fill up to three rows, but never skip over another branch to reach the next row.
-  if (column.length < 3 && !fixed.some(box => overlaps(slot, box, step))) return null;
-  if (fixed.some(box => overlaps(slot, box, 0))) return null;
+  let y = anchor.y + step;
+  if (column.length === 1 && Math.abs(anchor.y - parent.y) < step / 2) {
+    y = parent.y + step / 2;
+  } else if (column.length >= 3 && column.length % 2 === 1) {
+    y = anchor.y;
+  }
+  // If another branch blocks the new row, try reusing the last row.
+  if (fixed.some(box => overlaps(slot, box, y - anchor.y))) {
+    y = anchor.y;
+    if (fixed.some(box => overlaps(slot, box, 0))) return null;
+  }
+  const lift = anchor.y + step - y;
+  if (!lift) return null;
   for (const node of map.nodes) {
     if (!moving.has(node) && !moving.has(photoOwner(node))) continue;
     const box = nodeObstacle(node);
-    if (box && (overlaps(box, slot, -step) || fixed.some(other => overlaps(box, other, -step)))) return null;
+    if (box && (overlaps(box, slot, -step) || fixed.some(other => overlaps(box, other, -lift)))) return null;
   }
   const originalRows = new Map();
   for (const node of moving) {
     originalRows.set(node.id, node.y);
-    node.y -= step;
+    node.y -= lift;
   }
-  return { x, y: anchor.y, originalRows };
+  return { x, y, originalRows };
 }
 
 function addRelative(child) {
@@ -3506,7 +3517,7 @@ function addRelative(child) {
     position = childNodeSlot(layoutNode(previous), siblings.map(layoutNode), size, boxes, direction);
   } else {
     const anchor = layoutNode(previous);
-    const preferred = { x: anchor.x, y: anchor.y + (anchor.height + size.height) / 2 + anchor.caption + 32 };
+    const preferred = { x: anchor.x, y: anchor.y + (anchor.height + size.height) / 2 + anchor.caption + siblingGap };
     position = openNodeSlot(preferred, size, boxes);
   }
   if (parent && !child) {
