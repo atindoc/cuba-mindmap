@@ -1266,8 +1266,8 @@ function validPort(side, offset) {
     Math.abs(side[0]) + Math.abs(side[1]) === 1 && (offset == null || Number.isFinite(offset));
 }
 
-// Base sibling handles on the nearest card so a short title cannot pull
-// its branch across the curves leading to wider cards.
+// Only branches bending in the same direction need a shared reach.
+// A close card below the parent must not shorten the curves above it.
 const branchColumns = new Map();
 function updateBranchColumns() {
   branchColumns.clear();
@@ -1285,10 +1285,11 @@ function updateBranchColumns() {
     const near = side * to.node.x - to.width / 2;
     let group = groups.get(key);
     if (!group) {
-      group = { side, near, count: 0 };
+      group = { side, above: Infinity, below: Infinity, count: 0 };
       groups.set(key, group);
     }
-    group.near = Math.min(group.near, near);
+    const half = to.node.y < from.node.y ? 'above' : 'below';
+    group[half] = Math.min(group[half], near);
     group.count++;
     branchColumns.set(edge, group);
   }
@@ -1296,7 +1297,10 @@ function updateBranchColumns() {
 
 function branchColumn(edge) {
   const group = branchColumns.get(edge);
-  if (group?.count > 1) return group.side * group.near;
+  if (group?.count > 1) {
+    const above = nodes.get(edge.to).node.y < nodes.get(edge.from).node.y;
+    return group.side * (above ? group.above : group.below);
+  }
 }
 
 function branchRoute(from, to, column) {
@@ -2543,17 +2547,35 @@ function arrowOwner() {
 
 function branchArrowPoint(node, side) {
   const item = nodes.get(node.id);
-  const { width } = item ?? measure(node);
+  const { width, height } = item ?? measure(node);
   const scale = nodeFeedback.get(item)?.current ?? 1;
   const unit = 1 / Math.max(1, view.scale);
-  const x = node.x + side * (width * scale / 2 + 18 * unit);
-  const collides = map.edges.some(edge => {
-    if (edge.from !== node.id && edge.to !== node.id) return false;
+  const center = node.y + (item?.shift ?? 0);
+  const rim = node.x + (item?.shift ?? 0) + side * width * scale / 2;
+  const x = rim + side * 18 * unit;
+  const links = [];
+  for (const edge of map.edges) {
+    if (edge.from !== node.id && edge.to !== node.id) continue;
     const route = edgeGeometry(edge);
-    return route?.samples.some(point => Math.abs(point.x - x) < 13 * unit &&
-      Math.abs(point.y - node.y) < 11 * unit);
+    if (route) links.push({ samples: route.samples, radius: linePaint(edge).width / 2 });
+  }
+  // Check the whole chevron against line segments, including the gaps
+  // between samples on steep curves. Prefer the closest free side slot.
+  const fits = (x, y) => links.every(({ samples, radius }) => {
+    const pad = 11 * unit + radius;
+    return clearPath(samples, [{ left: x - pad, right: x + pad, top: y - pad, bottom: y + pad }]);
   });
-  return { x, y: node.y + (collides ? 19 * unit : 0) };
+  if (fits(x, center)) return { x, y: center };
+  const halfHeight = height * scale / 2;
+  for (let offset = 18 * unit; offset <= halfHeight + 12 * unit; offset += 6 * unit) {
+    for (const y of [center + offset, center - offset]) {
+      if (fits(x, y)) return { x, y };
+    }
+  }
+  // When the entire side is occupied, tuck the control around the corner.
+  const inset = rim - side * Math.min(width * scale / 4, 14 * unit);
+  const bottom = center + halfHeight + 18 * unit;
+  return { x: inset, y: fits(inset, bottom) ? bottom : center - halfHeight - 18 * unit };
 }
 
 function setBranchDirection(side, startLink = false) {
