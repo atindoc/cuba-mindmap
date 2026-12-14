@@ -656,6 +656,16 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
       if (fit * em >= 12 && (fixedWidth || !manualWidth || fit >= contentScale)) {
         const labelScale = Math.min(target / em, fit, (height - 14) / lineHeight);
         const size = { width, height, textWidth, labelScale, singleLine: true, contentScale: 1 };
+        // Space Latin titles inside the existing frame without affecting layout.
+        if (selectedTheme() === themes.brutalist && !usesRootStyle(node) && !font && /^[a-z ]+$/i.test(value)) {
+          const spare = (width - 26) / labelScale - textWidth;
+          const spacing = parseFloat(style.letterSpacing) || 0;
+          const extra = Math.min(em * .1 - spacing, spare / value.length);
+          if (extra > 0) {
+            size.letterSpacing = (spacing + extra) + 'px';
+            size.textWidth += Math.ceil(extra * value.length);
+          }
+        }
         labelSizes.set(node, { key, size });
         return size;
       }
@@ -2791,6 +2801,7 @@ function positionNode(item, text) {
   if (node.content?.code) element.classList.toggle('compact-code', compactCodeCard(node, text ?? codeText(node)));
   if (cropEdit?.item === item) updateCropArea();
   element.style.setProperty('--content-scale', size.contentScale ?? nodeScale(node));
+  element.style.letterSpacing = size.letterSpacing ?? '';
   setNodeFont(element, nodeFont(node));
   const paint = nodePaint(node);
   const accent = cssInk(node.appearance?.color);
