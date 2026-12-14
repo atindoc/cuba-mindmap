@@ -1056,12 +1056,12 @@ body[data-theme="brutalist"] :is(.map-node.code-card, #code-preview) {
   --code-size: 15px;
   --code-leading: 1.65;
 }
-/* Classic Macintosh keeps its monochrome palette and Courier type. */
+/* Reverse the Macintosh paper and ink for code beside light node faces. */
 body[data-theme="macintosh"] :is(.map-node.code-card, #code-preview) {
-  --code-bg: #e2e3df;
-  --code-ink: #303331;
-  --code-muted: #595e5b;
-  --code-border: #555956;
+  --code-bg: #39393c;
+  --code-ink: #fffefa;
+  --code-muted: #cecec6;
+  --code-border: #222223;
   --code-border-width: 1.25px;
   --code-radius: 0;
   --code-shadow: none;
