@@ -145,6 +145,7 @@ const penKinds = {
   flat: { label: '油漆刷', icon: 'flatBrush', min: 4, max: 32, step: 2, defaultWidth: 12, opacity: .73 },
 };
 const arrowStyles = {
+  line: { label: '无箭头实线', spacing: 0, noHead: true },
   solid: { label: '实线箭头', dots: [], spacing: 0 },
   dotted: { label: '密点箭头', dots: [4, 8, 12, 16], spacing: 2, headSteps: 2 },
   sparse: { label: '疏点箭头', dots: [4, 13], spacing: 3.5, headSteps: 1 },
@@ -1451,7 +1452,7 @@ function linePaint(edge) {
   if (arrow) {
     const { min, max } = arrowWidthOptions;
     const arrowSize = Number.isFinite(style.arrowWidth) ? clamp(style.arrowWidth, min, max) : 4;
-    return { color, width: arrowSize, dash: arrow.spacing ? [0, arrow.spacing * arrowSize] : [], customArrow: true, headSteps: arrow.headSteps };
+    return { color, width: arrowSize, dash: arrow.spacing ? [0, arrow.spacing * arrowSize] : [], customArrow: true, noHead: arrow.noHead, headSteps: arrow.headSteps };
   }
   return { color, width: Number(width) || (source?.main ? 1.65 : 1.25), dash: type === 'dash' ? [7, 5] : type === 'dot' ? [1, 5] : [] };
 }
@@ -1602,6 +1603,7 @@ function drawEdge(edge, g, paint = linePaint(edge)) {
 }
 
 function drawArrow(edge, { endX, endY, tx, ty, endLead }, paint = linePaint(edge)) {
+  if (paint.noHead) return;
   ctx.strokeStyle = paint.color;
   const theme = paint.customArrow ? null : selectedTheme();
   if (theme?.sketch) {
@@ -3797,9 +3799,10 @@ function renderWorkbenchPanel() {
     workbenchPalette(mode);
   } else if (mode === 'arrow') {
     const styles = workbenchGroup('箭头线型', 'workbench-arrow-styles');
-    for (const [style, { label, dots, headSteps }] of Object.entries(arrowStyles)) {
+    styles.style.setProperty('--columns', Object.keys(arrowStyles).length);
+    for (const [style, { label, dots, headSteps, noHead }] of Object.entries(arrowStyles)) {
       const option = workbenchButton('', style, workbenchChoices.arrow, chooseWorkbenchValue);
-      let glyph = '<path d="M4 9h22m-4-4 4 4-4 4"/>';
+      let glyph = noHead ? '<path d="M4 9h22"/>' : '<path d="M4 9h22m-4-4 4 4-4 4"/>';
       if (headSteps) {
         const points = [...dots.map(x => [x, 9]), [26, 9]];
         for (let step = 1; step <= headSteps; step++) {
@@ -3979,7 +3982,8 @@ function arrowGeometry({ points, width, style }) {
   const length = Math.hypot(endX - x, endY - y);
   const ux = length ? (endX - x) / length : 1, uy = length ? (endY - y) / length : 0;
   const radius = width / 2;
-  const head = Math.min(length, Math.max(8, width * 3));
+  const { noHead, spacing: dotSpacing } = arrowStyles[style];
+  const head = noHead ? 0 : Math.min(length, Math.max(8, width * 3));
   const halfHead = head * .45;
   const shaftEnd = length - head;
   const point = (along, across = 0) => [x + ux * along - uy * across, y + uy * along + ux * across];
@@ -3990,19 +3994,20 @@ function arrowGeometry({ points, width, style }) {
     path.closePath();
   };
   if (!length) dot(0);
-  else if (style === 'solid' && shaftEnd > 0) {
+  else if (!dotSpacing && shaftEnd > 0) {
     path.moveTo(...point(0, -radius));
     path.lineTo(...point(shaftEnd + head / 2, -radius));
     path.lineTo(...point(shaftEnd + head / 2, radius));
     path.lineTo(...point(0, radius));
     path.closePath();
   } else if (shaftEnd > 0) {
-    const spacing = Math.max(width * arrowStyles[style].spacing, shaftEnd / 2048);
+    const spacing = Math.max(width * dotSpacing, shaftEnd / 2048);
     for (let index = 0; index <= Math.floor(shaftEnd / spacing); index++) dot(index * spacing);
   }
   const corners = [point(0, -radius), point(0, radius), point(length),
     point(shaftEnd, halfHead), point(shaftEnd, -halfHead)];
-  if (length) {
+  if (noHead) corners.push(point(length, radius), point(length, -radius));
+  else if (length) {
     path.moveTo(...corners[2]);
     path.lineTo(...corners[3]);
     path.lineTo(...corners[4]);
