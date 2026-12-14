@@ -2892,6 +2892,23 @@ function fit() {
   draw();
 }
 
+function keepDraftInView(node) {
+  const item = nodes.get(node.id);
+  if (!item) return;
+  // Check the destination while typing so keystrokes don't restart an active pan.
+  const origin = cameraMotion ?? view;
+  function shift(center, span, margin, threshold, inset) {
+    const limit = Math.min(span / 2, Math.max(margin, span * threshold));
+    if (center >= limit && center <= span - limit) return 0;
+    // Leave room for the next sibling instead of stopping at the trigger point.
+    const target = Math.min(span / 2, Math.max(margin, span * inset));
+    return clamp(center, target, span - target) - center;
+  }
+  const dx = shift(origin.x + node.x * view.scale, viewport.width, item.width * view.scale / 2 + 20, .35, .41);
+  const dy = shift(origin.y + node.y * view.scale, viewport.height, item.height * view.scale / 2 + 40, .32, .45);
+  if (Math.hypot(dx, dy) > 1) moveCamera(origin.x + dx, origin.y + dy, 300);
+}
+
 function ensureVisible(node, track = false) {
   const item = nodes.get(node.id);
   if (!item) return;
@@ -3472,6 +3489,7 @@ function startTitle(node, draft = false, renameOnly = false, returnId) {
   input.value = node.title;
   input.spellcheck = false;
   edit = { id: node.id, type: 'node', input, draft, renameOnly, returnId };
+  if (draft) cameraMotion = null;
   item.element.classList.add('editing');
   item.element.replaceChildren(input);
   const resize = () => {
@@ -3479,7 +3497,8 @@ function startTitle(node, draft = false, renameOnly = false, returnId) {
     input.style.height = 'auto';
     input.style.height = input.scrollHeight + 'px';
     draw();
-    ensureVisible(node, true);
+    if (draft) keepDraftInView(node);
+    else ensureVisible(node, true);
   };
   input.addEventListener('input', resize);
   input.addEventListener('beforeinput', event => {
@@ -3603,7 +3622,10 @@ function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
   }
   if (!cancel) persist();
   render();
-  if (!cancel && selected === id) ensureVisible(item, true);
+  if (!cancel && selected === id) {
+    if (draft) keepDraftInView(item);
+    else ensureVisible(item, true);
+  }
   return !cancel;
 }
 
