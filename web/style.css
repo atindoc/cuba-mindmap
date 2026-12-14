@@ -1580,10 +1580,11 @@ button[aria-busy="true"]::before {
   & #sidebar #search-form { gap: 12px; background: #fff; border: 0; }
   & .search-field {
     display: flex; flex: 1; min-width: 0; align-self: stretch;
-    border: var(--ui-border); cursor: text; background: #fff;
+    border-bottom: var(--ui-border); cursor: text; background: #fff;
   }
   & #search-form #search { padding-inline: 8px; border: 0; outline: none; font: 400 14px/1.6 var(--mono); }
-  & .search-field:focus-within, & dialog :is(input, select):focus {
+  & .search-field:focus-within { border-color: var(--neo-pink); }
+  & dialog :is(input, select):focus {
     box-shadow: var(--ui-key-shadow); outline: none;
   }
   & #sidebar { width: min(336px, calc(100vw - 165px)); }
