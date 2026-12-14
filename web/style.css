@@ -980,7 +980,7 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   --editor-ink: #eef0f7;
   --editor-comment: #9aa0b0;
   --editor-selection: #859cd047;
-  --code-window-right: min(7vw, 128px);
+  --code-window-right: calc(min(7vw, 128px) + max(0px, 328px - var(--code-window-width, 650px)));
   --code-window-inset: calc(22px + var(--code-window-right));
   --editor-font: "Cascadia Code", "CaskaydiaCove Nerd Font", "JetBrains Mono", "SFMono-Regular",
     Consolas, "Liberation Mono", Menlo, "Noto Sans CJK SC", monospace;

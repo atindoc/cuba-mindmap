@@ -2789,7 +2789,7 @@ function layoutPhotos() {
     const open = collected && !code && pulledPhoto === item.node.id;
     const previewed = collected && code && pulledPhoto === item.node.id;
     if (previewed) preview = item.node;
-    const destination = collected && !open ? photoLayer : layer;
+    const destination = collected && !open && !previewed ? photoLayer : layer;
     if (item.element.parentNode !== destination) destination.append(item.element);
     item.element.classList.toggle('collected-photo', collected);
     item.element.classList.toggle('collecting-attachment', drag?.node === item.node && Boolean(drag.target) &&
@@ -2871,7 +2871,8 @@ function layoutPhotos() {
         photo.element.style.top = imageTop + 'px';
         if (code) photo.element.style.height = height / scale + 'px';
         photo.element.style.transform = 'scale(' + scale + ')';
-        photo.element.style.zIndex = open ? '30' : '2';
+        photo.element.style.zIndex = open ? '30' : previewed ? '5' : '2';
+        if (previewed) anchor.element.style.zIndex = '6';
         const lift = previewed ? codePreviewLift : 0;
         photo.photoBounds = { left: center - width / 2, right: center + width / 2, top: imageTop - lift, bottom: imageBottom - tuck - lift };
         top = Math.min(top, imageTop);
