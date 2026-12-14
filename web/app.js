@@ -2792,7 +2792,11 @@ function layoutPhotos() {
     const previewed = collected && code && pulledPhoto === item.node.id;
     if (previewed) preview = item.node;
     const destination = collected && !open && !previewed ? photoLayer : layer;
-    if (item.element.parentNode !== destination) destination.append(item.element);
+    if (item.element.parentNode !== destination) {
+      // Preserve the slide transition when switching between stacking layers.
+      if (destination.moveBefore && item.element.isConnected) destination.moveBefore(item.element, null);
+      else destination.append(item.element);
+    }
     item.element.classList.toggle('collected-photo', collected);
     item.element.classList.toggle('collecting-attachment', drag?.node === item.node && Boolean(drag.target) &&
       (item.node.media?.kind === 'image' || Boolean(item.node.content?.code)));
@@ -2800,7 +2804,7 @@ function layoutPhotos() {
     item.element.classList.toggle('attachment-selected', isResizableAttachment(item) &&
       (item.node.id === selected || multiple.has(item.node.id)));
     item.element.classList.toggle('code-previewed', previewed);
-    item.element.style.translate = previewed ? '0 -' + codePreviewLift + 'px' : '';
+    if (!previewed) item.element.style.translate = '';
     if (collected && code) {
       item.element.setAttribute('aria-controls', codePreview.id);
       item.element.setAttribute('aria-expanded', String(previewed));
@@ -2875,8 +2879,10 @@ function layoutPhotos() {
         photo.element.style.transform = 'scale(' + scale + ')';
         photo.element.style.zIndex = open ? '30' : previewed ? '5' : '2';
         if (previewed) anchor.element.style.zIndex = '6';
-        const lift = previewed ? codePreviewLift : 0;
-        photo.photoBounds = { left: center - width / 2, right: center + width / 2, top: imageTop - lift, bottom: imageBottom - tuck - lift };
+        // Keep the lower edge tucked behind the owner, even on small cards.
+        const lift = previewed ? Math.min(codePreviewLift, index === 0 ? Math.max(0, tuck - 1) * .45 : height * .07) : 0;
+        if (previewed) photo.element.style.translate = '0 -' + lift + 'px';
+        photo.photoBounds = { left: center - width / 2, right: center + width / 2, top: imageTop - lift, bottom: imageBottom - Math.max(tuck, lift) };
         top = Math.min(top, imageTop);
       }
       bottom = top - gap;
