@@ -108,7 +108,14 @@ Object.assign(themes, {
     selection: neo.pink, outline: 2, shadow: 4, fillOpacity: 1, width: 3,
     font: 'Inter, "Helvetica Neue", Arial, "Noto Sans CJK SC", sans-serif',
   },
-  macintosh: { ...themes.macintosh, menuIcon: 'classicMenu', routing: 'compact' },
+  macintosh: {
+    ...themes.macintosh, menuIcon: 'classicMenu', routing: 'compact',
+    paper: '#d8d8d8', texture: '#c4c4c4', surface: '#ffffff', text: '#000000', grid: 'blank',
+    ink: ['#000000'], fill: ['#ffffff'], selection: '#000000',
+    outline: 1.5, shadow: 3, width: 1.5, trunkWidth: 2,
+    font: 'Geneva, "Helvetica Neue", Arial, "Noto Sans CJK SC", sans-serif',
+    rootFont: 'Chicago, Geneva, "Helvetica Neue", Arial, "Noto Sans CJK SC", sans-serif',
+  },
   metro: { ...themes.metro, label: 'Metro · 城市地铁', routing: 'metro', fillOpacity: 1,
     fill: ['#f5c3c3', '#bcdbef', '#b5ddc8', '#f4d991', '#dcc4ed'] },
   graffiti: {
@@ -1744,7 +1751,7 @@ function linePaint(edge) {
   const paint = baseLinePaint(edge);
   if (macintoshEdgeSelected(edge)) {
     // Match the selected card outline without adding a translucent halo.
-    paint.color = '#111';
+    paint.color = themes.macintosh.text;
     paint.width = Math.max(3.2, paint.width + 1.5);
   }
   return paint;
@@ -2023,13 +2030,13 @@ function outlineNode(shape, x, y, width, height, extra = 0, pen = ctx) {
     pen.moveTo(x + sx * w, y + sy * h);
     for (const [px, py] of points) pen.lineTo(x + px * w, y + py * h);
     pen.closePath();
-  } else if (shape === 'rect' && selectedTheme() === themes.brutalist) pen.rect(x - w, y - h, w * 2, h * 2);
+  } else if (shape === 'rect' && (selectedTheme() === themes.brutalist || selectedTheme() === themes.macintosh)) pen.rect(x - w, y - h, w * 2, h * 2);
   else pen.roundRect(x - w, y - h, w * 2, h * 2, shape === 'capsule' ? Math.min(w, h) :
     shape === 'rect' ? 1 : [8, 10, 7, 9]);
 }
 
 function drawNodeContact({ node, width, height }, scale, paint, theme) {
-  if (theme === themes.brutalist || theme?.sketch || node.draft || isInkNode(node) || node.media?.kind === 'image' || theme?.glow || theme?.pipe) return;
+  if (theme === themes.brutalist || theme === themes.macintosh || theme?.sketch || node.draft || isInkNode(node) || node.media?.kind === 'image' || theme?.glow || theme?.pipe) return;
   const attachment = !isShapeableNode(node);
   const shape = attachment ? 'round' : paint.shape;
   if (shape === 'underline' || shape === 'plain') return;
@@ -2192,11 +2199,14 @@ function sketchCard(node, paint, width, height) {
   ctx.restore();
 }
 
-function drawNode({ node, width, height, shadow, shift }, paint, theme, liftable) {
+function drawNode({ node, width, height, shadow, shift, element }, paint, theme, liftable) {
   const { x, y } = node;
   const brutalist = theme === themes.brutalist;
   const active = nodeIsActive(node);
-  if (brutalist) ctx.lineJoin = 'miter';
+  const classic = theme === themes.macintosh;
+  const reverse = classic && active && liftable && !paint.custom;
+  if (classic || element.hasAttribute('data-reversed')) element.toggleAttribute('data-reversed', reverse);
+  if (brutalist || classic) ctx.lineJoin = 'miter';
   const branch = branchNodes.has(node.id);
   const underline = y + height * .33;
   const left = x - width * .44, right = x + width * .44;
@@ -2221,7 +2231,8 @@ function drawNode({ node, width, height, shadow, shift }, paint, theme, liftable
     const sketch = theme?.sketch && paint.shape === 'round';
     if (sketch) sketchCard(node, paint, width, height);
     else if (paint.fill === 'solid') {
-      ctx.fillStyle = brutalist && active && !paint.custom ? neo.lime : nodeSurface(theme, paint, node, width, height);
+      ctx.fillStyle = reverse ? theme.text :
+        brutalist && active && !paint.custom ? neo.lime : nodeSurface(theme, paint, node, width, height);
       // The shadow must not show through the face as a second color.
       ctx.globalAlpha = brutalist ? 1 : theme?.fillOpacity ?? (canvasPaper() === 'dark' ? .24 : .45);
       outlineNode(paint.shape, x, y, width, height);
@@ -2243,7 +2254,14 @@ function drawNode({ node, width, height, shadow, shift }, paint, theme, liftable
       ? canvasPaper() === 'dark' ? '#e1ab81' : '#976440' : paint.color;
     if (!sketch && paint.shape !== 'underline' && paint.shape !== 'plain') {
       ctx.lineWidth = cardOutlineWidth(node, theme);
-      if (theme === themes.macintosh && active && liftable) ctx.strokeStyle = '#111';
+      // A tall, single-line root has room for the classic window title stripes.
+      if (classic && node.main && paint.shape === 'rect' && !paint.custom &&
+          height >= 96 && element.hasAttribute('data-single-line')) {
+        ctx.fillStyle = reverse ? theme.surface : theme.text;
+        for (let row = 0; row < 5; row++) {
+          ctx.fillRect(x - width / 2 + 7, y - height / 2 + 8 + row * 3, width - 14, 1);
+        }
+      }
       if (node.folded && !brutalist && theme !== themes.macintosh) ctx.strokeStyle = foldedBorder(paint.brush);
       outlineNode(paint.shape, x, y, width, height);
       ctx.stroke();
@@ -4538,8 +4556,8 @@ function workbenchPalette(mode) {
     palette = mode === 'pen' ? neoPenSwatches : [...neoNodeSwatches, ['墨黑', neo.ink], ['纯白', neo.paper]];
   } else if (mode === 'color' && theme === themes.macintosh) {
     palette = [
-      ['墨黑', theme.ink[0]], ['炭灰', theme.ink[1]], ['深灰', theme.ink[3]], ['石墨灰', theme.ink[2]],
-      ['银灰', theme.texture], ['浅灰', theme.fill[1]], ['纸白', theme.fill[0]],
+      ['墨黑', theme.text], ['炭灰', '#39393c'], ['深灰', '#444447'], ['石墨灰', '#555558'],
+      ['银灰', theme.texture], ['浅灰', '#dedede'], ['纸白', theme.surface],
     ];
   }
   for (const [name, color] of palette) {

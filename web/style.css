@@ -993,7 +993,7 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
     Consolas, "Liberation Mono", Menlo, "Noto Sans CJK SC", monospace;
   position: fixed; z-index: 11; top: 66px; right: var(--code-window-right); display: grid; grid-template-rows: minmax(0, 1fr);
   width: min(var(--code-window-width, 650px), var(--code-window-limit));
-  height: min(var(--code-window-height, 520px), 68dvh, 520px, calc(100dvh - 88px));
+  height: min(calc(var(--code-window-height, 520px) + var(--code-title-height, 0px)), 68dvh, 520px, calc(100dvh - 88px));
   overflow: hidden; color-scheme: dark;
   border: 1px solid rgb(255 255 255 / .10); border-radius: 12px;
   background: #12141b; color: var(--editor-ink); box-shadow: 0 10px 40px -10px rgb(0 0 0 / .55);
@@ -1056,13 +1056,13 @@ body[data-theme="brutalist"] :is(.map-node.code-card, #code-preview) {
   --code-size: 15px;
   --code-leading: 1.65;
 }
-/* Reverse the Macintosh paper and ink for code beside light node faces. */
+/* Code sits between the desktop and the white node faces in brightness. */
 body[data-theme="macintosh"] :is(.map-node.code-card, #code-preview) {
-  --code-bg: #39393c;
-  --code-ink: #fffefa;
-  --code-muted: #cecec6;
-  --code-border: #222223;
-  --code-border-width: 1.25px;
+  --code-bg: #ededed;
+  --code-ink: #303030;
+  --code-muted: #606060;
+  --code-border: #676767;
+  --code-border-width: 1px;
   --code-radius: 0;
   --code-shadow: none;
   --code-font: "Courier New", ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -1309,6 +1309,12 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
 }
 #board[data-theme="macintosh"] {
   --text-focus: var(--ink);
+  /* Keep the desktop pattern at screen resolution as the map zooms. */
+  & .theme-scene {
+    background: repeating-conic-gradient(var(--theme-grid) 0 25%, transparent 0 50%) 0 0 / 2px 2px;
+  }
+  & .map-node[data-reversed] { color: white; }
+  & .map-node[data-reversed] .node-input::selection { background: white; color: black; }
   & .text-box:not(.box-summary, .borderless)::before { border-width: 1px; }
   & #text-format [data-format="question"]:not(:hover, [aria-pressed="true"]) { color: var(--ink); }
 }
@@ -1413,11 +1419,11 @@ body[data-theme="macintosh"] {
   --ui-border: 1px solid var(--ink);
   --ui-shadow: 2px 2px var(--ink);
   --ui-key-shadow: 1px 1px var(--ink);
-  --ui-active: #191919;
+  --ui-active: #000;
   --ui-active-text: #fff;
   --ui-weight: 500;
   --ui-action: #fff;
-  --ui-stripes: repeating-linear-gradient(#222223 0 1px, #fff 1px 3px);
+  --ui-stripes: repeating-linear-gradient(#000 0 1px, #fff 1px 3px);
   --ui-grip: repeating-linear-gradient(var(--ink) 0 1px, transparent 1px 5px) center / 7px 16px no-repeat var(--ui-face);
 }
 body[data-theme]:is([data-theme="brutalist"], [data-theme="macintosh"]) {
@@ -1480,15 +1486,27 @@ body[data-theme]:is([data-theme="brutalist"], [data-theme="macintosh"]) {
   }
 }
 body[data-theme="macintosh"] {
-  & #search-form #search { border-bottom-width: 3px; }
+  & #search-form #search { background: white; border: var(--ui-border); box-shadow: var(--ui-shadow); }
+  & #code-preview {
+    border: var(--ui-border); border-radius: 0; box-shadow: var(--ui-shadow);
+    --code-title-height: 15px; padding-top: var(--code-title-height);
+  }
+  & #code-preview::before {
+    content: ''; position: absolute; inset: 0 0 auto; height: 14px;
+    border-bottom: var(--ui-border); background: var(--ui-stripes);
+  }
+  & #code-preview[data-code-theme="dark"] {
+    background: #39393c; --editor-ink: #fff; --editor-comment: #cecece;
+  }
+  & :is(#theme-options, #menu, #management, #workbench) button:not(:disabled, .workbench-swatch):is(:hover, [aria-pressed="true"], [aria-expanded="true"], [aria-current="true"]) {
+    background: black; color: white;
+  }
   & #management { --map-icon-size: 18px; }
   & #projects .map-icon { background: transparent; color: inherit; border: none; }
   & #workbench {
     --workbench-tools-width: 90px;
     --workbench-row: 38px;
     --workbench-row-gap: 6px;
-    --ui-active: #f1f1ee;
-    --ui-active-text: var(--ink);
   }
   & #workbench-tools { padding: 7px; }
   & #workbench-tools button { gap: 9px; padding-inline: 9px; }
@@ -1504,7 +1522,7 @@ body[data-theme="macintosh"] {
     padding: 9px 2px; gap: 6px; white-space: nowrap;
   }
   & #workbench :is(#workbench-tools, #workbench-panel) button[aria-pressed="true"]:not(.workbench-swatch) {
-    background: #e5e5e1; color: var(--ink); box-shadow: inset 0 0 0 1px #aaa9a4;
+    background: var(--ui-active); color: var(--ui-active-text); box-shadow: none;
   }
   & #search-form button {
     background: white; color: var(--ink); border: var(--ui-border); box-shadow: var(--ui-shadow);
