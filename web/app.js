@@ -597,9 +597,12 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
   const manualHeight = Number.isFinite(node.frameSize?.height) ? clamp(node.frameSize.height, 36, 2400) : 0;
   const minWidth = node.frameSize?.minWidth ?? (usesRootStyle(node) ? 184 : 84);
   const minHeight = node.frameSize?.minHeight ?? (usesRootStyle(node) ? 104 : 45);
-  const factor = shapePadding[shape] ?? 1;
+  // Explicit shape changes keep the original rectangular layout. Only the label
+  // fits the new contour; increasing the row height would cover adjacent cards.
+  const fitShape = isShapeableNode(node) && node.appearance?.shape === shape && Object.hasOwn(shapePadding, shape);
+  const factor = fitShape ? 1 : shapePadding[shape] ?? 1;
   const font = nodeFont(node);
-  const key = [mapAppearance().theme, usesRootStyle(node), shape, manualWidth, manualHeight, minWidth, minHeight, scale, font, value].join('\0');
+  const key = [mapAppearance().theme, usesRootStyle(node), shape, fitShape, manualWidth, manualHeight, minWidth, minHeight, scale, font, value].join('\0');
   const saved = labelSizes.get(node);
   if (saved?.key === key) return saved.size;
   labelProbe.classList.toggle('main', usesRootStyle(node));
@@ -608,14 +611,24 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
   labelProbe.style.setProperty('--content-scale', scale);
   labelProbe.style.maxWidth = manualWidth ? Math.floor((manualWidth - 26) / factor) + 'px' : '';
   labelProbe.textContent = value + '\u200b';
-  const textWidth = Math.max(1, Math.ceil(labelProbe.getBoundingClientRect().width));
-  const textHeight = labelProbe.offsetHeight;
+  let textWidth = Math.max(1, Math.ceil(labelProbe.getBoundingClientRect().width));
+  let textHeight = labelProbe.offsetHeight;
+  // Let a short overflowing word or final character share the preceding line.
+  // The label is scaled into the contour below, so its unscaled width may exceed the frame.
+  if (fitShape && manualWidth && textWidth >= manualWidth - 27) {
+    labelProbe.style.maxWidth = Math.floor(manualWidth * 1.4) + 'px';
+    if (labelProbe.offsetHeight < textHeight) {
+      textWidth = Math.ceil(labelProbe.getBoundingClientRect().width);
+      textHeight = labelProbe.offsetHeight;
+    }
+  }
   const size = {
     width: manualWidth || Math.max(minWidth, Math.ceil(textWidth * factor + 26)),
     height: Math.max(manualHeight || minHeight, Math.ceil(textHeight * factor + 18 +
-      (shape === 'ellipse' ? textWidth * .05 : 0))),
+      (!fitShape && shape === 'ellipse' ? textWidth * .05 : 0))),
     textWidth,
   };
+  size.labelScale = fitShape ? shapeLabelScale(shape, size, textHeight) : 1;
   labelSizes.set(node, { key, size });
   return size;
 }
@@ -716,6 +729,28 @@ function shapeBoundary(shape, w, h, dx, dy) {
     if (segment >= -1e-6 && segment <= 1 + 1e-6 && ray >= 0) distance = Math.min(distance, ray);
   }
   return Number.isFinite(distance) ? distance : 1;
+}
+
+// Largest centered text rectangle inside the outline, with space for the stroke.
+// A concave edge can meet the label at a polygon vertex before any label corner.
+function shapeLabelScale(shape, { width, height, textWidth }, textHeight) {
+  const w = width / 2 - 7, h = height / 2 - 7;
+  const dx = textWidth / 2 + 2, dy = textHeight / 2;
+  if (shape === 'ellipse') return Math.min(1, 1 / Math.hypot(dx / w, dy / h));
+  if (shape === 'capsule') return shapeBoundary(shape, w, h, dx, dy);
+  if (shape === 'triangle' || shape === 'invertedTriangle') {
+    // The label is offset toward the base by one third of the half-height.
+    const offset = (height / 2 - nodeOutlineInsetY) / 3;
+    return Math.min(1, (h - offset) / dy, (h + offset) / (2 * dx * h / w + dy));
+  }
+  let fit = 1;
+  for (const x of [-dx, dx]) for (const y of [-dy, dy]) {
+    fit = Math.min(fit, shapeBoundary(shape, w, h, x, y));
+  }
+  for (const [x, y] of shapePolygons[shape]) {
+    fit = Math.min(fit, Math.max(Math.abs(x * w / dx), Math.abs(y * h / dy)));
+  }
+  return fit;
 }
 
 function cardOutlineWidth(node, theme) {
@@ -1022,7 +1057,9 @@ function routingBox({ node, width, height }, inset = 0) {
   if (inset !== 2 || !isShapeableNode(node)) return box;
   const shape = nodePaint(node).shape;
   if ((shape === 'diamond' || shape === 'ellipse') && node.appearance?.shape !== shape) return box;
-  const w = width / 2 - 2, h = height / 2 - 3;
+  // An endpoint on a sloping edge can round just inside it as the card scales.
+  // Inset only the collision contour, leaving the visible anchor on the edge.
+  const w = width / 2 - 2 - .01, h = height / 2 - nodeOutlineInsetY - .01;
   if (Object.hasOwn(shapePolygons, shape)) {
     box.contour = shapePolygons[shape].map(([x, y]) => ({ x: node.x + x * w, y: node.y + y * h }));
   } else if (shape === 'ellipse') {
@@ -2676,6 +2713,10 @@ function positionNode(item, text) {
     element.style.height = item.height + 'px';
   }
   const { width, height } = item;
+  const fitted = isShapeableNode(node) && item.labelScale < 1;
+  element.toggleAttribute('data-fitted-label', fitted);
+  if (fitted) element.style.setProperty('--label-scale', item.labelScale);
+  else element.style.removeProperty('--label-scale');
   const triangleLabel = isShapeableNode(node) && (paint.shape === 'triangle' || paint.shape === 'invertedTriangle');
   element.toggleAttribute('data-triangle-label', triangleLabel);
   if (triangleLabel) {
