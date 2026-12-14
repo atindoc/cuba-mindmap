@@ -90,8 +90,8 @@ const neo = {
 };
 Object.assign(themes, {
   brutalist: {
-    ...themes.brutalist, menuIcon: 'tiles', paper: neo.paper, surface: neo.paper, text: neo.ink,
-    ink: Array(5).fill(neo.ink), fill: [neo.pink, neo.cyan, neo.paper, neo.paper, neo.paper],
+    ...themes.brutalist, menuIcon: 'tiles', paper: '#eeede7', surface: neo.paper, text: neo.ink,
+    ink: Array(5).fill(neo.ink), fill: [neo.pink, neo.cyan, '#faf9f5', '#faf9f5', '#faf9f5'],
     selection: neo.pink, outline: 2, shadow: 4, fillOpacity: 1, width: 3,
     font: 'Inter, "Helvetica Neue", Arial, "Noto Sans CJK SC", sans-serif',
   },
