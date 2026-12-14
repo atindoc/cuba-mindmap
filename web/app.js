@@ -1801,6 +1801,14 @@ function nodeSurface(theme, paint, node, width, height) {
   return paint.brush;
 }
 
+function foldedBorder(fill) {
+  // Use the rendered fill so custom yellows get the same contrast as palette yellows.
+  const rgb = parseInt(fill.slice(1), 16);
+  const red = rgb >> 16, green = (rgb >> 8) & 255, blue = rgb & 255;
+  const yellow = red >= 180 && green >= 150 && Math.abs(red - green) <= 80 && Math.min(red, green) - blue >= 35;
+  return yellow ? '#1769e0' : '#ffc400';
+}
+
 // Keep the same bends on every frame, including during pan and zoom.
 function sketchCard(node, paint, width, height) {
   const w = width / 2 - 2, h = height / 2 - nodeOutlineInsetY;
@@ -1841,7 +1849,7 @@ function sketchCard(node, paint, width, height) {
   ctx.stroke();
   ctx.restore();
   contour(0);
-  ctx.strokeStyle = root ? '#292936' : paint.color;
+  ctx.strokeStyle = node.folded ? foldedBorder(paint.brush) : root ? '#292936' : paint.color;
   ctx.lineWidth = root ? 2.45 : 2;
   ctx.stroke();
   contour(1.35);
@@ -1918,6 +1926,7 @@ function drawNode({ node, width, height }, paint, theme, liftable) {
         ctx.strokeStyle = '#111';
         ctx.lineWidth = 3.2;
       }
+      if (node.folded) ctx.strokeStyle = foldedBorder(paint.brush);
       outlineNode(paint.shape, x, y, width, height);
       ctx.stroke();
       if (theme?.trim === 'rivets') {
