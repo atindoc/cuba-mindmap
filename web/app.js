@@ -940,9 +940,12 @@ function facingBezier(a, b, run, profile = curveProfiles[selectedTheme()?.routin
   const reach = profile.parallelReach;
   const c1 = { x: a.x, y: a.y };
   const c2 = { x: b.x, y: b.y };
-  c1[axis] += run * reach * (1 - .92 * bend ** 4);
+  // Pull both handles toward the source to leave a longer, gentler exit.
+  // Steep links already turn early, so taper the shift as the rise grows.
+  const handleRun = run * (.76 + .24 * bend ** 2);
+  c1[axis] += handleRun * reach * (1 - .92 * bend ** 4);
   c1[cross] += rise * .105 * bend;
-  c2[axis] = a[axis] + run * (1 - reach) * (1 - .32 * bend ** 2);
+  c2[axis] = a[axis] + handleRun * (1 - reach) * (1 - .32 * bend ** 2);
   const lead = Math.abs(b[axis] - c2[axis]);
   c2[cross] -= rise * .19 * bend / Math.hypot(1, .18 * rise / lead);
   const length = pointDistance(c2, b);
