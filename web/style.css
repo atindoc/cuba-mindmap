@@ -1034,12 +1034,12 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   #code-preview-editor textarea { color: CanvasText; }
 }
 
-/* Blog-pop code fence: cream sheet and one 3px black frame. */
+/* Muted sage separates code from the warm canvas and black-framed labels. */
 body[data-theme="brutalist"] :is(.map-node.code-card, #code-preview) {
-  --code-bg: #fff;
-  --code-ink: #000;
-  --code-muted: #858585;
-  --code-border: #000;
+  --code-bg: #d9e6dc;
+  --code-ink: #263e39;
+  --code-muted: #50665e;
+  --code-border: #526b61;
   --code-border-width: 3px;
   --code-radius: 0;
   --code-shadow: none;
@@ -1048,13 +1048,12 @@ body[data-theme="brutalist"] :is(.map-node.code-card, #code-preview) {
   --code-size: 15px;
   --code-leading: 1.65;
 }
-/* Classic Macintosh: pure white page, black Courier, grey comments. The
-   frame uses the same ink and weight as the theme's node outline. */
+/* Classic Macintosh keeps its monochrome palette and Courier type. */
 body[data-theme="macintosh"] :is(.map-node.code-card, #code-preview) {
-  --code-bg: #fff;
-  --code-ink: #000;
-  --code-muted: #858585;
-  --code-border: #222223;
+  --code-bg: #e2e3df;
+  --code-ink: #303331;
+  --code-muted: #595e5b;
+  --code-border: #555956;
   --code-border-width: 1.25px;
   --code-radius: 0;
   --code-shadow: none;
@@ -1065,7 +1064,7 @@ body[data-theme="risograph"] :is(.map-node.code-card, #code-preview) {
   --code-border-width: 2px; --code-radius: 1px; --code-shadow: 3px 3px 0 #a43d39;
 }
 body[data-theme="metro"] :is(.map-node.code-card, #code-preview) {
-  --code-bg: #fff; --code-ink: #17283b; --code-muted: #68798d; --code-border: #2873af;
+  --code-bg: #dceaf6; --code-ink: #17283b; --code-muted: #50647a; --code-border: #2873af;
   --code-border-width: 3px; --code-radius: 2px; --code-shadow: none;
 }
 body[data-theme="bauhaus"] :is(.map-node.code-card, #code-preview) {
@@ -1089,11 +1088,11 @@ body[data-theme="vangogh"] :is(.map-node.code-card, #code-preview) {
   --code-border-width: 2px; --code-radius: 2px; --code-shadow: 3px 3px 0 #c9a24a;
 }
 body[data-theme="sierpinski"] :is(.map-node.code-card, #code-preview) {
-  --code-bg: #fff; --code-ink: #183e39; --code-muted: #6f857f; --code-border: #245e55;
+  --code-bg: #d6eae3; --code-ink: #183e39; --code-muted: #496760; --code-border: #245e55;
   --code-border-width: 2px; --code-radius: 3px; --code-shadow: 2px 2px 0 #b9cec3;
 }
 body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
-  --code-bg: #fff; --code-ink: #293f59; --code-muted: #708293; --code-border: #3c6482;
+  --code-bg: #dce8ef; --code-ink: #293f59; --code-muted: #506679; --code-border: #3c6482;
   --code-border-width: 2px; --code-radius: 3px; --code-shadow: 2px 2px 0 #c3d6df;
 }
 .embedded-video { background: #171717; }
