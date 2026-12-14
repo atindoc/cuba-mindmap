@@ -2279,9 +2279,7 @@ function setBranchDirection(side, startLink = false) {
   if (startLink && !(branchLink?.from === node.id && branchLink.side === side)) {
     returningBranch = null;
     if (branchLink) routeCache.delete(branchLink.edge.id);
-    const frameSize = siblingFrame(node);
-    branchLink = { from: node.id, side, point: branchArrowPoint(node, side), frameSize,
-      draftSize: measure(newNodeFrame(frameSize), ''),
+    branchLink = { from: node.id, side, point: branchArrowPoint(node, side),
       edge: { ...newEdge(node.id), startPort: [side, 0], startPortPinned: true } };
   } else cancelBranchLink();
   draw();
@@ -2374,14 +2372,18 @@ function finishBranchLink(id, point) {
   const parent = byId(link?.from);
   if (!parent) { branchLink = null; return; }
   const item = link.workbench ? workbenchBranchTarget(id, point) : branchTarget(point) ?? nodes.get(id);
-  id = item?.node.id;
-  if (!id && !link.workbench) {
-    const position = branchDraftPlacement(parent, point, link.draftSize, link.side);
+  // An ineligible card (e.g. the source itself) is not blank canvas.
+  if (!item && !id) {
+    const side = link.workbench ? Math.sign(point.x - parent.x) || link.side : link.side;
+    const frameSize = siblingFrame(parent);
+    const size = measure(newNodeFrame(frameSize), '');
+    const position = branchDraftPlacement(parent, point, size, side);
     routeCache.delete(link.edge.id);
     branchLink = returningBranch = null;
-    createNode(position.x, position.y, { parent, placedSide: link.side, frameSize: link.frameSize });
+    createNode(position.x, position.y, { parent, placedSide: side, frameSize });
     return;
   }
+  id = item?.node.id;
   if (!id || id === link.from || edgeBetween(link.from, id)) {
     cancelBranchLink();
     draw();
@@ -4432,8 +4434,8 @@ board.addEventListener('click', event => {
     if (mode === 'pen') return;
     if (mode === 'arrow') {
       const edge = !branchLink && !id && edgeById(event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event));
-      if (branchLink?.workbench) finishBranchLink(id, worldPoint(event));
-      else if (id) startWorkbenchArrow(id);
+      if (branchLink?.workbench) return finishBranchLink(id, worldPoint(event));
+      if (id) startWorkbenchArrow(id);
       else if (edge) {
         clearMultiple();
         selected = clickAnchor = null;
@@ -5477,7 +5479,7 @@ document.addEventListener('keydown', event => {
     }
     return;
   }
-  if (event.key === 'Escape' && workbenchToggle.getAttribute('aria-expanded') === 'true' &&
+  if (event.key === 'Escape' && !edit && workbenchToggle.getAttribute('aria-expanded') === 'true' &&
       !document.querySelector('dialog[open]')) {
     event.preventDefault();
     if (branchLink?.workbench) {
