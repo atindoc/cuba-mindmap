@@ -3209,7 +3209,8 @@ function liftSiblingColumn(parent, siblings, last, size) {
   const edge = near(last);
   const column = siblings.filter(node => (node.x - parent.x) * side >= 24 &&
     (Math.abs(node.x - last.x) <= 28 || Math.abs(near(node) - edge) <= 28));
-  if (!column.length || column.some(node => node.y > last.y)) return null;
+  // Fill four rows before reusing the bottom row for each new sibling.
+  if (column.length < 4 || column.some(node => node.y > last.y)) return null;
 
   const step = (anchor.height + size.height) / 2 + anchor.caption + 32;
   const x = edge + side * size.width / 2;
@@ -3222,9 +3223,6 @@ function liftSiblingColumn(parent, siblings, last, size) {
   const moving = new Set(column);
   for (const node of map.nodes) if (descendants.has(node.id) && !photoOwner(node)) moving.add(node);
   const fixed = nodeObstacles(moving);
-  // Once a column extends below its parent, keep the typing row steady.
-  const growingDown = last.y > parent.y || (column.length > 1 && last.y === parent.y);
-  if (!growingDown && !fixed.some(box => overlaps(slot, box, step))) return null;
   if (fixed.some(box => overlaps(slot, box, 0))) return null;
   for (const node of map.nodes) {
     if (!moving.has(node) && !moving.has(photoOwner(node))) continue;
