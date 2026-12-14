@@ -146,7 +146,7 @@ const penKinds = {
   flat: { label: '油漆刷', icon: 'flatBrush', min: 4, max: 32, step: 2, defaultWidth: 12, opacity: .73 },
 };
 const arrowStyles = {
-  line: { label: '无箭头实线', spacing: 0, noHead: true },
+  line: { label: '无头箭头', spacing: 0, noHead: true },
   solid: { label: '实线箭头', dots: [], spacing: 0 },
   dotted: { label: '密点箭头', dots: [4, 8, 12, 16], spacing: 2, headSteps: 2 },
   sparse: { label: '疏点箭头', dots: [4, 13], spacing: 3.5, headSteps: 1 },
@@ -1356,12 +1356,18 @@ const penWidths = Object.fromEntries(Object.entries(penKinds).map(([value, kind]
 const workbenchChoices = { pen: '#242527', arrow: null, shape: null, color: null };
 const WORKBENCH_MODE = 'cuba.workbench.mode';
 const WORKBENCH_SHAPE = 'cuba.workbench.shape';
+const WORKBENCH_ARROW = 'cuba.workbench.arrow';
 let lastWorkbenchMode = 'pen';
 try {
   const savedMode = localStorage.getItem(WORKBENCH_MODE);
   if (Object.hasOwn(workbenchChoices, savedMode)) lastWorkbenchMode = savedMode;
   const savedShape = localStorage.getItem(WORKBENCH_SHAPE);
   if (Object.hasOwn(workbenchShapes, savedShape)) workbenchChoices.shape = savedShape;
+  const savedArrow = JSON.parse(localStorage.getItem(WORKBENCH_ARROW));
+  if (Object.hasOwn(arrowStyles, savedArrow?.style)) {
+    workbenchChoices.arrow = savedArrow.style;
+    if (Number.isInteger(savedArrow.width)) arrowWidth = clamp(savedArrow.width, arrowWidthOptions.min, arrowWidthOptions.max);
+  }
 } catch { /* Keep the last tool in memory when storage is unavailable. */ }
 let penKind = 'pen', penActive = true;
 let workbenchMode = '', liveStroke = null, strokeFrame = 0, strokeBlocksClick = false;
@@ -2276,7 +2282,7 @@ function setBranchDirection(side, startLink = false) {
     const frameSize = siblingFrame(node);
     branchLink = { from: node.id, side, point: branchArrowPoint(node, side), frameSize,
       draftSize: measure(newNodeFrame(frameSize), ''),
-      edge: { id: uid(), from: node.id, startPort: [side, 0], startPortPinned: true } };
+      edge: { ...newEdge(node.id), startPort: [side, 0], startPortPinned: true } };
   } else cancelBranchLink();
   draw();
   focusBoard();
@@ -2389,7 +2395,6 @@ function finishBranchLink(id, point) {
   if (added) {
     const { startPort, startPortPinned, endPort, endOffset, endCorner } = link.edge;
     Object.assign(added, { startSide: link.side, startPort, startPortPinned, endPort, endOffset, endCorner });
-    if (link.workbench) added.appearance = link.edge.appearance;
     planConnectionGuide(added);
     persist();
   }
@@ -3001,10 +3006,16 @@ function codeAll(ids) {
 function edgeBetween(a, b) {
   return map.edges.find(edge => (edge.from === a && edge.to === b) || (edge.to === a && edge.from === b));
 }
+function newEdge(from) {
+  const edge = { id: uid(), from };
+  if (workbenchChoices.arrow) setWorkbenchArrow(edge, workbenchChoices.arrow);
+  return edge;
+}
+
 function connect(a, b, branch = false) {
   if (!a || !b || a === b || edgeBetween(a, b) || !byId(a) || !byId(b)) return null;
   const source = byId(a);
-  const edge = { id: uid(), from: a, to: b, label: '', ...(branch && { branch }),
+  const edge = { ...newEdge(a), to: b, label: '', ...(branch && { branch }),
     ...(source.branchSide && { startSide: source.branchSide }) };
   map.edges.push(edge);
   return edge;
@@ -3782,12 +3793,21 @@ function workbenchGroup(label, className = '') {
   return group;
 }
 
+function rememberWorkbenchArrow() {
+  const style = workbenchChoices.arrow;
+  try {
+    if (style) localStorage.setItem(WORKBENCH_ARROW, JSON.stringify({ style, width: arrowWidth }));
+    else localStorage.removeItem(WORKBENCH_ARROW);
+  } catch { /* The current arrow still applies for this page. */ }
+}
+
 function chooseWorkbenchValue(value) {
   if (workbenchMode === 'shape' || workbenchMode === 'arrow') {
     const changed = !branchLink && styleWorkbenchSelection(value);
     if (!changed && workbenchChoices[workbenchMode] === value) value = null;
   }
   workbenchChoices[workbenchMode] = value;
+  if (workbenchMode === 'arrow') rememberWorkbenchArrow();
   if (workbenchMode === 'arrow' && branchLink?.workbench) {
     if (value) branchLink.edge.appearance.arrowStyle = value;
     else cancelBranchLink();
@@ -3857,6 +3877,7 @@ function renderStrokeWidth(mode) {
     const width = clamp((arrow ? arrowWidth : penWidths[penKind]) + delta, min, max);
     if (arrow) arrowWidth = width;
     else penWidths[penKind] = width;
+    if (arrow && delta) rememberWorkbenchArrow();
     if (arrow && delta && branchLink?.workbench) {
       branchLink.edge.appearance.arrowWidth = width;
       draw();
@@ -3968,7 +3989,7 @@ function startWorkbenchArrow(id) {
   const side = node.branchSide || 1;
   returningBranch = null;
   branchLink = { from: id, side, point: branchArrowPoint(node, side), workbench: true,
-    edge: { id: uid(), from: id, appearance: { arrowStyle: workbenchChoices.arrow, arrowWidth } } };
+    edge: newEdge(id) };
   clearMultiple();
   selectNode(id);
   draw();
