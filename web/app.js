@@ -121,7 +121,8 @@ const keys = {
   edit: { label: '编辑标题／继续输入', bind: 'Enter' },
   child: { label: '创建子节点', bind: 'Tab' },
   parent: { label: '选中父节点', bind: 'Shift+Tab' },
-  source: { label: '打开／关闭博客', bind: 'B' },
+  source: { label: '打开／关闭博客', bind: onlineEdition ? '' : 'B' },
+  workbench: { label: '展开／收起画布工具', bind: onlineEdition ? 'B' : '' },
   comment: { label: '编辑节点评论', bind: 'O' },
   search: { label: '用搜索引擎搜索选中节点', bind: 'S' },
   findNode: { label: '在脑图中查找节点', bind: 'F' },
@@ -3700,11 +3701,18 @@ function updateWorkbenchHeight() {
 function setWorkbenchOpen(open) {
   workbenchTools.hidden = !open;
   if (open) updateWorkbenchHeight();
-  const label = open ? '收起画布工具' : '展开画布工具';
   workbenchToggle.setAttribute('aria-expanded', String(open));
-  workbenchToggle.setAttribute('aria-label', label);
-  workbenchToggle.title = label;
+  updateWorkbenchShortcut();
   setWorkbenchMode(open ? lastWorkbenchMode : '');
+}
+
+function updateWorkbenchShortcut() {
+  const label = workbenchTools.hidden ? '展开画布工具' : '收起画布工具';
+  const key = keyFor('workbench');
+  workbenchToggle.setAttribute('aria-label', label);
+  workbenchToggle.title = key ? label + '（' + key + '）' : label;
+  if (key) workbenchToggle.setAttribute('aria-keyshortcuts', key);
+  else workbenchToggle.removeAttribute('aria-keyshortcuts');
 }
 
 function activeWorkbenchMode() {
@@ -4036,11 +4044,13 @@ window.addEventListener('pointerup', finishShapeDrag);
 window.addEventListener('pointercancel', finishShapeDrag);
 workbenchPanel.addEventListener('lostpointercapture', finishShapeDrag);
 
-workbenchToggle.addEventListener('click', () => {
+function toggleWorkbench() {
   const open = workbenchToggle.getAttribute('aria-expanded') !== 'true';
   setWorkbenchOpen(open);
   if (!open) focusBoard();
-});
+}
+updateWorkbenchShortcut();
+workbenchToggle.addEventListener('click', toggleWorkbench);
 workbenchTools.addEventListener('click', event => {
   const button = event.target.closest('[data-tool]');
   if (button) setWorkbenchMode(workbenchMode === button.dataset.tool ? '' : button.dataset.tool);
@@ -5095,11 +5105,18 @@ function shortcut(event) {
   const key = raw === ' ' ? 'Space' : raw.length === 1 ? raw.toUpperCase() : raw;
   return [event.ctrlKey && 'Ctrl', event.metaKey && 'Meta', event.altKey && 'Alt', event.shiftKey && 'Shift', key].filter(Boolean).join('+');
 }
-function keyFor(action) { return action === 'paste' ? keys.paste.bind : workspace.shortcuts[action] ?? keys[action].bind; }
+function keyFor(action) {
+  if (action === 'paste') return keys.paste.bind;
+  if (onlineEdition && action === 'source') return '';
+  // Keep existing custom bindings when introducing the default B shortcut.
+  if (action === 'workbench' && workspace.shortcuts.workbench === undefined &&
+      Object.keys(keys).some(name => name !== 'source' && workspace.shortcuts[name] === keys.workbench.bind)) return '';
+  return workspace.shortcuts[action] ?? keys[action].bind;
+}
 
 const keyGroups = [
   { title: '项目', actions: ['newMap', 'importProject', 'save', 'openFolder'] },
-  { title: '画布', actions: ['organize', 'fold', 'zen', 'branchLeft', 'branchRight', 'lasso'] },
+  { title: '画布', actions: ['organize', 'fold', 'zen', 'workbench', 'branchLeft', 'branchRight', 'lasso'] },
   { title: '节点', actions: ['edit', 'child', 'sticky', 'toCode', 'parent', 'source', 'comment', 'search', 'findNode'] },
   { title: '编辑', actions: ['selectAll', 'copy', 'cut', 'paste', 'remove'] },
 ];
@@ -5175,6 +5192,7 @@ function applyShortcut(event) {
   }
   capturingKey = null;
   $('key-status').hidden = true;
+  updateWorkbenchShortcut();
   drawShortcuts();
 }
 
@@ -5432,13 +5450,21 @@ document.addEventListener('keydown', event => {
     focusBoard();
     return;
   }
-  if (workbench.contains(event.target)) return;
   const emptyInput = edit?.input === event.target && !edit.input.value.trim();
   const emptyEnter = emptyInput && (event.key === 'Enter' || event.code === 'Enter' || event.code === 'NumpadEnter');
   const emptyBackspace = emptyInput && (event.key === 'Backspace' || event.code === 'Backspace');
   if (event.keyCode === 229 && !emptyEnter && !emptyBackspace) return;
   if (document.querySelector('dialog[open]')) return;
   const combination = emptyEnter ? 'Enter' : emptyBackspace ? 'Backspace' : shortcut(event);
+  if (!combination) return;
+  if (combination === keyFor('workbench') && !drag?.moved &&
+      !event.target.closest?.('input, textarea, select, [contenteditable]') &&
+      !document.body.classList.contains('shortcut-mode')) {
+    event.preventDefault();
+    if (!event.repeat) toggleWorkbench();
+    return;
+  }
+  if (workbench.contains(event.target)) return;
   if (combination === keys.paste.bind) {
     if (event.isTrusted && !event.defaultPrevented && !drag?.moved && canPasteToBoard()) {
       cameraMotion = null;
@@ -5514,7 +5540,7 @@ document.addEventListener('keydown', event => {
     draw();
     return;
   }
-  if (combination === keyFor('source') && combination !== keyFor('center') && !event.target.closest?.('input, textarea, select, [contenteditable]')) {
+  if (combination === keyFor('source') && !event.target.closest?.('input, textarea, select, [contenteditable]')) {
     event.preventDefault();
     toggleSource();
     return;
@@ -6075,6 +6101,7 @@ $('key-list').addEventListener('click', event => {
 $('reset-keys').addEventListener('click', () => {
   capturingKey = null;
   workspace.shortcuts = {};
+  updateWorkbenchShortcut();
   $('key-status').hidden = true;
   persist();
   drawShortcuts();
@@ -6869,6 +6896,7 @@ $('workspace-file').addEventListener('change', async event => {
       normalizeStrokes(project);
     }
     workspace.shortcuts = { ...archive.workspace.shortcuts, ...workspace.shortcuts };
+    updateWorkbenchShortcut();
     workspace.maps.push(...incoming);
     importDialog.close();
     closeMenus();
