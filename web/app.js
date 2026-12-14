@@ -2823,6 +2823,7 @@ function layoutPhotos() {
     }
     if (!collected) {
       if (code) item.element.style.height = item.height + 'px';
+      item.element.style.clipPath = '';
       item.element.style.transform = '';
       item.element.style.zIndex = item.node.id === selected ? '4' : '3';
       continue;
@@ -2872,7 +2873,7 @@ function layoutPhotos() {
         // reads as collected into the node, but only a shallow sliver is
         // hidden so the picture itself stays easy to read. Only the row
         // touching the card is tucked; rows stacked above keep clear.
-        const tuck = !open && index === 0 ? Math.min(height * .16, anchor.height * .32) : 0;
+        const tuck = !open && index === 0 ? Math.min(height * (code ? .28 : .16), anchor.height * .32) : 0;
         const caption = open ? visibleCaptionHeight(photo) * scale : 0;
         const center = columnLeft + slots[column] / 2;
         columnLeft += slots[column] + gap;
@@ -2889,9 +2890,19 @@ function layoutPhotos() {
         photo.element.style.zIndex = open ? '30' : previewed ? '5' : '2';
         if (previewed) anchor.element.style.zIndex = '6';
         // Keep the lower edge tucked behind the owner, even on small cards.
-        const lift = previewed ? Math.min(codePreviewLift, index === 0 ? Math.max(0, tuck - 1) * .45 : height * .07) : 0;
+        const lift = previewed ? Math.min(codePreviewLift, index === 0 ? Math.max(0, tuck - 1) * .3 : height * .07) : 0;
         if (previewed) photo.element.style.translate = '0 -' + lift + 'px';
-        photo.photoBounds = { left: center - width / 2, right: center + width / 2, top: imageTop - lift, bottom: imageBottom - Math.max(tuck, lift) };
+        // The owner outline is painted on the canvas below the raised DOM card.
+        // Clip in unscaled card coordinates so its bottom border stays hidden.
+        let visibleBottom = imageBottom - Math.max(tuck, lift);
+        if (code && tuck) {
+          const ownerScale = nodeFeedback.get(anchor)?.current ?? 1;
+          visibleBottom = y + (anchor.shift ?? 0) -
+            (anchor.height / 2 - nodeOutlineInsetY + cardOutlineWidth(anchor.node, selectedTheme()) / 2) * ownerScale;
+          const hidden = Math.max(0, imageBottom - lift - visibleBottom) / scale;
+          photo.element.style.clipPath = 'inset(-20px -20px ' + hidden + 'px)';
+        } else photo.element.style.clipPath = '';
+        photo.photoBounds = { left: center - width / 2, right: center + width / 2, top: imageTop - lift, bottom: visibleBottom };
         top = Math.min(top, imageTop);
       }
       bottom = top - gap;

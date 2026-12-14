@@ -685,7 +685,7 @@ body[data-theme="metro"] #management-trigger { background: var(--focus); color: 
 .media-frame { border-radius: 3px; box-shadow: 0 1px 2px #38271b42, 1px 4px 9px #38271b2b; }
 .map-node.collected-photo {
   transform-origin: 50% 0;
-  transition: transform .18s ease, top .18s ease, translate .18s ease-out;
+  transition: transform .18s ease, top .18s ease, translate .18s ease-out, clip-path .18s ease-out;
 }
 @media (prefers-reduced-motion: reduce) {
   .map-node.code-card.collected-photo { transition: none; }
