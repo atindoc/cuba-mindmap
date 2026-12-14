@@ -3460,7 +3460,7 @@ function childNodeSlot(parent, siblings, size, boxes, side) {
   });
 }
 
-// Center the first pair, append the third, then keep the input row fixed.
+// Center the first pair, append rows three and four, then keep the input row fixed.
 function liftSiblingColumn(parent, siblings, last, size) {
   if (!last || Math.abs(last.x - parent.x) < 24) return null;
   const anchor = layoutNode(last);
@@ -3470,6 +3470,7 @@ function liftSiblingColumn(parent, siblings, last, size) {
   const column = siblings.filter(node => (node.x - parent.x) * side >= 24 &&
     (Math.abs(node.x - last.x) <= 28 || Math.abs(near(node) - edge) <= 28));
   if (column.some(node => node.y > last.y)) return null;
+  if (column.length === 2 || column.length === 3) return null;
 
   const step = (anchor.height + size.height) / 2 + anchor.caption + siblingGap;
   const x = edge + side * size.width / 2;
@@ -3485,7 +3486,7 @@ function liftSiblingColumn(parent, siblings, last, size) {
   let y = anchor.y + step;
   if (column.length === 1 && Math.abs(anchor.y - parent.y) < step / 2) {
     y = parent.y + step / 2;
-  } else if (column.length >= 3) {
+  } else if (column.length >= 4) {
     y = anchor.y;
   }
   // If another branch blocks the new row, try reusing the last row.
