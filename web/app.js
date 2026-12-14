@@ -128,6 +128,8 @@ const keys = {
   zen: { label: 'Zen mode', bind: 'Z' },
   edit: { label: '编辑标题／继续输入', bind: 'Enter' },
   child: { label: '创建子节点', bind: 'Tab' },
+  childLeft: { label: '在左侧新建子节点', bind: 'J' },
+  childRight: { label: '在右侧新建子节点', bind: 'K' },
   parent: { label: '选中父节点', bind: 'Shift+Tab' },
   source: { label: '打开／关闭博客', bind: onlineEdition ? '' : 'B' },
   workbench: { label: '展开／收起画布工具', bind: onlineEdition ? 'B' : '' },
@@ -250,7 +252,20 @@ function normalizePackEdges(project) {
   }
 }
 
+function upgradeBranchShortcuts(shortcuts) {
+  for (const action of ['childLeft', 'childRight']) {
+    if (shortcuts[action] !== undefined) continue;
+    const key = keys[action].bind;
+    // Move old J/K direction bindings to node creation, preserving unrelated custom keys.
+    for (const direction of ['branchLeft', 'branchRight']) {
+      if (shortcuts[direction] === key) delete shortcuts[direction];
+    }
+    if (Object.values(shortcuts).includes(key)) shortcuts[action] = '';
+  }
+}
+
 let workspace = load();
+upgradeBranchShortcuts(workspace.shortcuts ??= {});
 let map = workspace.maps.find(item => item.id === workspace.current) ?? workspace.maps[0];
 let selected = null;
 let commentDraft = null;
@@ -3493,8 +3508,9 @@ function liftSiblingColumn(parent, siblings, last, size) {
   return { x, y, originalRows };
 }
 
-function addRelative(child) {
+function addRelative(child, placedSide = null) {
   const previous = byId(selected);
+  if (placedSide && !previous) return;
   if (!previous) {
     createNode((viewport.width / 2 - view.x) / view.scale, (viewport.height / 2 - view.y) / view.scale);
     return;
@@ -3503,11 +3519,11 @@ function addRelative(child) {
   const frameSize = siblingFrame(parent, child ? null : previous);
   const size = measure(newNodeFrame(frameSize), '');
   const siblings = childNodes(parent).filter(node => !photoOwner(node));
-  const direction = child && childDirection(parent, siblings);
+  const direction = child && (placedSide ?? childDirection(parent, siblings));
   const last = child ? siblings.findLast(node => (node.x - parent.x) * direction >= 24) : previous;
   const lifted = parent && liftSiblingColumn(parent, siblings, last, size);
   if (lifted) {
-    createNode(lifted.x, lifted.y, { parent, returnId: previous.id, frameSize });
+    createNode(lifted.x, lifted.y, { parent, returnId: previous.id, frameSize, placedSide });
     edit.originalRows = lifted.originalRows;
     return;
   }
@@ -3525,7 +3541,7 @@ function addRelative(child) {
     const tip = { x: position.x - side * (size.width / 2 + 4), y: position.y };
     position = branchDraftPlacement(parent, tip, size, side, boxes);
   }
-  createNode(position.x, position.y, { parent, returnId: previous.id, frameSize });
+  createNode(position.x, position.y, { parent, returnId: previous.id, frameSize, placedSide });
 }
 
 function settleNewNode(node) {
@@ -5403,7 +5419,7 @@ function keyFor(action) {
 const keyGroups = [
   { title: '项目', actions: ['newMap', 'importProject', 'save', 'openFolder'] },
   { title: '画布', actions: ['organize', 'fold', 'zen', 'workbench', 'branchLeft', 'branchRight', 'lasso'] },
-  { title: '节点', actions: ['edit', 'child', 'sticky', 'toCode', 'parent', 'source', 'comment', 'search', 'findNode'] },
+  { title: '节点', actions: ['edit', 'child', 'childLeft', 'childRight', 'sticky', 'toCode', 'parent', 'source', 'comment', 'search', 'findNode'] },
   { title: '编辑', actions: ['selectAll', 'copy', 'cut', 'paste', 'remove'] },
 ];
 function drawShortcuts() {
@@ -5623,6 +5639,8 @@ const actions = {
     else addRelative(false);
   },
   child() { addRelative(true); },
+  childLeft: () => addRelative(true, -1),
+  childRight: () => addRelative(true, 1),
   parent() {
     const edge = map.edges.find(item => item.branch && item.to === selected);
     if (edge) selectNode(edge.from);
@@ -6376,7 +6394,9 @@ $('shortcut-mode').addEventListener('click', () => {
   closeMenus();
   cancelBranchLink();
   setWorkbenchOpen(false);
+  setSelectionMode(false);
   document.body.classList.add('shortcut-mode');
+  drawResizeFrame();
   hideSidebar(false);
   focusBoard();
 });
@@ -7191,6 +7211,7 @@ $('workspace-file').addEventListener('change', async event => {
       normalizeStrokes(project);
     }
     workspace.shortcuts = { ...archive.workspace.shortcuts, ...workspace.shortcuts };
+    upgradeBranchShortcuts(workspace.shortcuts);
     updateWorkbenchShortcut();
     workspace.maps.push(...incoming);
     importDialog.close();

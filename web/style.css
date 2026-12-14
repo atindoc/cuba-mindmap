@@ -71,7 +71,7 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 .toolbar { position: absolute; z-index: 5; display: flex; gap: 8px; align-items: start; }
 .toolbar { top: 20px; left: 22px; }
 body.shortcut-mode {
-  & :is(#workbench, #outline-nav, #branch-direction, #node-resize-frame, .page-link, .media-tools, #map-tags),
+  & :is(#workbench, #outline-nav, #branch-direction, .page-link, .media-tools, #map-tags),
   & .toolbar > :not(#management, #status), & #management-trigger { display: none !important; }
   & .toolbar:not(:has(#management[open], #status:not([hidden]))) { display: none; }
   & #board .toolbar { border: 0; background: transparent; box-shadow: none; }
