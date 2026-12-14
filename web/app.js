@@ -1413,13 +1413,16 @@ function chooseRoute(edge, from, to) {
   return best;
 }
 
-function planConnectionGuide(edge) {
+function planConnectionGuide(edge, checkExisting = false) {
   if (selectedTheme()?.routing === 'metro') return;
   const from = nodes.get(edge.from), to = nodes.get(edge.to);
   if (!from || !to || photoOwner(from.node) || photoOwner(to.node)) return;
-  edge.routeGuide = null;
+  // Recheck saved detours against the resting layout, independent of selection and hover.
   const column = branchColumn(edge);
-  const route = branchRoute(from, to, column) ?? chooseRoute(edge, from, to);
+  if (checkExisting && column == null) return;
+  if (!checkExisting) edge.routeGuide = null;
+  const route = branchRoute(from.shadow == null ? from : { ...from, shadow: undefined },
+    to.shadow == null ? to : { ...to, shadow: undefined }, column) ?? (checkExisting ? null : chooseRoute(edge, from, to));
   if (!route) return;
   const { a, b } = route;
   const endpoints = [routingBox(from, 2), routingBox(to, 2)];
@@ -1432,6 +1435,10 @@ function planConnectionGuide(edge) {
     item.node.y - item.height / 2 < Math.max(a.y, b.y) + lane);
   const nearby = local.map(item => routingBox(item, -8));
   const boxes = [...endpoints, ...nearby];
+  if (checkExisting) {
+    if (clearPath(route.samples, boxes)) edge.routeGuide = null;
+    return;
+  }
   let siblingWall;
   if (b.y > a.y && Math.abs(a.nx) === 1 && b.nx === a.nx && (b.x - a.x) * a.nx > 0) {
     const siblings = new Set(map.edges.filter(other => other.from === edge.from && other.to !== edge.to).map(other => other.to));
@@ -3281,7 +3288,10 @@ function render() {
     positionNode(item, edit?.id === node.id ? edit.text ?? edit.input.value : undefined);
   }
   updateBranchColumns();
-  for (const edge of map.edges) if (edge.routeGuide === undefined) planConnectionGuide(edge);
+  for (const edge of map.edges) {
+    if (edge.routeGuide === undefined) planConnectionGuide(edge);
+    else if (edge.routeGuide?.points?.length) planConnectionGuide(edge, true);
+  }
   const projectName = map.title || '未命名脑图';
   $('current-project').textContent = projectName;
   $('projects').title = '脑图管理 · ' + projectName;
