@@ -1245,7 +1245,9 @@ function chooseRoute(edge, from, to) {
   };
   const ports = pairs.map(({ ap, bp, rank }) => ({
     a: startCorner ?? port(from, ap[0], ap[1], to.node, false, useManual ? edge.startOffset ?? 0 : automaticOffset(ap)),
-    b: endCorner ?? port(to, bp[0], bp[1], from.node, true, endPort ? edge.endOffset ?? 0 : -automaticOffset(bp)),
+    // Keep automatic side arrivals centered even on steep branches.
+    b: endCorner ?? port(to, bp[0], bp[1], from.node, true,
+      endPort ? edge.endOffset ?? 0 : bp[0] ? 0 : -automaticOffset(bp)),
     rank,
   }));
   if (routing === 'metro') {
