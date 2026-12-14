@@ -88,10 +88,11 @@ const themes = globalThis.cubaThemes ?? {};
 const neo = {
   ink: '#000000', paper: '#ffffff', pink: '#ff006e', lime: '#ccff00', cyan: '#00d9ff', orange: '#ff9500',
 };
+const neoFills = [neo.cyan, neo.orange, '#ffdf00', '#36df87', '#b395ff', '#ff7655', '#659fff', '#43efcf'];
 Object.assign(themes, {
   brutalist: {
     ...themes.brutalist, menuIcon: 'tiles', paper: '#eeede7', surface: neo.paper, text: neo.ink,
-    ink: Array(5).fill(neo.ink), fill: [neo.pink, neo.cyan, '#faf9f5', '#faf9f5', '#faf9f5'],
+    ink: neoFills.map(() => neo.ink), fill: neoFills,
     selection: neo.pink, outline: 2, shadow: 4, fillOpacity: 1, width: 3,
     font: 'Inter, "Helvetica Neue", Arial, "Noto Sans CJK SC", sans-serif',
   },
@@ -1661,13 +1662,41 @@ function nodeColorIndex(node) {
   return branchColorMemo.get(node.id) ?? stored;
 }
 
+// Random node IDs keep the palette stable across redraws and reloads.
+const neoNodeColors = new Map();
+function assignNeoColors() {
+  neoNodeColors.clear();
+  const parents = new Map(map.edges.filter(edge => edge.branch).map(edge => [edge.to, edge.from]));
+  const families = new Map();
+  for (const node of map.nodes) {
+    const parent = node.main ? undefined : parents.get(node.id);
+    if (!families.has(parent)) families.set(parent, []);
+    families.get(parent).push(node);
+  }
+  const queue = [undefined];
+  for (const parent of queue) {
+    const siblings = families.get(parent?.id);
+    if (!siblings) continue;
+    const parentColor = cssInk(parent?.appearance?.color) || neoFills[neoNodeColors.get(parent?.id)];
+    const palette = neoFills.map((_, i) => i).filter(i => neoFills[i] !== parentColor);
+    let choices = [];
+    for (const node of siblings) {
+      if (!choices.length) choices = palette.slice();
+      const seed = Math.round((roughness(node.id) + 1) * 50);
+      const [index] = choices.splice(seed % choices.length, 1);
+      neoNodeColors.set(node.id, index);
+      queue.push(node);
+    }
+  }
+}
+
 function nodePaint(node, includeLocalColor = true) {
   const global = mapAppearance();
   const local = node?.appearance ?? {};
   const theme = selectedTheme();
   const scheme = theme ? { ink: theme.ink, brush: theme.fill } : palettes[global.palette] ?? palettes.original;
   const index = theme === themes.brutalist
-    ? (usesRootStyle(node) ? 0 : usesRootStyle(leafParents.get(node?.id)) ? 1 : 2)
+    ? neoNodeColors.get(node?.id) ?? 0
     : nodeColorIndex(node) % scheme.ink.length;
   const custom = (includeLocalColor && (cssInk(local.color) || (!theme && local.color))) || (!theme && global.color);
   const dark = !theme && canvasPaper() === 'dark';
@@ -3176,6 +3205,7 @@ function render() {
     branchNodes.add(edge.from);
     if (!leafParents.has(edge.to)) leafParents.set(edge.to, byId(edge.from));
   }
+  if (selectedTheme() === themes.brutalist) assignNeoColors();
   for (const id of routeCache.keys()) if (!edgeIds.has(id)) routeCache.delete(id);
   for (const node of map.nodes) {
     let item = nodes.get(node.id);
