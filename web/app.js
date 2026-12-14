@@ -622,7 +622,7 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
   labelProbe.classList.toggle('main', usesRootStyle(node));
   setNodeFont(labelProbe, font);
   // A zero-width space also measures the empty final line while typing.
-  labelProbe.textContent = value + '\u200b';
+  labelProbe.textContent = !value || value.endsWith('\n') ? value + '\u200b' : value;
   // Rectangles of the same height share a target font size, independent of
   // the resize history. Measure at a fixed size so zoom cannot flip wrapping.
   const rect = shape === 'rect' && !node.draft;
@@ -631,8 +631,12 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
     labelProbe.style.setProperty('--content-scale', 1);
     labelProbe.style.maxWidth = 'none';
     const bounds = labelProbe.getBoundingClientRect();
-    const em = parseFloat(getComputedStyle(labelProbe).fontSize);
-    const height = manualHeight || Math.max(minHeight, Math.ceil(bounds.height * (manualWidth ? 1 : scale) + 18));
+    const style = getComputedStyle(labelProbe);
+    const em = parseFloat(style.fontSize);
+    const singleLine = !/[\r\n]/.test(value) && (manualWidth || bounds.width <= 22 * em);
+    // A one-line title uses one CSS line box, regardless of font fallback.
+    const lineHeight = singleLine ? parseFloat(style.lineHeight) : bounds.height;
+    const height = manualHeight || Math.max(minHeight, Math.ceil(lineHeight * (manualWidth ? 1 : scale) + 18));
     const target = 20 * Math.sqrt(height / 45);
     if (manualWidth) {
       contentScale = target / em;
@@ -643,14 +647,14 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
         manualWidth = Math.max(manualWidth, Math.min(natural, Math.ceil(22 * target) + 26, 2400));
       }
     }
-    if (!/[\r\n]/.test(value) && (manualWidth || bounds.width <= 22 * em)) {
-      const width = manualWidth || Math.max(minWidth, Math.ceil(bounds.width * scale) + 26);
+    if (singleLine) {
+      const width = manualWidth || Math.max(minWidth, Math.ceil(bounds.width * Math.min(scale, target / em)) + 26);
       const textWidth = Math.ceil(bounds.width) + 2;
       const gutter = clamp(width * .08, 14, 26);
       const fit = (width - gutter) / textWidth;
       // Keep filenames and paths intact unless fitting would make them hard to read.
       if (fit * em >= 12 && (fixedWidth || !manualWidth || fit >= contentScale)) {
-        const labelScale = Math.min(target / em, fit, (height - 14) / bounds.height);
+        const labelScale = Math.min(target / em, fit, (height - 14) / lineHeight);
         const size = { width, height, textWidth, labelScale, singleLine: true, contentScale: 1 };
         labelSizes.set(node, { key, size });
         return size;
