@@ -3,7 +3,8 @@
    不要改 dist/、desktop.py 等本地版文件。build-web.py 只同步 icon.svg、
    theme/ 和 vendor/ 这些共享静态资源，不会覆盖本文件。 */
 const icons = {
-  boxToggle: '<path d="m5 15 7-7 7 7"/>',
+  collapseBox: '<path d="M4 12h16M12 2v7m-4-4 4 4 4-4m-4 17v-7m-4 4 4-4 4 4"/>',
+  expandBox: '<path d="M4 12h16M12 9V2M8 6l4-4 4 4m-4 9v7m-4-4 4 4 4-4"/>',
   bullets: '<path d="M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1"/>',
   numbers: '<path d="M10 7h11M10 17h11M3 5l2-1v6M3 15c0-2 4-2 4 0l-4 5h4"/>',
   textBox: '<path d="M5 7V4h14v3M12 4v16m-4 0h8"/>',
@@ -3789,9 +3790,11 @@ function textOptions(node) {
 function measureTextBox(node, text) {
   const options = textOptions(node);
   if (options.collapsed) {
-    const [heading, excerpt] = text.trim().split(/\n\s*/, 2);
-    const width = clamp(node.frameSize?.width ?? 300, 180, 480);
-    return { width, height: excerpt ? 74 : 46, textWidth: width - 88, heading, excerpt };
+    const [heading, ...body] = text.trim().split(/\n\s*/);
+    const excerpt = body.join(' ');
+    const width = options.summarySize?.width ?? clamp(node.frameSize?.width ?? 300, 180, 480);
+    const height = options.summarySize?.height ?? (excerpt ? 74 : 46);
+    return { width, height, textWidth: width - 60, heading, excerpt };
   }
   const size = clamp(Number(options.size) || 20, 12, 72);
   const family = selectedTheme()?.font ?? 'Inter, Arial, sans-serif';
@@ -3846,16 +3849,23 @@ function renderTextBox(item) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'box-toggle';
-    button.innerHTML = icon('boxToggle') + '<span></span>';
     button.addEventListener('click', event => {
       event.stopPropagation();
+      clearMultiple();
+      selected = node.id;
+      activeEdge = clickAnchor = null;
       toggleTextBox(item);
       focusBoard();
     });
     item.boxToggle = button;
   }
   const button = item.boxToggle;
-  button.lastElementChild.textContent = collapsed ? '展开' : '折叠';
+  button.hidden = !node.content.note.trim();
+  const glyph = collapsed ? 'expandBox' : 'collapseBox';
+  if (button.dataset.icon !== glyph) {
+    button.dataset.icon = glyph;
+    button.innerHTML = icon(glyph);
+  }
   button.title = collapsed ? '展开文本框' : '折叠文本框';
   button.setAttribute('aria-label', button.title);
   button.setAttribute('aria-expanded', String(!collapsed));
@@ -3866,6 +3876,11 @@ function styleTextBox(element, node, size) {
   const options = textOptions(node);
   const collapsed = boxCollapsed(node);
   element.classList.toggle('box-summary', collapsed);
+  if (collapsed) {
+    const lines = Math.max(0, Math.floor((size.height - 46) / 20));
+    element.style.setProperty('--summary-lines', lines);
+    element.classList.toggle('summary-compact', !lines);
+  }
   element.style.font = collapsed ? '' : size.font;
   element.style.textAlign = collapsed ? 'left' : options.align || 'left';
   element.style.setProperty('--box-lines', collapsed ? 'auto' : size.textHeight + 'px');
@@ -5373,7 +5388,7 @@ function drawResizeFrame() {
   const grip = resize && resize.item === item ? resize : resizeHover;
   resizeFrame.classList.toggle('ink-resize', isInkNode(item?.node));
   resizeFrame.classList.toggle('text-resize', isTextBox(item?.node));
-  const visible = item && !item.element.hidden && !item.element.dataset.imagePending && !boxCollapsed(item.node) &&
+  const visible = item && !item.element.hidden && !item.element.dataset.imagePending &&
     !(edit || multiple.size || selectionMode || branchLink || cropEdit || (drag?.moved && !resize));
   const attachment = item?.photoBounds;
   const activeAttachment = Boolean(visible && isAttachment && grip && !activeWorkbenchMode() &&
@@ -5480,6 +5495,13 @@ function resizeFromBorder(state, dx, dy) {
     const run = horizontal * width, rise = vertical * height;
     const factor = 1 + (run * dx + rise * dy) / (run * run + rise * rise);
     node.frameSize = { scale: clamp(inkScale({ frameSize: state.previous }) * factor, .15, 12) };
+  } else if (boxCollapsed(node)) {
+    // The glass preview has its own bounds. Leave the editor's frame and font intact.
+    const summarySize = {
+      width: clamp(width + horizontal * dx, 120, 2400),
+      height: clamp(height + vertical * dy, 46, 2400),
+    };
+    node.content.textBox = { ...state.textStyle, summarySize };
   } else if (isTextBox(node)) {
     node.frameSize = { ...state.previous };
     if (horizontal && vertical) {

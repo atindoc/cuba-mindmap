@@ -1257,12 +1257,12 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
 /* The full editor follows the canvas theme. Only the compact preview uses glass. */
 #board .text-box .box-toggle {
   position: absolute; bottom: -27px; right: 10px; z-index: 1;
-  display: flex; gap: 3px; align-items: center; justify-content: center;
-  padding: 0 6px; height: 24px; border: 1px solid var(--theme-accent);
+  display: grid; place-items: center; width: 30px;
+  padding: 0; height: 24px; border: 1px solid var(--theme-accent);
   border-radius: 0 0 6px 6px; font: 600 12px/1.2 var(--theme-font);
   background: white; color: var(--theme-ink); letter-spacing: normal;
 }
-.box-toggle svg { width: 14px; height: 14px; stroke-width: 2.4; }
+.box-toggle svg { width: 17px; height: 17px; stroke-width: 2; }
 #board .text-box .box-toggle:is(:hover, :focus-visible) { background: var(--menu-hover); }
 #board .text-box.borderless:not(.box-summary) .box-toggle { border-radius: 5px; bottom: -23px; }
 @media (hover: hover) {
@@ -1291,7 +1291,18 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
   }
 }
 #board[data-theme="brutalist"] {
-  --text-focus: var(--neo-pink);
+  --text-focus: var(--neo-cyan);
+  & .text-box:not(.box-summary, .borderless)::before { border-style: solid; }
+  & .text-box:not(.box-summary, .borderless):is(.editing, [aria-pressed="true"]) {
+    outline: none;
+    box-shadow: inset 0 0 0 4px var(--neo-cyan), var(--ui-key-shadow);
+  }
+  & .text-box ::selection { background: var(--neo-cyan); color: #000; }
+  & #node-resize-frame.text-resize :is([data-side="nw"], [data-side="se"], [data-side="ne"], [data-side="sw"]) {
+    background: var(--neo-cyan); border: var(--ui-border);
+  }
+  & #text-box-preview { background: #00d9ff20; color: #000; border: var(--ui-border); box-shadow: inset 0 0 0 4px var(--neo-cyan), var(--ui-key-shadow); }
+  & #text-format [data-format="border"] rect { stroke-dasharray: none; }
   & #text-format button[aria-pressed="true"] { background: var(--neo-cyan); }
   & #text-format svg { stroke-width: 2.4; }
   & #text-format [data-format="question"] { color: #000; background: var(--neo-orange); }
@@ -1320,7 +1331,7 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
   & .text-box:not(.box-summary) .box-toggle { background: #2873af; color: white; border-color: #2873af; }
 }
 #board .map-node.text-box.box-summary {
-  display: grid; align-items: center; padding: 8px 72px 8px 15px;
+  display: grid; align-items: center; padding: 8px 43px 8px 15px;
   border: 1px solid rgb(255 255 255 / .65); border-radius: 12px;
   font: 15px/1.4 Inter, "Noto Sans CJK SC", sans-serif;
 }
@@ -1329,14 +1340,16 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
   display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
 }
 .box-summary strong { color: #17181d; font: 700 17px/24px Georgia, "Noto Serif CJK SC", serif; }
-.box-summary small { margin-top: 4px; font: 400 14px/20px Inter, "Noto Sans CJK SC", sans-serif; color: #585f73; }
+.box-summary.summary-compact small { display: none; }
+.box-summary small {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--summary-lines); white-space: normal;
+  margin-top: 4px; font: 400 14px/20px Inter, "Noto Sans CJK SC", sans-serif; color: #585f73; }
 #board .text-box.box-summary .box-toggle {
   top: 50%; bottom: auto; translate: 0 -50%; height: 28px;
   color: #374563; background: #ffffff85; border: 1px solid #ffffffab; border-radius: 7px;
   font-family: Inter, "Noto Sans CJK SC", sans-serif;
 }
 #board .text-box.box-summary .box-toggle:hover { background: white; }
-.box-summary .box-toggle svg { transform: rotate(180deg); }
 
 /* Graffiti — pencil on warm paper */
 @font-face {
