@@ -631,7 +631,8 @@ function pointDistance(a, b) {
 }
 
 function clearPath(points, boxes) {
-  return points.every((point, i) => !i || !lineBlocked(points[i - 1], point, boxes));
+  return points.length >= 2 && points.every((point, i) =>
+    Number.isFinite(point.x) && Number.isFinite(point.y) && (!i || !lineBlocked(points[i - 1], point, boxes)));
 }
 
 function segmentHitsContour(a, b, contour) {
@@ -1120,6 +1121,11 @@ function guidePoint(from, dx, dy, u, v) {
   return { x: from.x + dx * u - dy * v, y: from.y + dy * u + dx * v };
 }
 
+function validPort(side, offset) {
+  return Array.isArray(side) && side.length === 2 && side.every(Number.isFinite) &&
+    Math.abs(side[0]) + Math.abs(side[1]) === 1 && (offset == null || Number.isFinite(offset));
+}
+
 function chooseRoute(edge, from, to) {
   const dx = to.node.x - from.node.x, dy = to.node.y - from.node.y;
   if (Math.hypot(dx, dy) < 12) return null;
@@ -1128,14 +1134,15 @@ function chooseRoute(edge, from, to) {
   const yRoom = Math.abs(dy) - (from.height + to.height) / 2;
   // Keep facing side ports as the vertical offset grows while there is a clear horizontal gap.
   const horiz = xRoom >= 4 || (yRoom < 4 && Math.abs(dx) >= Math.abs(dy));
-  const manual = edge.startPort;
+  const manual = validPort(edge.startPort, edge.startOffset) ? edge.startPort : null;
+  const endPort = validPort(edge.endPort, edge.endOffset) ? edge.endPort : null;
   const useManual = manual && (edge.startPortPinned || dx * manual[0] + dy * manual[1] > 0);
   const boxes = [routingBox(from, 2), routingBox(to, 2)];
   const startCorner = cornerPort(from, edge.startCorner, false);
   const endCorner = cornerPort(to, edge.endCorner, true);
   const sides = (x, y) => horiz ? [[x, 0], [0, y], [0, -y], [-x, 0]] : [[0, y], [x, 0], [-x, 0], [0, -y]];
   const starts = startCorner || useManual ? [manual ?? sides(sx, sy)[0]] : sides(sx, sy);
-  const ends = endCorner || edge.endPort ? [edge.endPort ?? sides(-sx, -sy)[0]] : sides(-sx, -sy);
+  const ends = endCorner || endPort ? [endPort ?? sides(-sx, -sy)[0]] : sides(-sx, -sy);
   const pairs = starts.flatMap((ap, i) => ends.map((bp, j) => ({ ap, bp, rank: i + j })))
     .sort((a, b) => a.rank - b.rank);
   const routing = selectedTheme()?.routing;
@@ -1146,12 +1153,12 @@ function chooseRoute(edge, from, to) {
   };
   const ports = pairs.map(({ ap, bp, rank }) => ({
     a: startCorner ?? port(from, ap[0], ap[1], to.node, false, useManual ? edge.startOffset ?? 0 : automaticOffset(ap)),
-    b: endCorner ?? port(to, bp[0], bp[1], from.node, true, edge.endPort ? edge.endOffset ?? 0 : -automaticOffset(bp)),
+    b: endCorner ?? port(to, bp[0], bp[1], from.node, true, endPort ? edge.endOffset ?? 0 : -automaticOffset(bp)),
     rank,
   }));
   if (routing === 'metro') {
     const route = chooseMetroRoute(ports, boxes);
-    if (!route && (useManual || edge.endPort || startCorner || endCorner)) return chooseRoute({}, from, to);
+    if (!route && (useManual || endPort || startCorner || endCorner)) return chooseRoute({}, from, to);
     return route;
   }
 
@@ -1191,7 +1198,7 @@ function chooseRoute(edge, from, to) {
       if (path) consider(smoothDetour(path, boxes), rank);
     }
   }
-  if (!best && (useManual || edge.endPort || startCorner || endCorner)) return chooseRoute({}, from, to);
+  if (!best && (useManual || endPort || startCorner || endCorner)) return chooseRoute({}, from, to);
   return best;
 }
 
@@ -1293,9 +1300,11 @@ function edgeGeometry(edge, preview = false) {
   const paint = linePaint(edge);
   const tipRadius = paint.noHead || paint.headSteps ? 0 : paint.width / 2;
   const source = routingFrame(from, fromScale), target = routingFrame(to, toScale, tipRadius);
-  const route = outlineRoute(edge, source, target) ?? chooseRoute(edge, source, target);
+  let route = outlineRoute(edge, source, target) ?? chooseRoute(edge, source, target);
+  // Never let a degenerate path interrupt the frame before cards are drawn.
+  if (route && route.samples.length < 2) route = chooseRoute({}, from, to);
   let geometry = null;
-  if (route) {
+  if (route && route.samples.length >= 2) {
     const { a, b, samples, commands, arrival } = route;
     const middle = samples.length === 2 ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : samples[Math.floor(samples.length / 2)];
     geometry = { x: a.x, y: a.y, nx: a.nx, ny: a.ny, endX: b.x, endY: b.y, endNX: b.nx, endNY: b.ny,
