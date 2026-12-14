@@ -1583,7 +1583,7 @@ button[aria-busy="true"]::before {
     border-bottom: var(--ui-border); cursor: text; background: #fff;
   }
   & #search-form #search { padding-inline: 8px; border: 0; outline: none; font: 400 14px/1.6 var(--mono); }
-  & .search-field:focus-within { border-color: var(--neo-pink); }
+  & .search-field:focus-within { border-color: var(--neo-cyan); }
   & dialog :is(input, select):focus {
     box-shadow: var(--ui-key-shadow); outline: none;
   }
