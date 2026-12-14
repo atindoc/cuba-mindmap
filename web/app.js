@@ -3280,9 +3280,6 @@ function render() {
     }
     positionNode(item, edit?.id === node.id ? edit.text ?? edit.input.value : undefined);
   }
-  if (workbenchMode === 'color' && Boolean(selectedTextBoxes().length) !== Boolean(workbenchPanel.querySelector('.box-dye-target'))) {
-    renderWorkbenchPanel();
-  }
   updateBranchColumns();
   for (const edge of map.edges) if (edge.routeGuide === undefined) planConnectionGuide(edge);
   const projectName = map.title || '未命名脑图';
@@ -3780,15 +3777,17 @@ function measureTextBox(node, text) {
   const options = textOptions(node);
   const size = clamp(Number(options.size) || 20, 12, 72);
   const font = (options.italic ? 'italic ' : '') + (options.bold ? '700 ' : '400 ') + size + 'px/1.5 Inter, Arial, "Noto Sans CJK SC", sans-serif';
-  const width = clamp(node.frameSize?.width || 320, 80, 2400);
+  // A click creates point text. Only a horizontal resize gives it a wrap width.
+  const width = Number.isFinite(node.frameSize?.width) ? clamp(node.frameSize.width, 80, 2400) : null;
   let cached = boxSizes.get(node);
   if (!cached || cached.font !== font || cached.width !== width || cached.text !== text || cached.parts !== options.parts) {
     boxProbe.style.font = font;
-    boxProbe.style.width = width - 32 + 'px';
+    boxProbe.style.width = width ? width - 32 + 'px' : 'max-content';
     renderBoxContent(boxProbe, text, options.parts);
     if (!options.parts && (!text || text.endsWith('\n'))) boxProbe.append('\u200b');
     // Allow at least one glyph plus list indentation, even in a very narrow box.
-    const textWidth = Math.max(width - 32, boxProbe.scrollWidth);
+    const textWidth = width ? Math.max(width - 32, boxProbe.scrollWidth) :
+      Math.max(text ? size : size * 4, Math.ceil(boxProbe.getBoundingClientRect().width));
     boxProbe.style.width = textWidth + 'px';
     cached = { width, font, text, textWidth, parts: options.parts,
       height: Math.max(size * 1.5, Math.ceil(boxProbe.getBoundingClientRect().height)) };
@@ -3820,11 +3819,12 @@ function previewTextDrag(event) {
   const start = drag.textBox, end = worldPoint(event);
   const dx = end.x - start.x, dy = end.y - start.y;
   drag.moved = Math.hypot(dx, dy) * view.scale >= 4;
-  const width = drag.moved ? clamp(Math.abs(dx), 80, 2400) : 320;
-  const height = drag.moved ? clamp(Math.abs(dy), 58, 2400) : 96;
-  const left = start.x - (drag.moved && dx < 0 ? width : 0);
-  const top = start.y - (drag.moved && dy < 0 ? height : 0);
   boxPreview.hidden = !drag.moved;
+  if (!drag.moved) return null;
+  const width = clamp(Math.abs(dx), 80, 2400);
+  const height = clamp(Math.abs(dy), 58, 2400);
+  const left = start.x - (dx < 0 ? width : 0);
+  const top = start.y - (dy < 0 ? height : 0);
   Object.assign(boxPreview.style, {
     left: view.x + left * view.scale + 'px', top: view.y + top * view.scale + 'px',
     width: width * view.scale + 'px', height: height * view.scale + 'px',
@@ -3834,6 +3834,7 @@ function previewTextDrag(event) {
 }
 
 function finishTextDrag(event, cancel) {
+  const start = drag.textBox;
   const frame = !cancel && previewTextDrag(event);
   drag = null;
   boxPreview.hidden = true;
@@ -3842,14 +3843,19 @@ function finishTextDrag(event, cancel) {
   if (cancel) return;
   setWorkbenchMode('');
   clearMultiple();
-  const node = { id: uid(), ...frame, title: '', color: 0, content: { note: '', textBox: {} } };
+  const node = { id: uid(), ...frame, title: '', color: 0, content: { note: '', textBox: frame ? {} : { border: false } } };
+  if (!frame) {
+    const size = measure(node);
+    node.x = start.x + size.width / 2 - 16;
+    node.y = start.y;
+  }
   map.nodes.push(node);
   selectNode(node.id);
   editTextBox(node, true);
 }
 
 // Persist a small allowlist of formatting, never pasted or imported HTML.
-const boxTags = new Set(['DIV', 'BR', 'B', 'I', 'U', 'STRONG', 'EM', 'UL', 'OL', 'LI']);
+const boxTags = new Set(['DIV', 'BR', 'B', 'I', 'U', 'STRIKE', 'S', 'STRONG', 'EM', 'UL', 'OL', 'LI']);
 function readBoxContent(root) {
   const parts = [];
   for (const child of root.childNodes) {
@@ -3929,9 +3935,30 @@ function updateBoxInput(item) {
   const { input, options } = edit;
   const parts = readBoxContent(input);
   edit.text = boxPlainText(parts);
-  if (input.querySelector('b, i, strong, em, u, ol, ul')) options.parts = parts;
+  if (input.querySelector('b, i, strong, em, u, s, strike, ol, ul')) options.parts = parts;
   else delete options.parts;
   reflowTextBox(item);
+}
+
+function boxEditingKey(event) {
+  if (event.isComposing || event.keyCode === 229) return;
+  const selection = window.getSelection();
+  const run = selection.anchorNode;
+  const inList = run?.parentElement?.closest('li');
+  let command;
+  if (event.key === 'Tab' && inList) command = event.shiftKey ? 'outdent' : 'indent';
+  else if ((event.ctrlKey || event.metaKey) && event.shiftKey) {
+    command = { Digit7: 'insertOrderedList', Digit8: 'insertUnorderedList', KeyX: 'strikeThrough' }[event.code];
+  } else if (event.key === ' ' && !inList && selection.isCollapsed && run?.nodeType === Node.TEXT_NODE &&
+      !run.previousSibling && selection.anchorOffset === run.length && /^([-*]|1\.)$/.test(run.data)) {
+    command = run.data === '1.' ? 'insertOrderedList' : 'insertUnorderedList';
+    selection.setBaseAndExtent(run, 0, run, run.length);
+    document.execCommand('delete');
+  }
+  if (!command) return;
+  event.preventDefault();
+  event.stopPropagation();
+  document.execCommand(command);
 }
 
 function editTextBox(node, freshBox = false) {
@@ -3961,11 +3988,7 @@ function editTextBox(node, freshBox = false) {
     const text = event.clipboardData.getData('text/plain');
     if (text) document.execCommand('insertText', false, text);
   });
-  input.addEventListener('keydown', event => {
-    if (event.isComposing || event.key !== 'Tab' || !window.getSelection().anchorNode?.parentElement?.closest('li')) return;
-    event.preventDefault();
-    document.execCommand(event.shiftKey ? 'outdent' : 'indent');
-  });
+  input.addEventListener('keydown', boxEditingKey);
   input.addEventListener('blur', () => { if (edit?.input === input) finishEdit(); });
   input.focus({ preventScroll: true });
   selectBoxText(input);
@@ -4013,7 +4036,7 @@ function positionTextFormat() {
   $('text-size').textContent = size;
   for (const button of textFormat.querySelectorAll('button')) {
     const key = button.dataset.format;
-    if (edit?.type === 'box' && ['bold', 'italic', 'insertOrderedList', 'insertUnorderedList'].includes(key)) {
+    if (edit?.type === 'box' && ['bold', 'italic', 'strikeThrough', 'insertOrderedList', 'insertUnorderedList'].includes(key)) {
       button.setAttribute('aria-pressed', String(document.queryCommandState(key)));
       continue;
     }
@@ -4047,7 +4070,7 @@ textFormat.addEventListener('click', event => {
   const item = nodes.get(selected);
   if (!key || !isTextBox(item?.node)) return;
   const options = textOptions(item.node);
-  if (key === 'insertOrderedList' || key === 'insertUnorderedList' ||
+  if (key === 'strikeThrough' || key === 'insertOrderedList' || key === 'insertUnorderedList' ||
       ((key === 'bold' || key === 'italic') && edit?.type === 'box' && !window.getSelection().isCollapsed)) {
     if (!edit) editTextBox(item.node);
     document.execCommand(key);
@@ -4332,7 +4355,7 @@ function setWorkbenchOpen(open, mode = lastWorkbenchMode) {
 function updateWorkbenchShortcut() {
   const textButton = workbenchTools.querySelector('[data-tool="text"]');
   const shortcut = keyFor('sticky');
-  textButton.title = '拖动框选或单击添加文本框' + (shortcut ? '（' + shortcut + '）' : '');
+  textButton.title = '单击输入自由文本，拖动创建自动换行的文本框' + (shortcut ? '（' + shortcut + '）' : '');
   textButton.setAttribute('aria-keyshortcuts', shortcut || '');
   const label = workbenchTools.hidden ? '展开画布工具' : '收起画布工具';
   const key = keyFor('workbench');
@@ -4355,7 +4378,6 @@ function setWorkbenchMode(mode) {
   if (branchLink?.workbench) cancelBranchLink();
   workbenchMode = mode;
   if (mode) {
-    if (mode === 'color') boxDyeTarget = 'both';
     if (mode !== 'text' && mode !== lastWorkbenchMode) {
       lastWorkbenchMode = mode;
       try { localStorage.setItem(WORKBENCH_MODE, mode); }
@@ -4404,18 +4426,7 @@ function rememberWorkbenchArrow() {
   } catch { /* The current arrow still applies for this page. */ }
 }
 
-let boxDyeTarget = 'both';
-
-function selectedTextBoxes() {
-  const targets = multiple.size ? [...multiple].map(byId) : [byId(selected)];
-  return targets.every(isTextBox) ? targets : [];
-}
-
 function chooseWorkbenchValue(value) {
-  if (workbenchMode === 'color') {
-    const boxes = selectedTextBoxes();
-    if (boxes.length) applyWorkbenchStyle(boxes, value);
-  }
   if (workbenchMode === 'shape' || workbenchMode === 'arrow') {
     const changed = !branchLink && styleWorkbenchSelection(value);
     if (!changed && workbenchChoices[workbenchMode] === value) value = null;
@@ -4437,12 +4448,6 @@ function chooseWorkbenchValue(value) {
 }
 
 function workbenchPalette(mode) {
-  if (mode === 'color' && selectedTextBoxes().length) {
-    const target = workbenchGroup('染色范围', 'box-dye-target');
-    for (const [key, label] of [['ink', '文字'], ['stroke', '边框'], ['both', '同时']]) {
-      target.append(workbenchButton(label, key, boxDyeTarget, value => { boxDyeTarget = value; }));
-    }
-  }
   const colors = workbenchGroup(mode === 'pen' ? '笔色' : '染色颜色', 'workbench-colors');
   const theme = selectedTheme();
   let palette = workbenchColors;
@@ -4626,7 +4631,38 @@ function startWorkbenchArrow(id) {
   draw();
 }
 
-function applyWorkbenchStyle(targets, value = workbenchChoices[workbenchMode]) {
+function dyeTextBox(item, event, color) {
+  const { node, title, element } = item;
+  const options = node.content.textBox;
+  const { clientX: x, clientY: y } = event;
+  const bounds = element.getBoundingClientRect();
+  const edge = Math.min(x - bounds.left, bounds.right - x, y - bounds.top, bounds.bottom - y);
+  // Include gaps between dashes, keeping the hit area inside the padding at every zoom.
+  const border = options.border !== false && edge <= Math.min(10 * view.scale, Math.max(6, 3 * view.scale));
+  if (!border) {
+    // The label spans the full width. Hit-test the rendered words so blank lines,
+    // alignment gaps and unused space cannot recolor the text.
+    const range = document.createRange();
+    const walker = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+    let hit = false;
+    for (let run = walker.nextNode(); run && !hit; run = walker.nextNode()) {
+      for (const word of run.data.matchAll(/\S+/gu)) {
+        range.setStart(run, word.index);
+        range.setEnd(run, word.index + word[0].length);
+        hit = Array.from(range.getClientRects()).some(rect =>
+          x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom);
+        if (hit) break;
+      }
+    }
+    if (!hit) return false;
+  }
+  const channel = border ? 'stroke' : 'ink';
+  if (options[channel] === color) return false;
+  options[channel] = color;
+  return true;
+}
+
+function applyWorkbenchStyle(targets, value = workbenchChoices[workbenchMode], event) {
   if (!value) return false;
   const mode = workbenchMode;
   const reshaped = new Set();
@@ -4637,17 +4673,7 @@ function applyWorkbenchStyle(targets, value = workbenchChoices[workbenchMode]) {
       continue;
     }
     if (mode === 'color' && isTextBox(target)) {
-      const options = target.content.textBox;
-      for (const channel of ['ink', 'stroke']) {
-        if (boxDyeTarget !== 'both' && boxDyeTarget !== channel) continue;
-        if (options[channel] === value) continue;
-        options[channel] = value;
-        changed = true;
-      }
-      if (boxDyeTarget === 'stroke' && options.border === false) {
-        options.border = true;
-        changed = true;
-      }
+      if (event && dyeTextBox(nodes.get(target.id), event, value)) changed = true;
       continue;
     }
     if ((mode === 'shape' && !isShapeableNode(target)) || target.appearance?.[mode] === value) continue;
@@ -5083,7 +5109,7 @@ board.addEventListener('click', event => {
       clearMultiple();
       selected = id ?? null;
       activeEdge = edgeId || null;
-      if (!applyWorkbenchStyle([target])) render();
+      if (!applyWorkbenchStyle([target], workbenchChoices[mode], event)) render();
     }
     focusBoard();
     return;
@@ -5386,10 +5412,16 @@ function resizeFromBorder(state, dx, dy) {
     const factor = 1 + (run * dx + rise * dy) / (run * run + rise * rise);
     node.frameSize = { scale: clamp(inkScale({ frameSize: state.previous }) * factor, .15, 12) };
   } else if (isTextBox(node)) {
-    node.frameSize = {
-      width: clamp(width + horizontal * dx, 80, 2400),
-      height: vertical ? clamp(height + vertical * dy, 48, 2400) : state.previous?.height ?? height,
-    };
+    node.frameSize = { ...state.previous };
+    if (horizontal && vertical) {
+      const factor = 1 + (horizontal * dx * width + vertical * dy * height) / (width ** 2 + height ** 2);
+      const before = state.textStyle.size || 20;
+      const size = clamp(Math.round(before * factor), 12, 72);
+      node.content.textBox = { ...state.textStyle, size };
+      if (state.previous?.width) node.frameSize.width = clamp((width - 32) * size / before + 32, 80, 2400);
+      if (state.previous?.height) node.frameSize.height = (height - 28) * size / before + 28;
+    } else if (horizontal) node.frameSize.width = clamp(width + horizontal * dx, 80, 2400);
+    else node.frameSize.height = clamp(height + vertical * dy, 48, 2400);
   } else if (node.media) {
     const round = node.media.kind === 'image' && node.media.shape === 'circle';
     const ratio = round ? 1 : (height - videoDetailsHeight(node.media.info)) / width;
@@ -5460,6 +5492,7 @@ board.addEventListener('pointerdown', event => {
     drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY, scale: view.scale,
       resize: { item, side, corner: attachmentHit?.corner, width, height, x: node.x, y: node.y,
         previous: node.media ? { width: node.media.width, height: node.media.height, captionWidth: node.media.captionWidth } : node.frameSize } };
+    if (isTextBox(node)) drag.resize.textStyle = node.content.textBox;
     if (item.photoBounds) drag.resize.attachment = { bounds: item.photoBounds, previousScale: node.attachmentScale };
     board.setPointerCapture(event.pointerId);
     focusBoard();
@@ -5684,7 +5717,7 @@ function endDrag(event, cancel = false) {
     return;
   }
   if (drag.resize) {
-    const { item, previous, x, y, attachment } = drag.resize;
+    const { item, previous, x, y, attachment, textStyle } = drag.resize;
     const node = item.node;
     const moved = drag.moved;
     drag = null;
@@ -5695,6 +5728,7 @@ function endDrag(event, cancel = false) {
         if (attachment.previousScale === undefined) delete node.attachmentScale;
         else node.attachmentScale = attachment.previousScale;
       } else {
+        if (textStyle) node.content.textBox = textStyle;
         if (node.media) Object.assign(node.media, previous);
         else if (previous) node.frameSize = previous;
         else delete node.frameSize;

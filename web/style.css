@@ -1252,11 +1252,6 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
 #board :is(.text-box, .text-box-probe) :is(ul, ol) { margin: 0; padding-inline-start: 1.5em; }
 #board :is(.text-box, .text-box-probe) p { margin: 0; }
 #text-format [data-format="italic"] { font-family: Georgia, serif; font-weight: 600; }
-#workbench-panel .box-dye-target button { min-height: 28px; padding: 2px; white-space: nowrap; }
-@media (max-height: 375px) {
-  #workbench-panel[data-tool="color"] { top: 50%; }
-}
-
 /* Graffiti — pencil on warm paper */
 @font-face {
   font-family: "Patrick Hand";
