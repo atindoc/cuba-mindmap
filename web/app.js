@@ -85,19 +85,14 @@ function closeMenus() {
 }
 const catalog = globalThis.cubaBlogIndex ?? [];
 const themes = globalThis.cubaThemes ?? {};
-const drawingColors = {
-  ink: '#000000', paper: '#ffffff', pink: '#ff006e', lime: '#ccff00', cyan: '#00d9ff', orange: '#ff9500',
-};
-// Keep the drawing tools' exact colors independent of the theme's softer surfaces.
 const neo = {
-  ink: '#343638', paper: '#f3f2eb', face: '#fffef9', rim: '#505153', shadow: '#727273',
-  pink: '#f4b6b2', cyan: '#a9deda', lime: '#d7eaa2', orange: '#fac385', accent: '#b34a63',
+  ink: '#000000', paper: '#ffffff', pink: '#ff006e', lime: '#ccff00', cyan: '#00d9ff', orange: '#ff9500',
 };
 Object.assign(themes, {
   brutalist: {
-    ...themes.brutalist, menuIcon: 'tiles', paper: neo.paper, surface: neo.face, text: neo.ink,
-    ink: Array(5).fill(neo.rim), fill: [neo.pink, neo.cyan, neo.face, neo.face, neo.face],
-    selection: neo.accent, outline: 1.8, shadow: 4, fillOpacity: 1, width: 1.8, size: 19, rootSize: 24,
+    ...themes.brutalist, menuIcon: 'tiles', paper: neo.paper, surface: neo.paper, text: neo.ink,
+    ink: Array(5).fill(neo.ink), fill: [neo.pink, neo.cyan, neo.paper, neo.paper, neo.paper],
+    selection: neo.pink, outline: 2, shadow: 4, fillOpacity: 1, width: 3,
     font: 'Inter, "Helvetica Neue", Arial, "Noto Sans CJK SC", sans-serif',
   },
   macintosh: { ...themes.macintosh, menuIcon: 'classicMenu', routing: 'compact' },
@@ -501,7 +496,7 @@ function codeCommentRanges(text) {
 function codeCardMetrics(compact) {
   const id = mapAppearance().theme;
   if (id === 'brutalist') return {
-    fontSize: 15, fontWeight: '500', lineHeight: 25, padX: compact ? 24 : 36, padY: compact ? 20 : 36,
+    fontSize: 15, fontWeight: '700', lineHeight: 25, padX: compact ? 26 : 38, padY: compact ? 22 : 38,
   };
   if (id === 'macintosh') return {
     fontSize: 13, fontWeight: '400', lineHeight: 21, padX: compact ? 23 : 31, padY: compact ? 19 : 23,
@@ -1428,8 +1423,8 @@ const workbenchColors = [
   ['叶绿', '#2ccd73'], ['湖蓝', '#1ebdca'], ['群青', '#3484e0'], ['葡萄紫', '#b358ca'],
 ];
 const neoSwatches = [
-  ['墨黑', drawingColors.ink], ['纯白', drawingColors.paper], ['亮粉', drawingColors.pink], ['酸柠绿', drawingColors.lime],
-  ['电光青', drawingColors.cyan], ['橙色', drawingColors.orange],
+  ['墨黑', neo.ink], ['纯白', neo.paper], ['亮粉', neo.pink], ['酸柠绿', neo.lime],
+  ['电光青', neo.cyan], ['橙色', neo.orange],
 ];
 const arrowInk = '#242527';
 let arrowWidth = 4;
@@ -1530,7 +1525,7 @@ function nodePaint(node, includeLocalColor = true) {
   const shape = theme ? theme.shapes?.[index] ?? theme.shape : global.shape;
   return {
     color: (!theme && custom) || (dark ? scheme.brush[index] : scheme.ink[index]),
-    shadow: theme === themes.brutalist ? neo.shadow : scheme.ink[index],
+    shadow: scheme.ink[index],
     brush: custom || scheme.brush[index],
     custom: Boolean(custom),
     shape: isInkNode(node) ? 'rect' : shapeKinds.has(local.shape) ? local.shape :
@@ -1610,7 +1605,7 @@ function applyTheme() {
     for (const [key, value] of Object.entries(neo)) document.body.style.setProperty('--neo-' + key, value);
   }
   if (themeChanged && defaultPen) {
-    workbenchChoices.pen = theme === themes.brutalist ? drawingColors.ink : arrowInk;
+    workbenchChoices.pen = theme === themes.brutalist ? neo.ink : arrowInk;
   }
   if (themeChanged && !workbenchTools.hidden) {
     renderWorkbenchPanel();
@@ -1661,7 +1656,7 @@ function drawEdge(edge, g, paint = linePaint(edge)) {
   }
   if (highlighted) {
     const bold = selectedTheme() === themes.brutalist;
-    ctx.strokeStyle = bold ? neo.accent : '#b69ac6';
+    ctx.strokeStyle = bold ? neo.pink : '#b69ac6';
     ctx.globalAlpha = bold ? 1 : .32;
     ctx.lineWidth = paint.width + 4;
     trace();
@@ -2017,7 +2012,7 @@ function drawNode({ node, width, height, shadow, shift }, paint, theme, liftable
     }
     if (theme?.shadow && paint.shape !== 'plain') {
       const offset = shadow ?? theme.shadow;
-      ctx.fillStyle = brutalist && (shift < 0 || (active && paint.custom)) ? neo.accent : paint.shadow;
+      ctx.fillStyle = brutalist && (shift < 0 || (active && paint.custom)) ? neo.pink : paint.shadow;
       outlineNode(paint.shape, x + offset, y + offset, width, height);
       ctx.fill();
     }
@@ -2205,7 +2200,7 @@ function updateCardLift(item, enabled, now) {
   const pressed = drag?.node === item.node && !drag.moved;
   const over = hoveredCard === item.node.id && !drag;
   const interactive = enabled && !reducedMotion.matches && !edit && !workbenchMode && !branchLink && !edgeDrag;
-  const target = interactive ? (pressed ? themes.brutalist.shadow : over ? -2 : 0) : 0;
+  const target = interactive ? (pressed ? themes.brutalist.shadow : over ? -4 : 0) : 0;
   if (!target && !item.lift) return;
   if (target !== item.lift?.target) item.lift = { target, start: now, from: item.shift ?? 0 };
   const t = pressed || !enabled || reducedMotion.matches || drag?.moved ? 1 : Math.min(1, (now - item.lift.start) / 150);
@@ -2220,7 +2215,7 @@ function updateCardLift(item, enabled, now) {
 function updateNodeScale(item, liftable, theme, now) {
   const id = item.node.id;
   const active = liftable && (id === selected || multiple.has(id));
-  const subtle = theme === themes.macintosh || theme === themes.brutalist;
+  const subtle = theme === themes.macintosh;
   const size = Math.max(item.width, item.height);
   const growth = subtle ? Math.min(.02, 5 / size) : Math.min(.085, 18 / size);
   const dropTarget = drag?.target === id;
@@ -2683,7 +2678,7 @@ function positionNode(item, text) {
     paint.fill === 'solid' && !['plain', 'underline'].includes(paint.shape) && !node.draft &&
     accent && darkFill(accent);
   element.toggleAttribute('data-workbench-text-color', textColor);
-  if (textColor || inverse) element.style.setProperty('--workbench-text-color', inverse ? drawingColors.paper : accent);
+  if (textColor || inverse) element.style.setProperty('--workbench-text-color', inverse ? neo.paper : accent);
   else element.style.removeProperty('--workbench-text-color');
   if (accent) element.style.setProperty('--workbench-node-color', accent);
   else element.style.removeProperty('--workbench-node-color');
@@ -4032,7 +4027,7 @@ function renderStrokeWidth(mode) {
   less.setAttribute('aria-label', '减小粗细');
   more.setAttribute('aria-label', '增大粗细');
   const sample = document.createElement('i');
-  sample.style.background = arrow ? (selectedTheme() === themes.brutalist ? drawingColors.ink : arrowInk) : workbenchChoices.pen;
+  sample.style.background = arrow ? (selectedTheme() === themes.brutalist ? neo.ink : arrowInk) : workbenchChoices.pen;
   sample.style.opacity = arrow ? 1 : penOpacity(penKind, workbenchChoices.pen);
   const size = document.createElement('output');
   size.setAttribute('aria-live', 'polite');
