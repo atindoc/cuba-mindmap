@@ -85,8 +85,16 @@ function closeMenus() {
 }
 const catalog = globalThis.cubaBlogIndex ?? [];
 const themes = globalThis.cubaThemes ?? {};
+const neo = {
+  ink: '#000000', paper: '#ffffff', pink: '#ff006e', lime: '#ccff00', cyan: '#00d9ff', orange: '#ff9500',
+};
 Object.assign(themes, {
-  brutalist: { ...themes.brutalist, menuIcon: 'tiles' },
+  brutalist: {
+    ...themes.brutalist, menuIcon: 'tiles', paper: neo.paper, surface: neo.paper, text: neo.ink,
+    ink: Array(5).fill(neo.ink), fill: [neo.pink, neo.cyan, neo.paper, neo.paper, neo.paper],
+    selection: neo.pink, outline: 3, shadow: 8, fillOpacity: 1, width: 3,
+    font: 'Inter, "Helvetica Neue", Arial, "Noto Sans CJK SC", sans-serif',
+  },
   macintosh: { ...themes.macintosh, menuIcon: 'classicMenu', routing: 'compact' },
   metro: { ...themes.metro, label: 'Metro · 城市地铁', routing: 'metro', fillOpacity: 1,
     fill: ['#f5c3c3', '#bcdbef', '#b5ddc8', '#f4d991', '#dcc4ed'] },
@@ -385,6 +393,14 @@ function isShapeableNode(node) {
 
 function cssInk(value) {
   return typeof value === 'string' && /^#[\da-f]{6}$/i.test(value) ? value : '';
+}
+
+function darkFill(hex) {
+  const [r, g, b] = hex.slice(1).match(/../g).map(pair => {
+    const c = parseInt(pair, 16) / 255;
+    return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+  });
+  return .2126 * r + .7152 * g + .0722 * b < .179;
 }
 
 function nodeFont(node) {
@@ -708,7 +724,7 @@ function port(item, nx, ny, toward, arrow = false, offset) {
   const theme = selectedTheme();
   const shape = nodePaint(node).shape;
   const card = nodeCanLift(node, shape, theme);
-  const shadow = card && (nx > 0 || ny > 0) ? theme.shadow * (item.outlineScale ?? 1) : 0;
+  const shadow = card && (nx > 0 || ny > 0) ? (item.shadow ?? theme.shadow) * (item.outlineScale ?? 1) : 0;
   const outlined = isShapeableNode(node) && shape !== 'plain' && shape !== 'underline';
   let clearance = card ? shadow : arrow && !outlined ? 4 : 1;
   if (arrow && item.tipRadius && card && shape === 'rect') {
@@ -1277,9 +1293,12 @@ function outlineRoute(edge, from, to) {
 
 // Match the scaled canvas outline without changing the stored node dimensions.
 function routingFrame(item, scale, tipRadius = 0) {
-  if (scale === 1 && !tipRadius) return item;
+  const shift = item.shift ?? 0;
+  if (scale === 1 && !tipRadius && !shift) return item;
+  const node = item.node;
   return {
-    node: item.node, outlineScale: scale, tipRadius, width: (item.width - 4) * scale + 4,
+    node: shift ? { ...node, x: node.x + shift, y: node.y + shift } : node,
+    shadow: item.shadow, outlineScale: scale, tipRadius, width: (item.width - 4) * scale + 4,
     height: (item.height - 2 * nodeOutlineInsetY) * scale + 2 * nodeOutlineInsetY,
   };
 }
@@ -1292,7 +1311,7 @@ function edgeGeometry(edge, preview = false) {
   if (!from || !to || photoOwner(from.node) || photoOwner(to.node)) return null;
   const fromScale = nodeFeedback.get(from)?.current ?? 1;
   const toScale = nodeFeedback.get(to)?.current ?? 1;
-  const key = [edge.from, edge.to, from.routeKey, to.routeKey, fromScale, toScale, edge.startPort, edge.startOffset, edge.startPortPinned,
+  const key = [edge.from, edge.to, from.routeKey, to.routeKey, from.shift, to.shift, fromScale, toScale, edge.startPort, edge.startOffset, edge.startPortPinned,
     edge.startCorner, edge.endPort, edge.endOffset, edge.endCorner, edge.appearance?.arrowStyle, edge.appearance?.arrowWidth,
     JSON.stringify(edge.routeGuide), mapAppearance().theme, nodeIsActive(to.node)].join('/');
   const cached = routeCache.get(edge.id);
@@ -1366,11 +1385,16 @@ const workbenchColors = [
   ['墨黑', '#242527'], ['朱红', '#f02f38'], ['金黄', '#f7c928'],
   ['叶绿', '#2ccd73'], ['湖蓝', '#1ebdca'], ['群青', '#3484e0'], ['葡萄紫', '#b358ca'],
 ];
+const neoSwatches = [
+  ['墨黑', neo.ink], ['纯白', neo.paper], ['亮粉', neo.pink], ['酸柠绿', neo.lime],
+  ['电光青', neo.cyan], ['橙色', neo.orange],
+];
 const arrowInk = '#242527';
 let arrowWidth = 4;
 const arrowWidthOptions = { min: 2, max: 16, step: 1 };
 const penWidths = Object.fromEntries(Object.entries(penKinds).map(([value, kind]) => [value, kind.defaultWidth]));
-const workbenchChoices = { pen: '#242527', arrow: null, shape: null, color: null };
+let defaultPen = true;
+const workbenchChoices = { pen: arrowInk, arrow: null, shape: null, color: null };
 const WORKBENCH_MODE = 'cuba.workbench.mode';
 const WORKBENCH_SHAPE = 'cuba.workbench.shape';
 const WORKBENCH_ARROW = 'cuba.workbench.arrow';
@@ -1456,7 +1480,9 @@ function nodePaint(node, includeLocalColor = true) {
   const local = node?.appearance ?? {};
   const theme = selectedTheme();
   const scheme = theme ? { ink: theme.ink, brush: theme.fill } : palettes[global.palette] ?? palettes.original;
-  const index = nodeColorIndex(node) % scheme.ink.length;
+  const index = theme === themes.brutalist
+    ? (usesRootStyle(node) ? 0 : usesRootStyle(leafParents.get(node?.id)) ? 1 : 2)
+    : nodeColorIndex(node) % scheme.ink.length;
   const custom = (includeLocalColor && (cssInk(local.color) || (!theme && local.color))) || (!theme && global.color);
   const dark = !theme && canvasPaper() === 'dark';
   const shape = theme ? theme.shapes?.[index] ?? theme.shape : global.shape;
@@ -1524,7 +1550,16 @@ function applyTheme() {
     if (value) document.body.style.setProperty('--' + property, value);
     else document.body.style.removeProperty('--' + property);
   }
-  if (themeChanged && !workbenchTools.hidden) updateWorkbenchHeight();
+  if (themeChanged && theme === themes.brutalist) {
+    for (const [key, value] of Object.entries(neo)) document.body.style.setProperty('--neo-' + key, value);
+  }
+  if (themeChanged && defaultPen) {
+    workbenchChoices.pen = theme === themes.brutalist ? neo.ink : arrowInk;
+  }
+  if (themeChanged && !workbenchTools.hidden) {
+    renderWorkbenchPanel();
+    updateWorkbenchHeight();
+  }
   for (const button of $('theme-list').querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.value === id));
   const codeTheme = defaults.codeTheme === 'glass' ? 'glass' : 'dark';
   codePreview.dataset.codeTheme = codeTheme;
@@ -1569,8 +1604,9 @@ function drawEdge(edge, g, paint = linePaint(edge)) {
     ctx.stroke();
   }
   if (highlighted) {
-    ctx.strokeStyle = '#b69ac6';
-    ctx.globalAlpha = .32;
+    const bold = selectedTheme() === themes.brutalist;
+    ctx.strokeStyle = bold ? neo.pink : '#b69ac6';
+    ctx.globalAlpha = bold ? 1 : .32;
     ctx.lineWidth = paint.width + 4;
     trace();
     ctx.globalAlpha = 1;
@@ -1734,17 +1770,17 @@ function outlineNode(shape, x, y, width, height, extra = 0, pen = ctx) {
     pen.moveTo(x + sx * w, y + sy * h);
     for (const [px, py] of points) pen.lineTo(x + px * w, y + py * h);
     pen.closePath();
-  } else pen.roundRect(x - w, y - h, w * 2, h * 2, shape === 'capsule' ? Math.min(w, h) :
+  } else if (shape === 'rect' && selectedTheme() === themes.brutalist) pen.rect(x - w, y - h, w * 2, h * 2);
+  else pen.roundRect(x - w, y - h, w * 2, h * 2, shape === 'capsule' ? Math.min(w, h) :
     shape === 'rect' ? 1 : [8, 10, 7, 9]);
 }
 
 function drawNodeContact({ node, width, height }, scale, paint, theme) {
-  if (theme?.sketch || node.draft || isInkNode(node) || node.media?.kind === 'image' || theme?.glow || theme?.pipe) return;
+  if (theme === themes.brutalist || theme?.sketch || node.draft || isInkNode(node) || node.media?.kind === 'image' || theme?.glow || theme?.pipe) return;
   const attachment = !isShapeableNode(node);
   const shape = attachment ? 'round' : paint.shape;
   if (shape === 'underline' || shape === 'plain') return;
   const { x, y } = node;
-  const brutalist = !attachment && theme === themes.brutalist;
   const shadow = attachment ? 0 : theme?.shadow ?? 0;
   const w = width * scale, h = height * scale;
   const reach = (Math.max(w, h) / 2 + shadow * scale + 6) * view.scale;
@@ -1761,7 +1797,7 @@ function drawNodeContact({ node, width, height }, scale, paint, theme) {
   const offset = shadow * scale;
   outlineNode(shape, x + offset, y + offset + .65, w, h, attachment ? 2 : 0, pen);
   // Seat the underside against the surface, just outside its existing shadow.
-  for (const [rim, opacity] of brutalist ? [[2.6, .17]] : [[4.6, .045], [2.6, .17]]) {
+  for (const [rim, opacity] of [[4.6, .045], [2.6, .17]]) {
     pen.globalAlpha = opacity * pressure;
     pen.lineWidth = outline * scale + rim;
     pen.stroke();
@@ -1903,10 +1939,11 @@ function sketchCard(node, paint, width, height) {
   ctx.restore();
 }
 
-function drawNode({ node, width, height }, paint, theme, liftable) {
+function drawNode({ node, width, height, shadow, shift }, paint, theme, liftable) {
   const { x, y } = node;
   const brutalist = theme === themes.brutalist;
   const active = nodeIsActive(node);
+  if (brutalist) ctx.lineJoin = 'miter';
   const branch = branchNodes.has(node.id);
   const underline = y + height * .33;
   const left = x - width * .44, right = x + width * .44;
@@ -1923,15 +1960,15 @@ function drawNode({ node, width, height }, paint, theme, liftable) {
       ctx.globalAlpha = 1;
     }
     if (theme?.shadow && paint.shape !== 'plain') {
-      const offset = theme.shadow;
-      ctx.fillStyle = paint.shadow;
+      const offset = shadow ?? theme.shadow;
+      ctx.fillStyle = brutalist && (shift < 0 || (active && paint.custom)) ? neo.pink : paint.shadow;
       outlineNode(paint.shape, x + offset, y + offset, width, height);
       ctx.fill();
     }
     const sketch = theme?.sketch && paint.shape === 'round';
     if (sketch) sketchCard(node, paint, width, height);
     else if (paint.fill === 'solid') {
-      ctx.fillStyle = nodeSurface(theme, paint, node, width, height);
+      ctx.fillStyle = brutalist && active && !paint.custom ? neo.lime : nodeSurface(theme, paint, node, width, height);
       // The shadow must not show through the face as a second color.
       ctx.globalAlpha = brutalist ? 1 : theme?.fillOpacity ?? (canvasPaper() === 'dark' ? .24 : .45);
       outlineNode(paint.shape, x, y, width, height);
@@ -1954,7 +1991,7 @@ function drawNode({ node, width, height }, paint, theme, liftable) {
     if (!sketch && paint.shape !== 'underline' && paint.shape !== 'plain') {
       ctx.lineWidth = cardOutlineWidth(node, theme);
       if (theme === themes.macintosh && active && liftable) ctx.strokeStyle = '#111';
-      if (node.folded && theme !== themes.macintosh) ctx.strokeStyle = foldedBorder(paint.brush);
+      if (node.folded && !brutalist && theme !== themes.macintosh) ctx.strokeStyle = foldedBorder(paint.brush);
       outlineNode(paint.shape, x, y, width, height);
       ctx.stroke();
       if (theme?.trim === 'rivets') {
@@ -2028,8 +2065,8 @@ function drawNode({ node, width, height }, paint, theme, liftable) {
     const drift = theme?.rough === false ? 0 : roughness(node.id);
     ctx.strokeStyle = theme?.selection ?? theme?.ink[1] ?? '#e6ad2c';
     for (const distance of brutalist ? [5] : [3, 5]) {
-      ctx.globalAlpha = distance === 3 ? .88 : .3;
-      ctx.lineWidth = distance === 3 ? 1.95 : 1.35;
+      ctx.globalAlpha = brutalist ? 1 : distance === 3 ? .88 : .3;
+      ctx.lineWidth = brutalist ? 3 : distance === 3 ? 1.95 : 1.35;
       ctx.shadowColor = distance === 3 ? theme?.selection ?? '#ab761d42' : 'transparent';
       ctx.shadowBlur = distance === 3 ? theme?.glow ? 12 : 4 : 0;
       ctx.shadowOffsetY = distance === 3 ? 2 : 0;
@@ -2040,8 +2077,8 @@ function drawNode({ node, width, height }, paint, theme, liftable) {
     ctx.shadowColor = 'transparent';
     ctx.shadowBlur = ctx.shadowOffsetY = 0;
   }
-  if (node.folded && theme === themes.macintosh) {
-    // A compact Macintosh-style disclosure mark, clear of the title.
+  if (node.folded && (brutalist || theme === themes.macintosh)) {
+    // A compact disclosure mark, clear of the title.
     const px = x + width / 2 - 17, py = y - height / 2 + nodeOutlineInsetY;
     ctx.fillStyle = theme.paper;
     ctx.fillRect(px - 9, py - 9, 18, 18);
@@ -2095,6 +2132,35 @@ function nodeCanLift(node, shape, theme) {
     isShapeableNode(node) && shape !== 'plain' && shape !== 'underline';
 }
 
+// Move the drawing and label together, leaving the hit area and saved map coordinates fixed.
+let hoveredCard = null;
+function hoverCard(element) {
+  const next = element?.closest?.('[data-node]')?.dataset.node ?? null;
+  if (next === hoveredCard) return;
+  hoveredCard = next;
+  if (selectedTheme() === themes.brutalist) draw();
+}
+layer.addEventListener('pointerover', event => {
+  if (event.pointerType !== 'touch') hoverCard(event.target);
+});
+layer.addEventListener('pointerout', event => hoverCard(event.relatedTarget));
+
+function updateCardLift(item, enabled, now) {
+  const pressed = drag?.node === item.node && !drag.moved;
+  const over = hoveredCard === item.node.id && !drag;
+  const interactive = enabled && !reducedMotion.matches && !edit && !workbenchMode && !branchLink && !edgeDrag;
+  const target = interactive ? (pressed ? themes.brutalist.shadow : over ? -4 : 0) : 0;
+  if (!target && !item.lift) return;
+  if (target !== item.lift?.target) item.lift = { target, start: now, from: item.shift ?? 0 };
+  const t = pressed || !enabled || reducedMotion.matches || drag?.moved ? 1 : Math.min(1, (now - item.lift.start) / 150);
+  const shift = target + (item.lift.from - target) * (1 - t) ** 3;
+  item.shift = shift;
+  item.shadow = shift ? themes.brutalist.shadow - (shift < 0 ? shift / 2 : shift) : undefined;
+  item.title.style.transform = shift ? 'translate(' + shift + 'px,' + shift + 'px)' : '';
+  if (t < 1 && !feedbackFrame) feedbackFrame = requestAnimationFrame(() => { feedbackFrame = 0; draw(); });
+  if (t === 1 && !target) item.lift = null;
+}
+
 function updateNodeScale(item, liftable, theme, now) {
   const id = item.node.id;
   const active = liftable && (id === selected || multiple.has(id));
@@ -2135,6 +2201,10 @@ function draw() {
   // Advance the lift once before drawing either the connectors or the nodes.
   const now = performance.now();
   for (const [id, item] of nodes) {
+    if (item.lift || (theme === themes.brutalist && (id === hoveredCard || drag?.node === item.node))) {
+      updateCardLift(item, theme === themes.brutalist && !item.node.draft &&
+        isShapeableNode(item.node) && nodePaint(item.node).shape === 'rect', now);
+    }
     if (id !== selected && !multiple.has(id) && drag?.target !== id && !nodeFeedback.has(item)) continue;
     updateNodeScale(item, nodeCanLift(item.node, nodePaint(item.node).shape, theme), theme, now);
   }
@@ -2164,6 +2234,7 @@ function draw() {
       ctx.restore();
       continue;
     }
+    if (item.shift) ctx.translate(item.shift, item.shift);
     if (scale !== 1) {
       ctx.translate(item.node.x, item.node.y);
       ctx.scale(scale, scale);
@@ -2552,8 +2623,11 @@ function positionNode(item, text) {
   const accent = cssInk(node.appearance?.color);
   element.toggleAttribute('data-workbench-color', Boolean(accent) && !isShapeableNode(node) && !isInkNode(node));
   const textColor = Boolean(accent) && paint.shape === 'plain' && isShapeableNode(node);
+  const inverse = selectedTheme() === themes.brutalist && isShapeableNode(node) &&
+    paint.fill === 'solid' && !['plain', 'underline'].includes(paint.shape) && !node.draft &&
+    accent && darkFill(accent);
   element.toggleAttribute('data-workbench-text-color', textColor);
-  if (textColor) element.style.setProperty('--workbench-text-color', accent);
+  if (textColor || inverse) element.style.setProperty('--workbench-text-color', inverse ? neo.paper : accent);
   else element.style.removeProperty('--workbench-text-color');
   if (accent) element.style.setProperty('--workbench-node-color', accent);
   else element.style.removeProperty('--workbench-node-color');
@@ -3833,6 +3907,7 @@ function chooseWorkbenchValue(value) {
     const changed = !branchLink && styleWorkbenchSelection(value);
     if (!changed && workbenchChoices[workbenchMode] === value) value = null;
   }
+  if (workbenchMode === 'pen') defaultPen = false;
   workbenchChoices[workbenchMode] = value;
   if (workbenchMode === 'arrow') rememberWorkbenchArrow();
   if (workbenchMode === 'arrow' && branchLink?.workbench) {
@@ -3850,7 +3925,8 @@ function chooseWorkbenchValue(value) {
 
 function workbenchPalette(mode) {
   const colors = workbenchGroup(mode === 'pen' ? '笔色' : '染色颜色', 'workbench-colors');
-  for (const [name, color] of workbenchColors) {
+  const palette = selectedTheme() === themes.brutalist ? neoSwatches : workbenchColors;
+  for (const [name, color] of palette) {
     const swatch = workbenchButton('', color, workbenchChoices[mode], chooseWorkbenchValue);
     swatch.className = 'workbench-swatch';
     swatch.setAttribute('aria-label', name);
@@ -3864,7 +3940,7 @@ function workbenchPalette(mode) {
   customLabel.className = 'workbench-custom';
   customLabel.title = '自定义颜色';
   const value = workbenchChoices[mode];
-  customLabel.classList.toggle('chosen', Boolean(value) && !workbenchColors.some(([, color]) => color === value));
+  customLabel.classList.toggle('chosen', Boolean(value) && !palette.some(([, color]) => color === value));
   const custom = document.createElement('input');
   custom.type = 'color';
   custom.setAttribute('aria-label', '自定义颜色');
@@ -3895,7 +3971,7 @@ function renderStrokeWidth(mode) {
   less.setAttribute('aria-label', '减小粗细');
   more.setAttribute('aria-label', '增大粗细');
   const sample = document.createElement('i');
-  sample.style.background = arrow ? arrowInk : workbenchChoices.pen;
+  sample.style.background = arrow ? (selectedTheme() === themes.brutalist ? neo.ink : arrowInk) : workbenchChoices.pen;
   sample.style.opacity = arrow ? 1 : penOpacity(penKind, workbenchChoices.pen);
   const size = document.createElement('output');
   size.setAttribute('aria-live', 'polite');
@@ -4883,6 +4959,7 @@ board.addEventListener('pointerdown', event => {
     groupMove, lasso: areaSelection,
     points: areaSelection && selectionTool === 'lasso' ? [worldPoint(event)] : null,
     base: new Set(multiple) };
+  if (node && selectedTheme() === themes.brutalist) draw();
 });
 
 function insidePolygon(point, polygon) {
@@ -5074,7 +5151,10 @@ function endDrag(event, cancel = false) {
   const { node, moved, lasso, base, positions, groupMove, pan, draftTitle } = drag;
   const target = event.type === 'pointerup' ? drag.target : null;
   drag = null;
-  if (!moved) return;
+  if (!moved) {
+    if (nodes.get(node?.id)?.lift) draw();
+    return;
+  }
   board.classList.remove('grabbing');
   if (lasso && cancel) {
     clearMultiple();
