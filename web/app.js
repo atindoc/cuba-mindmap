@@ -591,7 +591,7 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
   }
   const scale = nodeScale(node);
   const shape = nodePaint(node).shape;
-  const manualWidth = Number.isFinite(node.frameSize?.width) ? clamp(node.frameSize.width, 80, 2400) : 0;
+  let manualWidth = Number.isFinite(node.frameSize?.width) ? clamp(node.frameSize.width, 80, 2400) : 0;
   const manualHeight = Number.isFinite(node.frameSize?.height) ? clamp(node.frameSize.height, 36, 2400) : 0;
   const minWidth = node.frameSize?.minWidth ?? (usesRootStyle(node) ? 184 : 84);
   const minHeight = node.frameSize?.minHeight ?? (usesRootStyle(node) ? 104 : 45);
@@ -600,7 +600,8 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
   const fitShape = isShapeableNode(node) && node.appearance?.shape === shape && Object.hasOwn(shapePadding, shape);
   const factor = fitShape ? 1 : shapePadding[shape] ?? 1;
   const font = nodeFont(node);
-  const key = [mapAppearance().theme, usesRootStyle(node), shape, fitShape, Boolean(node.draft), manualWidth, manualHeight, minWidth, minHeight, scale, font, value].join('\0');
+  const fixedWidth = Boolean(node.frameSize?.fixedWidth && value === node.title);
+  const key = [mapAppearance().theme, usesRootStyle(node), shape, fitShape, Boolean(node.draft), fixedWidth, manualWidth, manualHeight, minWidth, minHeight, scale, font, value].join('\0');
   const saved = labelSizes.get(node);
   if (saved?.key === key) return saved.size;
   labelProbe.classList.toggle('main', usesRootStyle(node));
@@ -618,14 +619,22 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
     const em = parseFloat(getComputedStyle(labelProbe).fontSize);
     const height = manualHeight || Math.max(minHeight, Math.ceil(bounds.height * (manualWidth ? 1 : scale) + 18));
     const target = 20 * Math.sqrt(height / 45);
-    if (manualWidth) contentScale = target / em;
+    if (manualWidth) {
+      contentScale = target / em;
+      // A sibling's width is a starting size. Grow at the same font size
+      // until the normal 22em wrap limit, respecting an explicit resize.
+      if (!fixedWidth) {
+        const natural = Math.ceil((Math.ceil(bounds.width) + 2) * contentScale) + 26;
+        manualWidth = Math.max(manualWidth, Math.min(natural, Math.ceil(22 * target) + 26, 2400));
+      }
+    }
     if (!/[\r\n]/.test(value) && (manualWidth || bounds.width <= 22 * em)) {
       const width = manualWidth || Math.max(minWidth, Math.ceil(bounds.width * scale) + 26);
       const textWidth = Math.ceil(bounds.width) + 2;
       const gutter = clamp(width * .08, 14, 26);
       const fit = (width - gutter) / textWidth;
       // Keep filenames and paths intact unless fitting would make them hard to read.
-      if (fit * em >= 12) {
+      if (fit * em >= 12 && (fixedWidth || !manualWidth || fit >= contentScale)) {
         const labelScale = Math.min(target / em, fit, (height - 14) / bounds.height);
         const size = { width, height, textWidth, labelScale, singleLine: true, contentScale: 1 };
         labelSizes.set(node, { key, size });
@@ -3899,6 +3908,7 @@ function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
   }
   if (!cancel && value) {
     const changed = item.title !== value;
+    if (changed && item.frameSize?.fixedWidth) delete item.frameSize.fixedWidth;
     item.title = value;
     if (item.main) map.title = value.split('\n')[0];
     else if (draft && changed && !manuallyPlaced && !item.pack && !item.content?.web) settleNewNode(item);
@@ -4969,7 +4979,9 @@ function resizeFromBorder(state, dx, dy) {
     if (vertical) node.frameSize.height = clamp(height + vertical * dy, 36, 2400);
     // A side drag must give the title more room without growing the font
     // at the same rate. Corner drags still scale the whole node.
-    const reflow = horizontal && !vertical && isShapeableNode(node) && nodePaint(node).shape === 'rect';
+    const rect = isShapeableNode(node) && nodePaint(node).shape === 'rect';
+    if (horizontal && rect) node.frameSize.fixedWidth = true;
+    const reflow = horizontal && !vertical && rect;
     const xScale = horizontal && !reflow ? node.frameSize.width / width : 1;
     const yScale = vertical ? node.frameSize.height / height : 1;
     node.frameSize.scale = clamp((state.previous?.scale ?? 1) * (horizontal && vertical
