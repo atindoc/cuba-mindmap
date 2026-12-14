@@ -1034,12 +1034,12 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   #code-preview-editor textarea { color: CanvasText; }
 }
 
-/* Muted sage separates code from the warm canvas and black-framed labels. */
+/* Warm apricot separates code from the warm canvas and black-framed labels. */
 body[data-theme="brutalist"] :is(.map-node.code-card, #code-preview) {
-  --code-bg: #d9e6dc;
-  --code-ink: #263e39;
-  --code-muted: #50665e;
-  --code-border: #526b61;
+  --code-bg: #f6dfc4;
+  --code-ink: #473325;
+  --code-muted: #79593e;
+  --code-border: #956a44;
   --code-border-width: 3px;
   --code-radius: 0;
   --code-shadow: none;
