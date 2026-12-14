@@ -696,6 +696,11 @@ function shapeBoundary(shape, w, h, dx, dy) {
   return Number.isFinite(distance) ? distance : 1;
 }
 
+function cardOutlineWidth(node, theme) {
+  if (theme === themes.macintosh && nodeIsActive(node)) return 3.2;
+  return theme?.outline ?? (usesRootStyle(node) ? nodeIsActive(node) ? 2 : 1.6 : 1.25);
+}
+
 function port(item, nx, ny, toward, arrow = false, offset) {
   const { node, width, height } = item;
   // Meet the visible outline at both ends, including the card shadow.
@@ -707,7 +712,7 @@ function port(item, nx, ny, toward, arrow = false, offset) {
   let clearance = card ? shadow : arrow && !outlined ? 4 : 1;
   if (arrow && item.tipRadius && card && shape === 'rect') {
     // A round line cap touches the outer rim. The displaced shadow has no stroke.
-    const outline = theme === themes.macintosh && nodeIsActive(node) ? 3.2 : theme.outline;
+    const outline = cardOutlineWidth(node, theme);
     clearance = (shadow || outline * (item.outlineScale ?? 1) / 2) + item.tipRadius;
   }
   let x, y;
@@ -987,8 +992,11 @@ function routeCost({ a, b, samples }) {
 }
 
 function routingBox({ node, width, height }, inset = 0) {
-  const box = { left: node.x - width / 2 + inset, right: node.x + width / 2 - inset,
-    top: node.y - height / 2 + inset, bottom: node.y + height / 2 - inset };
+  // Match port()'s arithmetic exactly. Rounding a boundary outward by one
+  // floating-point step during selection scaling can switch the entire route.
+  const halfWidth = width / 2 - inset, halfHeight = height / 2 - inset;
+  const box = { left: node.x - halfWidth, right: node.x + halfWidth,
+    top: node.y - halfHeight, bottom: node.y + halfHeight };
   if (inset !== 2 || !isShapeableNode(node)) return box;
   const shape = nodePaint(node).shape;
   if ((shape === 'diamond' || shape === 'ellipse') && node.appearance?.shape !== shape) return box;
@@ -1279,7 +1287,7 @@ function edgeGeometry(edge, preview = false) {
   const toScale = nodeFeedback.get(to)?.current ?? 1;
   const key = [edge.from, edge.to, from.routeKey, to.routeKey, fromScale, toScale, edge.startPort, edge.startOffset, edge.startPortPinned,
     edge.startCorner, edge.endPort, edge.endOffset, edge.endCorner, edge.appearance?.arrowStyle, edge.appearance?.arrowWidth,
-    JSON.stringify(edge.routeGuide), mapAppearance().theme].join('/');
+    JSON.stringify(edge.routeGuide), mapAppearance().theme, nodeIsActive(to.node)].join('/');
   const cached = routeCache.get(edge.id);
   if (cached?.key === key) return cached.geometry;
   const paint = linePaint(edge);
@@ -1935,12 +1943,9 @@ function drawNode({ node, width, height }, paint, theme, liftable) {
     ctx.strokeStyle = usesRootStyle(node) && !theme && !paint.custom && (mapAppearance().palette ?? 'original') === 'original'
       ? canvasPaper() === 'dark' ? '#e1ab81' : '#976440' : paint.color;
     if (!sketch && paint.shape !== 'underline' && paint.shape !== 'plain') {
-      ctx.lineWidth = theme?.outline ?? (usesRootStyle(node) ? active ? 2 : 1.6 : 1.25);
-      if (theme === themes.macintosh && active && liftable) {
-        ctx.strokeStyle = '#111';
-        ctx.lineWidth = 3.2;
-      }
-      if (node.folded) ctx.strokeStyle = foldedBorder(paint.brush);
+      ctx.lineWidth = cardOutlineWidth(node, theme);
+      if (theme === themes.macintosh && active && liftable) ctx.strokeStyle = '#111';
+      if (node.folded && theme !== themes.macintosh) ctx.strokeStyle = foldedBorder(paint.brush);
       outlineNode(paint.shape, x, y, width, height);
       ctx.stroke();
       if (theme?.trim === 'rivets') {
@@ -2025,6 +2030,17 @@ function drawNode({ node, width, height }, paint, theme, liftable) {
     ctx.globalAlpha = 1;
     ctx.shadowColor = 'transparent';
     ctx.shadowBlur = ctx.shadowOffsetY = 0;
+  }
+  if (node.folded && theme === themes.macintosh) {
+    // A compact Macintosh-style disclosure mark, clear of the title.
+    const px = x + width / 2 - 17, py = y - height / 2 + nodeOutlineInsetY;
+    ctx.fillStyle = theme.paper;
+    ctx.fillRect(px - 9, py - 9, 18, 18);
+    ctx.fillStyle = theme.text;
+    ctx.fillRect(px - 8, py - 8, 16, 16);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(px - 5, py - 1, 10, 2);
+    ctx.fillRect(px - 1, py - 5, 2, 10);
   }
 }
 
