@@ -606,9 +606,27 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
   labelProbe.classList.toggle('main', usesRootStyle(node));
   setNodeFont(labelProbe, font);
   // A zero-width space also measures the empty final line while typing.
+  labelProbe.textContent = value + '\u200b';
+  // Changing font size and rounding the wrap width on every pointer move can
+  // flip the last glyph between two lines. Fit short labels from fixed metrics.
+  if (shape === 'rect' && manualWidth && !node.draft && value.trim() && !/[\r\n]/.test(value)) {
+    labelProbe.style.setProperty('--content-scale', 1);
+    labelProbe.style.maxWidth = 'none';
+    const bounds = labelProbe.getBoundingClientRect();
+    const em = parseFloat(getComputedStyle(labelProbe).fontSize);
+    if (bounds.width <= Math.max(5 * em, (manualWidth - 14) / scale)) {
+      const textWidth = Math.ceil(bounds.width);
+      const gutter = clamp(manualWidth * .08, 14, 26);
+      const widthScale = (manualWidth - gutter) / textWidth;
+      const height = manualHeight || Math.max(minHeight, Math.ceil(bounds.height * Math.min(scale, widthScale) + 18));
+      const labelScale = Math.min(1.65 * scale, widthScale, (height - 14) / bounds.height);
+      const size = { width: manualWidth, height, textWidth, labelScale, fixedFont: true };
+      labelSizes.set(node, { key, size });
+      return size;
+    }
+  }
   labelProbe.style.setProperty('--content-scale', scale);
   labelProbe.style.maxWidth = manualWidth ? Math.floor((manualWidth - 26) / factor) + 'px' : '';
-  labelProbe.textContent = value + '\u200b';
   let textWidth = Math.max(1, Math.ceil(labelProbe.getBoundingClientRect().width));
   let textHeight = labelProbe.offsetHeight;
   // Let a short overflowing word or final character share the preceding line.
@@ -2238,7 +2256,10 @@ function updateNodeScale(item, liftable, theme, now) {
     nodeFeedback.set(item, state);
   }
   const rising = target > state.from;
-  const t = reducedMotion.matches ? 1 : Math.min(1, (now - state.start) / (rising ? 220 : 140));
+  // A changing frame updates the selection scale every move. Follow it
+  // directly instead of restarting the selection animation on every frame.
+  const t = reducedMotion.matches || drag?.resize?.item === item ? 1
+    : Math.min(1, (now - state.start) / (rising ? 220 : 140));
   const remaining = rising && !subtle ? (1 - t) ** 2 * (1 - 3 * t) : (1 - t) ** 3;
   state.current = target + (state.from - target) * remaining;
   if (t < 1 && !feedbackFrame) feedbackFrame = requestAnimationFrame(() => { feedbackFrame = 0; draw(); });
@@ -2675,11 +2696,12 @@ function drawBranchDirection() {
 }
 
 function positionNode(item, text) {
-  Object.assign(item, measure(item.node, text));
+  const size = measure(item.node, text);
+  Object.assign(item, size);
   const { element, node } = item;
   if (node.content?.code) element.classList.toggle('compact-code', compactCodeCard(node, text ?? codeText(node)));
   if (cropEdit?.item === item) updateCropArea();
-  element.style.setProperty('--content-scale', nodeScale(node));
+  element.style.setProperty('--content-scale', size.fixedFont ? 1 : nodeScale(node));
   setNodeFont(element, nodeFont(node));
   const paint = nodePaint(node);
   const accent = cssInk(node.appearance?.color);
@@ -2719,7 +2741,7 @@ function positionNode(item, text) {
     element.style.height = item.height + 'px';
   }
   const { width, height } = item;
-  const fitted = isShapeableNode(node) && item.labelScale != null && item.labelScale !== 1;
+  const fitted = isShapeableNode(node) && (size.fixedFont || (item.labelScale != null && item.labelScale !== 1));
   element.toggleAttribute('data-fitted-label', fitted);
   if (fitted) element.style.setProperty('--label-scale', item.labelScale);
   else element.style.removeProperty('--label-scale');
@@ -5087,7 +5109,7 @@ function moveDrag(event) {
     const threshold = drag.owner && drag.node?.content?.code ? 9 : mouseCard ? 3 : 5;
     if (Math.hypot(dx, dy) < threshold) return;
     drag.moved = true;
-    if (!drag.lasso) dismissCodePreview();
+    if (drag.node) dismissCodePreview();
     board.setPointerCapture(event.pointerId);
     board.classList.add('grabbing');
     clickAnchor = null;
