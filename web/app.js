@@ -600,7 +600,7 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
   const fitShape = isShapeableNode(node) && node.appearance?.shape === shape && Object.hasOwn(shapePadding, shape);
   const factor = fitShape ? 1 : shapePadding[shape] ?? 1;
   const font = nodeFont(node);
-  const key = [mapAppearance().theme, usesRootStyle(node), shape, fitShape, manualWidth, manualHeight, minWidth, minHeight, scale, font, value].join('\0');
+  const key = [mapAppearance().theme, usesRootStyle(node), shape, fitShape, Boolean(node.draft), manualWidth, manualHeight, minWidth, minHeight, scale, font, value].join('\0');
   const saved = labelSizes.get(node);
   if (saved?.key === key) return saved.size;
   labelProbe.classList.toggle('main', usesRootStyle(node));
@@ -627,6 +627,13 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
     textWidth,
   };
   size.labelScale = fitShape ? shapeLabelScale(shape, size, textHeight) : 1;
+  // Use spare room in rectangular nodes without changing wrapping or layout.
+  if (shape === 'rect' && !node.draft && value.trim() &&
+      textHeight <= Math.ceil(parseFloat(getComputedStyle(labelProbe).lineHeight))) {
+    const gutter = clamp(size.width * .08, 14, 26);
+    size.labelScale = Math.max(1, Math.min(1.65,
+      (size.width - gutter) / textWidth, (size.height - 14) / textHeight));
+  }
   labelSizes.set(node, { key, size });
   return size;
 }
@@ -2712,7 +2719,7 @@ function positionNode(item, text) {
     element.style.height = item.height + 'px';
   }
   const { width, height } = item;
-  const fitted = isShapeableNode(node) && item.labelScale < 1;
+  const fitted = isShapeableNode(node) && item.labelScale != null && item.labelScale !== 1;
   element.toggleAttribute('data-fitted-label', fitted);
   if (fitted) element.style.setProperty('--label-scale', item.labelScale);
   else element.style.removeProperty('--label-scale');
