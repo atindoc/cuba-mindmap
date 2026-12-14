@@ -3349,7 +3349,7 @@ function createNode(x, y, {
     if (placedSide) Object.assign(edge, { startSide: placedSide, startPort: [placedSide, 0], startPortPinned: true });
   }
   selectNode(node.id);
-  startTitle(node, true, Boolean(placedSide), returnId);
+  startTitle(node, true, false, returnId);
 }
 
 function childDirection(node, children) {
