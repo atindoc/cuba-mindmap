@@ -930,11 +930,30 @@ const curveProfiles = {
   sketch: { reach: .49, parallelReach: .63, offset: .82 },
 };
 
+// Keep both tangents normal to the facing sides. A shorter first handle on steep links
+// lets outer branches separate earlier without a kink at either end.
+function facingBezier(a, b, run, profile = curveProfiles[selectedTheme()?.routing] ?? curveProfiles.standard) {
+  const horizontal = a.nx !== 0;
+  const rise = Math.abs(horizontal ? b.y - a.y : b.x - a.x);
+  const steepness = rise / Math.hypot(run, rise);
+  const reach = profile.parallelReach;
+  const axis = horizontal ? 'x' : 'y';
+  const c1 = { x: a.x, y: a.y };
+  const c2 = { x: b.x, y: b.y };
+  c1[axis] = a[axis] + run * (reach + .06 - .24 * steepness ** 2);
+  c2[axis] = a[axis] + run * (1 - reach);
+  return { a, b, samples: cubicSamples(a, c1, c2, b),
+    commands: [['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, b.x, b.y]],
+    arrival: { tx: a.nx, ty: a.ny, length: Math.abs(b[axis] - c2[axis]) } };
+}
+
 function aestheticRoute(a, b, profile = curveProfiles.standard) {
   const dx = b.x - a.x, dy = b.y - a.y;
   const span = Math.hypot(dx, dy);
   if (span < 1) return null;
   const horizontal = -a.nx * b.nx, vertical = -a.ny * b.ny;
+  if (horizontal === 1 && dx * a.nx > 0) return facingBezier(a, b, dx, profile);
+  if (vertical === 1 && dy * a.ny > 0) return facingBezier(a, b, dy, profile);
   const along = Math.abs(horizontal >= vertical ? dx : dy);
   const across = Math.abs(horizontal >= vertical ? dy : dx);
   const steepness = across / (along + across);
@@ -1247,8 +1266,8 @@ function validPort(side, offset) {
     Math.abs(side[0]) + Math.abs(side[1]) === 1 && (offset == null || Number.isFinite(offset));
 }
 
-// Siblings share the same horizontal progression up to the nearest card.
-// This keeps their vertical order even when titles have different widths.
+// Base sibling handles on the nearest card so a short title cannot pull
+// its branch across the curves leading to wider cards.
 const branchColumns = new Map();
 function updateBranchColumns() {
   branchColumns.clear();
@@ -1287,17 +1306,7 @@ function branchRoute(from, to, column) {
   const b = port(to, -side, 0, from.node, true, 0);
   const run = Math.min(side * (column - a.x), side * (b.x - a.x));
   if (run < 8) return;
-  const dx = side * run;
-  const c1 = { x: a.x + dx * .38, y: a.y + (b.y - a.y) * .32 };
-  const c2 = { x: a.x + dx * .50, y: b.y };
-  const end = { x: a.x + dx, y: b.y };
-  const samples = cubicSamples(a, c1, c2, end);
-  const commands = [['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, end.x, end.y]];
-  if (end.x !== b.x) {
-    commands.push(['lineTo', b.x, b.y]);
-    samples.push(b);
-  }
-  return { a, b, samples, commands, arrival: { tx: side, ty: 0, length: Math.abs(b.x - c2.x) } };
+  return facingBezier(a, b, side * run);
 }
 
 function chooseRoute(edge, from, to) {
@@ -2716,6 +2725,7 @@ function freeBranchRoute(a, b, side) {
   const dx = b.x - a.x, dy = b.y - a.y;
   const span = Math.hypot(dx, dy);
   if (span < 1) return null;
+  if (dx * side > 0) return facingBezier(a, b, dx);
   const reach = Math.min(180, span * .39);
   const c1 = { x: a.x + side * reach, y: a.y + dy * .045 };
   const c2 = { x: b.x - dx * .26, y: b.y - dy * .16 };
