@@ -3709,7 +3709,8 @@ function workbenchGroup(label, className = '') {
 
 function chooseWorkbenchValue(value) {
   if (workbenchMode === 'shape' || workbenchMode === 'arrow') {
-    value = workbenchChoices[workbenchMode] === value ? null : value;
+    const changed = !branchLink && styleWorkbenchSelection(value);
+    if (!changed && workbenchChoices[workbenchMode] === value) value = null;
   }
   workbenchChoices[workbenchMode] = value;
   if (workbenchMode === 'arrow' && branchLink?.workbench) {
@@ -3847,7 +3848,7 @@ function renderWorkbenchPanel() {
     for (const [shape, label] of Object.entries(workbenchShapes)) {
       const option = workbenchButton(label, shape, workbenchChoices.shape, chooseWorkbenchValue);
       option.dataset.shape = shape;
-      option.title = '拖到画布新建' + label;
+      option.title = '点击应用到选中节点，拖到画布新建' + label;
       const sample = document.createElement('canvas');
       sample.width = 48;
       sample.height = 38;
@@ -3864,12 +3865,26 @@ function renderWorkbenchPanel() {
   }
 }
 
-function applyWorkbenchArrow(edge) {
-  const arrowStyle = workbenchChoices.arrow;
-  if (!edge || (edge.appearance?.arrowStyle === arrowStyle && edge.appearance.arrowWidth === arrowWidth)) return;
+function setWorkbenchArrow(edge, arrowStyle) {
+  if (edge.appearance?.arrowStyle === arrowStyle && edge.appearance.arrowWidth === arrowWidth) return false;
   edge.appearance ??= {};
   Object.assign(edge.appearance, { arrowStyle, arrowWidth });
-  persist();
+  return true;
+}
+
+function styleWorkbenchSelection(value) {
+  const ids = multiple.size ? multiple : new Set(selected ? [selected] : []);
+  if (!ids.size && !activeEdge) return false;
+  if (workbenchMode === 'shape') {
+    return applyWorkbenchStyle(map.nodes.filter(node => ids.has(node.id)), value);
+  }
+  // A single node targets incident lines. A group owns only its internal lines.
+  const edges = map.edges.filter(edge => {
+    if (activeEdge) return edge.id === activeEdge;
+    if (ids.size === 1) return (ids.has(edge.from) || ids.has(edge.to)) && isVisible(edge.from) && isVisible(edge.to);
+    return ids.has(edge.from) && ids.has(edge.to);
+  });
+  return applyWorkbenchStyle(edges, value);
 }
 
 function startWorkbenchArrow(id) {
@@ -3884,14 +3899,28 @@ function startWorkbenchArrow(id) {
   draw();
 }
 
-function applyWorkbenchStyle(target) {
-  const mode = workbenchMode, value = workbenchChoices[mode];
-  if (!value || (mode === 'shape' && !isShapeableNode(target)) || target.appearance?.[mode] === value) return false;
-  target.appearance ??= {};
-  target.appearance[mode] = value;
-  if (mode === 'shape') {
-    acceptDraft(target);
-    for (const edge of map.edges) if (edge.from === target.id || edge.to === target.id) delete edge.routeGuide;
+function applyWorkbenchStyle(targets, value = workbenchChoices[workbenchMode]) {
+  if (!value) return false;
+  const mode = workbenchMode;
+  const reshaped = new Set();
+  let changed = false;
+  for (const target of targets) {
+    if (mode === 'arrow') {
+      if (setWorkbenchArrow(target, value)) changed = true;
+      continue;
+    }
+    if ((mode === 'shape' && !isShapeableNode(target)) || target.appearance?.[mode] === value) continue;
+    target.appearance ??= {};
+    target.appearance[mode] = value;
+    changed = true;
+    if (mode === 'shape') {
+      acceptDraft(target);
+      reshaped.add(target.id);
+    }
+  }
+  if (!changed) return false;
+  if (reshaped.size) {
+    for (const edge of map.edges) if (reshaped.has(edge.from) || reshaped.has(edge.to)) delete edge.routeGuide;
   }
   render();
   persist();
@@ -4311,8 +4340,7 @@ board.addEventListener('click', event => {
         clearMultiple();
         selected = clickAnchor = null;
         activeEdge = edge.id;
-        applyWorkbenchArrow(edge);
-        render();
+        if (!applyWorkbenchStyle([edge])) render();
       }
       focusBoard();
       return;
@@ -4323,7 +4351,7 @@ board.addEventListener('click', event => {
       clearMultiple();
       selected = id ?? null;
       activeEdge = edgeId || null;
-      if (!applyWorkbenchStyle(target)) render();
+      if (!applyWorkbenchStyle([target])) render();
     }
     focusBoard();
     return;
