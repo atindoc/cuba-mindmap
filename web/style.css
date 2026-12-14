@@ -781,6 +781,7 @@ body[data-theme="metro"] #management-trigger { background: var(--focus); color: 
 .map-node[data-triangle-label] { padding-block: 0; }
 .map-node[data-fitted-label] { grid-template-columns: minmax(0, 1fr); padding-block: 0; }
 .map-node[data-fitted-label]:not(.media) > :is(span, .node-input) { max-width: none; scale: var(--label-scale); }
+.map-node[data-single-line] > :is(span, .node-input) { white-space: pre; }
 .map-node[data-triangle-label] > :is(span, .node-input) { translate: 0 var(--triangle-label-offset); }
 .node-input { letter-spacing: inherit; overflow-wrap: anywhere; }
 .board[data-theme]:not([data-theme="cuba"]) { --canvas-ink: var(--theme-ink); }

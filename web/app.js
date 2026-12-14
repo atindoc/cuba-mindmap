@@ -607,26 +607,33 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
   setNodeFont(labelProbe, font);
   // A zero-width space also measures the empty final line while typing.
   labelProbe.textContent = value + '\u200b';
-  // Changing font size and rounding the wrap width on every pointer move can
-  // flip the last glyph between two lines. Fit short labels from fixed metrics.
-  if (shape === 'rect' && manualWidth && !node.draft && value.trim() && !/[\r\n]/.test(value)) {
+  // Rectangles of the same height share a target font size, independent of
+  // the resize history. Measure at a fixed size so zoom cannot flip wrapping.
+  const rect = shape === 'rect' && !node.draft;
+  let contentScale = scale;
+  if (rect && value.trim()) {
     labelProbe.style.setProperty('--content-scale', 1);
     labelProbe.style.maxWidth = 'none';
     const bounds = labelProbe.getBoundingClientRect();
     const em = parseFloat(getComputedStyle(labelProbe).fontSize);
-    const textWidth = Math.ceil(bounds.width);
-    const gutter = clamp(manualWidth * .08, 14, 26);
-    const widthScale = (manualWidth - gutter) / textWidth;
-    // Absorb modest overflow (e.g. the final letter of a filename) before wrapping.
-    if (bounds.width <= 5 * em || widthScale >= .78 * scale) {
-      const height = manualHeight || Math.max(minHeight, Math.ceil(bounds.height * Math.min(scale, widthScale) + 18));
-      const labelScale = Math.min(1.65 * scale, widthScale, (height - 14) / bounds.height);
-      const size = { width: manualWidth, height, textWidth, labelScale, fixedFont: true };
-      labelSizes.set(node, { key, size });
-      return size;
+    const height = manualHeight || Math.max(minHeight, Math.ceil(bounds.height * (manualWidth ? 1 : scale) + 18));
+    const target = 20 * Math.sqrt(height / 45);
+    if (manualWidth) contentScale = target / em;
+    if (!/[\r\n]/.test(value) && (manualWidth || bounds.width <= 22 * em)) {
+      const width = manualWidth || Math.max(minWidth, Math.ceil(bounds.width * scale) + 26);
+      const textWidth = Math.ceil(bounds.width) + 2;
+      const gutter = clamp(width * .08, 14, 26);
+      const fit = (width - gutter) / textWidth;
+      // Keep filenames and paths intact unless fitting would make them hard to read.
+      if (fit * em >= 12) {
+        const labelScale = Math.min(target / em, fit, (height - 14) / bounds.height);
+        const size = { width, height, textWidth, labelScale, singleLine: true, contentScale: 1 };
+        labelSizes.set(node, { key, size });
+        return size;
+      }
     }
   }
-  labelProbe.style.setProperty('--content-scale', scale);
+  labelProbe.style.setProperty('--content-scale', contentScale);
   labelProbe.style.maxWidth = manualWidth ? Math.floor((manualWidth - 26) / factor) + 'px' : '';
   let textWidth = Math.max(1, Math.ceil(labelProbe.getBoundingClientRect().width));
   let textHeight = labelProbe.offsetHeight;
@@ -646,13 +653,7 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
     textWidth,
   };
   size.labelScale = fitShape ? shapeLabelScale(shape, size, textHeight) : 1;
-  // Use spare room in rectangular nodes without changing wrapping or layout.
-  if (shape === 'rect' && !node.draft && value.trim() &&
-      textHeight <= Math.ceil(parseFloat(getComputedStyle(labelProbe).lineHeight))) {
-    const gutter = clamp(size.width * .08, 14, 26);
-    size.labelScale = Math.max(1, Math.min(1.65,
-      (size.width - gutter) / textWidth, (size.height - 14) / textHeight));
-  }
+  size.contentScale = contentScale;
   labelSizes.set(node, { key, size });
   return size;
 }
@@ -2702,7 +2703,7 @@ function positionNode(item, text) {
   const { element, node } = item;
   if (node.content?.code) element.classList.toggle('compact-code', compactCodeCard(node, text ?? codeText(node)));
   if (cropEdit?.item === item) updateCropArea();
-  element.style.setProperty('--content-scale', size.fixedFont ? 1 : nodeScale(node));
+  element.style.setProperty('--content-scale', size.contentScale ?? nodeScale(node));
   setNodeFont(element, nodeFont(node));
   const paint = nodePaint(node);
   const accent = cssInk(node.appearance?.color);
@@ -2742,7 +2743,8 @@ function positionNode(item, text) {
     element.style.height = item.height + 'px';
   }
   const { width, height } = item;
-  const fitted = isShapeableNode(node) && (size.fixedFont || (item.labelScale != null && item.labelScale !== 1));
+  element.toggleAttribute('data-single-line', Boolean(size.singleLine));
+  const fitted = isShapeableNode(node) && (size.singleLine || (item.labelScale != null && item.labelScale !== 1));
   element.toggleAttribute('data-fitted-label', fitted);
   if (fitted) element.style.setProperty('--label-scale', item.labelScale);
   else element.style.removeProperty('--label-scale');
