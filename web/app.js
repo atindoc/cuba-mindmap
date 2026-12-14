@@ -614,10 +614,11 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
     labelProbe.style.maxWidth = 'none';
     const bounds = labelProbe.getBoundingClientRect();
     const em = parseFloat(getComputedStyle(labelProbe).fontSize);
-    if (bounds.width <= Math.max(5 * em, (manualWidth - 14) / scale)) {
-      const textWidth = Math.ceil(bounds.width);
-      const gutter = clamp(manualWidth * .08, 14, 26);
-      const widthScale = (manualWidth - gutter) / textWidth;
+    const textWidth = Math.ceil(bounds.width);
+    const gutter = clamp(manualWidth * .08, 14, 26);
+    const widthScale = (manualWidth - gutter) / textWidth;
+    // Absorb modest overflow (e.g. the final letter of a filename) before wrapping.
+    if (bounds.width <= 5 * em || widthScale >= .78 * scale) {
       const height = manualHeight || Math.max(minHeight, Math.ceil(bounds.height * Math.min(scale, widthScale) + 18));
       const labelScale = Math.min(1.65 * scale, widthScale, (height - 14) / bounds.height);
       const size = { width: manualWidth, height, textWidth, labelScale, fixedFont: true };
@@ -4957,7 +4958,10 @@ function resizeFromBorder(state, dx, dy) {
     node.frameSize = { ...state.previous };
     if (horizontal) node.frameSize.width = clamp(width + horizontal * dx, 80, 2400);
     if (vertical) node.frameSize.height = clamp(height + vertical * dy, 36, 2400);
-    const xScale = horizontal ? node.frameSize.width / width : 1;
+    // A side drag must give the title more room without growing the font
+    // at the same rate. Corner drags still scale the whole node.
+    const reflow = horizontal && !vertical && isShapeableNode(node) && nodePaint(node).shape === 'rect';
+    const xScale = horizontal && !reflow ? node.frameSize.width / width : 1;
     const yScale = vertical ? node.frameSize.height / height : 1;
     node.frameSize.scale = clamp((state.previous?.scale ?? 1) * (horizontal && vertical
       ? Math.sqrt(xScale * yScale) : xScale * yScale), .4, 8);
