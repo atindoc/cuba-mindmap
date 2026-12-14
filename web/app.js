@@ -3,6 +3,13 @@
    不要改 dist/、desktop.py 等本地版文件。build-web.py 只同步 icon.svg、
    theme/ 和 vendor/ 这些共享静态资源，不会覆盖本文件。 */
 const icons = {
+  bullets: '<path d="M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1"/>',
+  numbers: '<path d="M10 7h11M10 17h11M3 5l2-1v6M3 15c0-2 4-2 4 0l-4 5h4"/>',
+  textBox: '<path d="M5 7V4h14v3M12 4v16m-4 0h8"/>',
+  alignLeft: '<path d="M4 5h16M4 10h10M4 15h16M4 20h12"/>',
+  alignCenter: '<path d="M4 5h16M7 10h10M4 15h16M6 20h12"/>',
+  alignRight: '<path d="M4 5h16M10 10h10M4 15h16M8 20h12"/>',
+  boxBorder: '<rect x="3" y="4" width="18" height="16" rx="2" stroke-dasharray="4 3"/>',
   tiles: '<path fill="currentColor" stroke="none" d="M2 2h9v9H2zm11 0h9v9h-9zM2 13h9v9H2zm11 0h9v9h-9z"/>',
   classicMenu: '<path fill="currentColor" stroke="none" d="M2 4h3v3H2zm6 0h14v3H8zM2 11h3v3H2zm6 0h14v3H8zM2 18h3v3H2zm6 0h14v3H8z"/>',
   check: '<path d="m5 12 4 4 10-10"/>',
@@ -143,7 +150,7 @@ const keys = {
   branchLeft: { label: '分支向左', bind: 'ArrowLeft' },
   branchRight: { label: '分支向右', bind: 'ArrowRight' },
   lasso: { label: '套索', bind: 'L' },
-  sticky: { label: '新建便签', bind: 'W' },
+  sticky: { label: '文本框', bind: 'W' },
   toCode: { label: '转换为代码块', bind: String.fromCharCode(96) },
   selectAll: { label: '全选可见节点', bind: 'Ctrl+A' },
   copy: { label: '复制节点', bind: 'Ctrl+C' },
@@ -214,7 +221,7 @@ function load() {
     const saved = JSON.parse(localStorage.getItem(STORAGE));
     if (saved?.maps?.length) {
       for (const project of saved.maps) {
-        for (const node of project.nodes ?? []) normalizeVideoNode(node);
+        for (const node of project.nodes ?? []) normalizeSavedNode(node);
         normalizePackEdges(project);
         normalizeStrokes(project);
       }
@@ -307,7 +314,6 @@ let pastePointer = null;
 let pendingPaste = null;
 let pendingDelete = null;
 let clipboard = null;
-let stickySession = null;
 let capturingKey = null;
 let drag = null;
 let edgeDrag = null;
@@ -320,7 +326,7 @@ const branchNodes = new Set();
 const leafParents = new Map();
 
 function projectState(captureView = false) {
-  const draft = edit?.draft ? edit.id : null;
+  const draft = (edit?.draft || edit?.freshBox) ? edit.id : null;
   const maps = draft ? workspace.maps.map(item => item.id === map.id ? {
     ...item, nodes: item.nodes.filter(node => node.id !== draft).map(node =>
       edit.originalRows?.has(node.id) ? { ...node, y: edit.originalRows.get(node.id) } : node),
@@ -397,20 +403,22 @@ function isTextCard(node) {
   return typeof node?.content?.note === 'string' && !node.content.code && !node.content.web && !node.media;
 }
 
-function isSticky(node) { return typeof node?.content?.sticky?.text === 'string'; }
 function isInkNode(node) { return Boolean(node?.content?.ink); }
+function isTextBox(node) { return isTextCard(node) && Boolean(node.content.textBox); }
 
-const stickyColors = ['yellow', 'pink', 'mint', 'blue', 'lilac'];
-
-function stickyColor(node) {
-  const color = node.content.sticky.color;
-  return stickyColors.includes(color) ? color :
-    stickyColors[Math.round((roughness(node.id) + 1) * 50) % stickyColors.length];
+function normalizeSavedNode(node) {
+  normalizeVideoNode(node);
+  const sticky = node.content?.sticky;
+  if (typeof sticky?.text !== 'string') return;
+  node.content.note = sticky.text;
+  node.content.textBox = {};
+  node.frameSize = { width: 240, height: 126 };
+  delete node.content.sticky;
 }
 
 function isShapeableNode(node) {
   return Boolean(node && !node.media && !node.content?.web && !node.content?.code &&
-    !isTextCard(node) && !isSticky(node) && !isInkNode(node));
+    !isTextCard(node) && !isInkNode(node));
 }
 
 function cssInk(value) {
@@ -432,6 +440,7 @@ function nodeFont(node) {
 
 const draftLineLimit = 10, draftCharLimit = 600;
 function draftText(node) {
+  if (isTextBox(node)) return node.content.note;
   const text = String(node?.content?.note ?? node?.title ?? '');
   const lines = text.split('\n');
   if (lines.length <= draftLineLimit && text.length <= draftCharLimit) return text;
@@ -569,7 +578,7 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
     const scale = inkScale(node);
     return { width: Math.max(24, right - left) * scale, height: Math.max(24, bottom - top) * scale };
   }
-  if (isSticky(node)) return { width: 176, height: 126, textWidth: 144 };
+  if (isTextBox(node)) return measureTextBox(node, value);
   if (node.media) return {
     width: node.media.width ?? 184,
     height: (node.media.height ?? 135) + videoDetailsHeight(node.media.info),
@@ -1672,6 +1681,7 @@ function assignNeoColors() {
   const parents = new Map(map.edges.filter(edge => edge.branch).map(edge => [edge.to, edge.from]));
   const families = new Map();
   for (const node of map.nodes) {
+    if (isTextBox(node)) continue;
     const parent = node.main ? undefined : parents.get(node.id);
     if (!families.has(parent)) families.set(parent, []);
     families.get(parent).push(node);
@@ -2182,7 +2192,7 @@ function drawNode({ node, width, height, shadow, shift }, paint, theme, liftable
   const brushVisible = paint.fill === 'brush' && !usesRootStyle(node) && !node.draft && (paint.shape !== 'underline' || branch || node.pack || active);
   // A draft is only its text (plus the selection ring), with no brush, card or
   // decorations: that is what makes it read as plain text until it is clicked.
-  if (!node.media && !node.content?.web && !node.content?.code && !isTextCard(node) && !isSticky(node) && !node.draft) {
+  if (!node.media && !node.content?.web && !node.content?.code && !isTextCard(node) && !node.draft) {
     if (theme?.glow) {
       ctx.strokeStyle = paint.color;
       ctx.globalAlpha = .14;
@@ -2291,7 +2301,7 @@ function drawNode({ node, width, height, shadow, shift }, paint, theme, liftable
     outlineNode('round', x, y, width, height, 3);
     ctx.stroke();
     ctx.restore();
-  } else if (active && (node.content?.web || node.media?.kind === 'image' || node.content?.code || isTextCard(node) || isSticky(node))) {
+  } else if (active && (node.content?.web || node.media?.kind === 'image' || node.content?.code || isTextCard(node))) {
     // Attachments paint selection on their own frames, at their displayed scale.
   } else if (active && !liftable) {
     const drift = theme?.rough === false ? 0 : roughness(node.id);
@@ -2499,7 +2509,7 @@ function draw() {
   const transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')';
   layer.style.transform = photoLayer.style.transform = transform;
   layoutPhotos();
-  positionStickyEditor();
+  positionTextFormat();
   const item = nodes.get(selected);
   drawResizeFrame();
   drawBranchDirection();
@@ -2896,8 +2906,9 @@ function positionNode(item, text) {
   element.style.letterSpacing = size.letterSpacing ?? '';
   setNodeFont(element, nodeFont(node));
   const paint = nodePaint(node);
+  if (isTextBox(node)) styleTextBox(element, node, size);
   const accent = cssInk(node.appearance?.color);
-  element.toggleAttribute('data-workbench-color', Boolean(accent) && !isShapeableNode(node) && !isInkNode(node));
+  element.toggleAttribute('data-workbench-color', Boolean(accent) && !isTextBox(node) && !isShapeableNode(node) && !isInkNode(node));
   const textColor = Boolean(accent) && paint.shape === 'plain' && isShapeableNode(node);
   const inverse = (selectedTheme() === themes.brutalist || selectedTheme() === themes.macintosh) && isShapeableNode(node) &&
     paint.fill === 'solid' && !['plain', 'underline'].includes(paint.shape) && !node.draft &&
@@ -2954,7 +2965,7 @@ function positionNode(item, text) {
 }
 
 function canHoldAttachments(node) {
-  return node && !node.media && !node.content?.web && !node.content?.code && !isSticky(node) && !isInkNode(node);
+  return node && !node.media && !node.content?.web && !node.content?.code && !isTextBox(node) && !isInkNode(node);
 }
 
 function collectedScale(value) {
@@ -3228,29 +3239,9 @@ function render() {
     item.node = node;
     element.classList.toggle('main', usesRootStyle(node));
     element.classList.toggle('draft', Boolean(node.draft) && !isTextCard(node));
-    element.classList.toggle('note-card', isTextCard(node));
+    element.classList.toggle('note-card', isTextCard(node) && !isTextBox(node));
     element.classList.toggle('ink-node', isInkNode(node));
-    element.classList.toggle('sticky-card', isSticky(node));
-    if (isSticky(node)) {
-      element.dataset.stickyColor = stickyColor(node);
-      element.removeAttribute('role');
-      if (!item.stickyBand) {
-        const band = document.createElement('button');
-        band.className = 'sticky-band';
-        band.type = 'button';
-        band.title = '展开便签';
-        band.setAttribute('aria-controls', 'sticky-editor');
-        item.stickyBand = band;
-      }
-      item.stickyBand.setAttribute('aria-label', '展开便签：' + (labelOf(node) || '空便签'));
-      item.stickyBand.setAttribute('aria-expanded', String(stickySession?.node.id === node.id));
-      if (item.stickyBand.parentNode !== element) element.replaceChildren(title, item.stickyBand);
-    } else if (item.stickyBand) {
-      delete element.dataset.stickyColor;
-      item.stickyBand.remove();
-      delete item.stickyBand;
-      element.setAttribute('role', 'button');
-    }
+    element.classList.toggle('text-box', isTextBox(node));
     element.classList.toggle('media', Boolean(node.media));
     element.classList.toggle('round-media', node.media?.kind === 'image' && node.media.shape === 'circle');
     element.classList.toggle('web-card', Boolean(node.content?.web));
@@ -3265,10 +3256,11 @@ function render() {
     element.setAttribute('aria-pressed', String(node.id === selected || multiple.has(node.id)));
     element.setAttribute('aria-label', labelOf(node));
     if (edit?.id !== node.id) {
-      title.textContent = isSticky(node) ? node.content.sticky.text.trim().slice(0, 210) : node.draft ? draftText(node) : labelOf(node);
+      if (isTextBox(node)) renderBoxContent(title, node.content.note, node.content.textBox.parts);
+      else title.textContent = node.draft ? draftText(node) : labelOf(node);
       if (node.media) renderMedia(item);
       else if (node.content?.web) renderWebCard(item);
-      else if (node.content?.code || isTextCard(node)) renderCodeCard(item);
+      else if (node.content?.code || (isTextCard(node) && !isTextBox(node))) renderCodeCard(item);
       else {
         if (title.parentNode !== element) element.replaceChildren(title);
         if (item.webContent) item.caption = item.webContent = item.webTools = null;
@@ -3286,7 +3278,10 @@ function render() {
         if (item.pageLink && item.pageLink.parentNode !== element) element.append(item.pageLink);
       }
     }
-    positionNode(item, edit?.id === node.id ? edit.input.value : undefined);
+    positionNode(item, edit?.id === node.id ? edit.text ?? edit.input.value : undefined);
+  }
+  if (workbenchMode === 'color' && Boolean(selectedTextBoxes().length) !== Boolean(workbenchPanel.querySelector('.box-dye-target'))) {
+    renderWorkbenchPanel();
   }
   updateBranchColumns();
   for (const edge of map.edges) if (edge.routeGuide === undefined) planConnectionGuide(edge);
@@ -3394,7 +3389,7 @@ function selectNode(id) {
 // so pressing the shortcut again is a no-op instead of toggling back.
 function codeAll(ids) {
   const targets = (ids ?? []).map(byId).filter(node =>
-    node && !node.media && !node.content?.web && !node.content?.code && !isSticky(node) && !isInkNode(node) && !photoOwner(node));
+    node && !node.media && !node.content?.web && !node.content?.code && !isTextBox(node) && !isInkNode(node) && !photoOwner(node));
   if (!targets.length) return false;
   for (const node of targets) {
     const content = { ...(node.content ?? {}) };
@@ -3768,135 +3763,303 @@ function installCodeIndent(input, update = () => {}) {
   });
 }
 
-const stickyEditor = $('sticky-editor'), stickyInput = $('sticky-input'), stickyConfirm = $('sticky-confirm');
-const stickyGrip = $('sticky-editor-grip');
-let stickyDrag = null;
+const boxPreview = $('text-box-preview');
+const textFormat = $('text-format');
+const boxProbe = document.createElement('div');
+boxProbe.className = 'text-box-probe';
+boxProbe.setAttribute('aria-hidden', 'true');
+board.append(boxProbe);
+let boxSizes = new WeakMap();
 
-function positionStickyEditor() {
-  if (!stickySession) return;
-  const { node, fresh } = stickySession;
-  const boardRect = board.getBoundingClientRect();
-  const x = boardRect.left + view.x + node.x * view.scale;
-  const y = boardRect.top + view.y + (node.y - (fresh ? 0 : measure(node).height / 2)) * view.scale;
-  const place = (element, left, top) => {
-    const { width, height } = element.getBoundingClientRect();
-    element.style.left = clamp(left(width), 10, Math.max(10, innerWidth - width - 10)) + 'px';
-    element.style.top = clamp(top(height), 10, Math.max(10, innerHeight - height - 10)) + 'px';
-  };
-  const { position } = stickySession;
-  place(stickyEditor, width => position?.left ?? x - width / 2,
-    height => position?.top ?? (fresh ? y + 8 : y - height - 16));
-  if (stickyConfirm.open) {
-    const rect = stickyEditor.getBoundingClientRect();
-    place(stickyConfirm, width => rect.left + (rect.width - width) / 2,
-      height => rect.top + (rect.height - height) / 2);
+function textOptions(node) {
+  return edit?.type === 'box' && edit.id === node.id ? edit.options : node.content.textBox;
+}
+
+// Measure the same wrapped lines in map units for the label, editor and edge routing.
+function measureTextBox(node, text) {
+  const options = textOptions(node);
+  const size = clamp(Number(options.size) || 20, 12, 72);
+  const font = (options.italic ? 'italic ' : '') + (options.bold ? '700 ' : '400 ') + size + 'px/1.5 Inter, Arial, "Noto Sans CJK SC", sans-serif';
+  const width = clamp(node.frameSize?.width || 320, 80, 2400);
+  let cached = boxSizes.get(node);
+  if (!cached || cached.font !== font || cached.width !== width || cached.text !== text || cached.parts !== options.parts) {
+    boxProbe.style.font = font;
+    boxProbe.style.width = width - 32 + 'px';
+    renderBoxContent(boxProbe, text, options.parts);
+    if (!options.parts && (!text || text.endsWith('\n'))) boxProbe.append('\u200b');
+    // Allow at least one glyph plus list indentation, even in a very narrow box.
+    const textWidth = Math.max(width - 32, boxProbe.scrollWidth);
+    boxProbe.style.width = textWidth + 'px';
+    cached = { width, font, text, textWidth, parts: options.parts,
+      height: Math.max(size * 1.5, Math.ceil(boxProbe.getBoundingClientRect().height)) };
+    boxSizes.set(node, cached);
   }
+  const { textWidth, height: textHeight } = cached;
+  return { width: textWidth + 32, height: Math.max(node.frameSize?.height || 0, textHeight + 28), textWidth, textHeight, font };
 }
 
-stickyGrip?.addEventListener('pointerdown', event => {
-  if (!stickySession || stickyDrag || event.button !== 0) return;
-  event.preventDefault();
-  const { left, top } = stickyEditor.getBoundingClientRect();
-  stickyDrag = { pointer: event.pointerId, x: event.clientX - left, y: event.clientY - top };
-  stickyGrip.setPointerCapture(event.pointerId);
-});
-function moveStickyEditor(event) {
-  if (!stickySession || event.pointerId !== stickyDrag?.pointer) return;
-  stickySession.position = { left: event.clientX - stickyDrag.x, top: event.clientY - stickyDrag.y };
-  positionStickyEditor();
+function styleTextBox(element, node, size) {
+  const options = textOptions(node);
+  element.style.font = size.font;
+  element.style.textAlign = options.align || 'left';
+  element.style.setProperty('--box-lines', size.textHeight + 'px');
+  element.style.setProperty('--box-border', cssInk(options.stroke) || '#767676');
+  element.style.setProperty('--box-ink', cssInk(options.ink) || '#292929');
+  element.classList.toggle('borderless', options.border === false);
+  element.classList.toggle('question', Boolean(options.question));
 }
-function endStickyDrag(event) {
-  if (event.pointerId === stickyDrag?.pointer) stickyDrag = null;
+
+function startTextDrag(event) {
+  cameraMotion = null;
+  drag = { id: event.pointerId, textBox: worldPoint(event) };
+  board.setPointerCapture(event.pointerId);
+  previewTextDrag(event);
 }
-window.addEventListener('pointermove', moveStickyEditor);
-window.addEventListener('pointerup', event => {
-  if (event.pointerId !== stickyDrag?.pointer) return;
-  if (stickySession.position) moveStickyEditor(event);
-  endStickyDrag(event);
-});
-window.addEventListener('pointercancel', endStickyDrag);
-stickyGrip?.addEventListener('lostpointercapture', endStickyDrag);
 
-function stickyChanged() { return stickySession && stickyInput.value !== stickySession.original; }
+function previewTextDrag(event) {
+  const start = drag.textBox, end = worldPoint(event);
+  const dx = end.x - start.x, dy = end.y - start.y;
+  drag.moved = Math.hypot(dx, dy) * view.scale >= 4;
+  const width = drag.moved ? clamp(Math.abs(dx), 80, 2400) : 320;
+  const height = drag.moved ? clamp(Math.abs(dy), 58, 2400) : 96;
+  const left = start.x - (drag.moved && dx < 0 ? width : 0);
+  const top = start.y - (drag.moved && dy < 0 ? height : 0);
+  boxPreview.hidden = !drag.moved;
+  Object.assign(boxPreview.style, {
+    left: view.x + left * view.scale + 'px', top: view.y + top * view.scale + 'px',
+    width: width * view.scale + 'px', height: height * view.scale + 'px',
+  });
+  boxPreview.textContent = Math.round(width) + ' × ' + Math.round(height);
+  return { x: left + width / 2, y: top + height / 2, frameSize: { width, height } };
+}
 
-function openSticky(node = null) {
-  if (stickySession) {
-    if (!stickyConfirm.open) stickyInput.focus({ preventScroll: true });
+function finishTextDrag(event, cancel) {
+  const frame = !cancel && previewTextDrag(event);
+  drag = null;
+  boxPreview.hidden = true;
+  preventClick = true;
+  if (board.hasPointerCapture(event.pointerId)) board.releasePointerCapture(event.pointerId);
+  if (cancel) return;
+  setWorkbenchMode('');
+  clearMultiple();
+  const node = { id: uid(), ...frame, title: '', color: 0, content: { note: '', textBox: {} } };
+  map.nodes.push(node);
+  selectNode(node.id);
+  editTextBox(node, true);
+}
+
+// Persist a small allowlist of formatting, never pasted or imported HTML.
+const boxTags = new Set(['DIV', 'BR', 'B', 'I', 'U', 'STRONG', 'EM', 'UL', 'OL', 'LI']);
+function readBoxContent(root) {
+  const parts = [];
+  for (const child of root.childNodes) {
+    if (child.nodeType === Node.TEXT_NODE) parts.push(child.data);
+    else if (boxTags.has(child.nodeName)) parts.push([child.nodeName, readBoxContent(child)]);
+    else if (child.nodeName === 'P') parts.push(['DIV', readBoxContent(child)]);
+    else if (child.nodeType === Node.ELEMENT_NODE) parts.push(...readBoxContent(child));
+  }
+  return parts;
+}
+
+// Browsers put a placeholder <br> in an empty editable line. Only the
+// block boundary counts as a newline in the searchable plain text.
+function boxPlainText(parts) {
+  let text = '', afterBlock = false;
+  for (const [index, part] of parts.entries()) {
+    if (typeof part === 'string') {
+      if (afterBlock) text += '\n';
+      text += part;
+      afterBlock = false;
+      continue;
+    }
+    const [tag, children] = part;
+    const block = ['DIV', 'LI', 'UL', 'OL'].includes(tag);
+    if (index && (block || afterBlock)) text += '\n';
+    if (tag === 'BR') {
+      if (index < parts.length - 1) text += '\n';
+    } else text += boxPlainText(children);
+    afterBlock = block;
+  }
+  return text;
+}
+
+function renderBoxContent(root, text, parts) {
+  root.replaceChildren();
+  if (!Array.isArray(parts)) {
+    root.textContent = text;
     return;
   }
-  finishEdit();
-  dismissCodePreview();
-  const fresh = !node;
-  if (fresh) {
-    const target = byId(selected);
-    const point = !pastePointer && target ? { x: target.x + 156, y: target.y + 78 } : pasteDestination().point;
-    const color = stickyColors[Math.floor(Math.random() * stickyColors.length)];
-    node = { id: uid(), ...point, title: '', color: 0, content: { sticky: { text: '', color } } };
+  for (const part of parts) {
+    if (typeof part === 'string') root.append(part);
+    else if (Array.isArray(part) && boxTags.has(part[0])) {
+      const el = document.createElement(part[0]);
+      renderBoxContent(el, '', part[1]);
+      root.append(el);
+    }
   }
-  stickySession = { node, fresh, original: node.content.sticky.text };
-  stickyEditor.dataset.stickyColor = stickyColor(node);
-  nodes.get(node.id)?.stickyBand?.setAttribute('aria-expanded', 'true');
-  stickyInput.value = stickySession.original;
-  stickyEditor.hidden = false;
-  positionStickyEditor();
-  stickyInput.focus({ preventScroll: true });
 }
 
-function finishSticky(save = false, restoreFocus = true) {
-  if (!stickySession) return;
-  const { node, fresh } = stickySession, text = stickyInput.value;
-  const changed = stickyChanged();
-  stickySession = null;
-  if (stickyDrag && stickyGrip.hasPointerCapture(stickyDrag.pointer)) stickyGrip.releasePointerCapture(stickyDrag.pointer);
-  stickyDrag = null;
-  nodes.get(node.id)?.stickyBand?.setAttribute('aria-expanded', 'false');
-  if (stickyConfirm.open) stickyConfirm.close();
-  stickyEditor.hidden = true;
-  if (save && changed && (!fresh || text.trim())) {
-    node.content.sticky.text = text;
-    node.title = text.trimStart().split('\n', 1)[0].slice(0, 46);
-    if (fresh) map.nodes.push(node);
-    clearMultiple();
-    selectNode(node.id);
+function selectBoxText(input, end) {
+  const range = document.createRange();
+  range.selectNodeContents(input);
+  if (end !== undefined) range.collapse(!end);
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+function followBoxCaret(input) {
+  const selection = window.getSelection();
+  if (!selection.isCollapsed || !selection.rangeCount || !input.contains(selection.anchorNode)) return;
+  const rect = selection.getRangeAt(0).getBoundingClientRect();
+  if (!rect.height) return;
+  const bounds = board.getBoundingClientRect();
+  const dx = Math.max(0, bounds.left + 20 - rect.left) - Math.max(0, rect.right - bounds.right + 20);
+  const dy = Math.max(0, bounds.top + 56 - rect.top) - Math.max(0, rect.bottom - bounds.bottom + 56);
+  if (dx || dy) {
+    cameraMotion = null;
+    view.x += dx;
+    view.y += dy;
+    draw();
+  }
+}
+
+function updateBoxInput(item) {
+  if (edit?.type !== 'box' || edit.id !== item.node.id) return;
+  const { input, options } = edit;
+  const parts = readBoxContent(input);
+  edit.text = boxPlainText(parts);
+  if (input.querySelector('b, i, strong, em, u, ol, ul')) options.parts = parts;
+  else delete options.parts;
+  reflowTextBox(item);
+}
+
+function editTextBox(node, freshBox = false) {
+  const item = nodes.get(node.id);
+  const input = document.createElement('div');
+  input.className = 'inline-source';
+  input.contentEditable = 'true';
+  input.setAttribute('role', 'textbox');
+  input.setAttribute('aria-multiline', 'true');
+  input.setAttribute('aria-label', '编辑文本框');
+  input.spellcheck = false;
+  if (!node.content.textBox.parts && node.content.note.includes('\n')) {
+    for (const line of node.content.note.split('\n')) {
+      const block = document.createElement('div');
+      block.append(line || document.createElement('br'));
+      input.append(block);
+    }
+  } else renderBoxContent(input, node.content.note, node.content.textBox.parts);
+  edit = { id: node.id, type: 'box', text: node.content.note, input, inline: true, freshBox,
+    options: { ...node.content.textBox }, originalX: node.x, originalY: node.y,
+    left: node.x - item.width / 2, top: node.y - item.height / 2 };
+  item.element.classList.add('editing');
+  item.element.replaceChildren(input);
+  input.addEventListener('input', () => updateBoxInput(item));
+  input.addEventListener('paste', event => {
+    event.preventDefault();
+    const text = event.clipboardData.getData('text/plain');
+    if (text) document.execCommand('insertText', false, text);
+  });
+  input.addEventListener('keydown', event => {
+    if (event.isComposing || event.key !== 'Tab' || !window.getSelection().anchorNode?.parentElement?.closest('li')) return;
+    event.preventDefault();
+    document.execCommand(event.shiftKey ? 'outdent' : 'indent');
+  });
+  input.addEventListener('blur', () => { if (edit?.input === input) finishEdit(); });
+  input.focus({ preventScroll: true });
+  selectBoxText(input);
+  draw();
+}
+
+function reflowTextBox(item) {
+  const { node } = item;
+  const editing = edit?.type === 'box' && edit.id === node.id;
+  const text = editing ? edit.text : node.content.note;
+  const top = editing ? edit.top : node.y - item.height / 2;
+  const left = editing ? edit.left : node.x - item.width / 2;
+  const { width, height } = measureTextBox(node, text);
+  node.x = left + width / 2;
+  node.y = top + height / 2;
+  positionNode(item, text);
+  draw();
+}
+
+function finishTextBox(node, { text, freshBox, options, originalX, originalY }, cancel) {
+  if (freshBox && (cancel || !text.trim())) removeNode(node.id);
+  else if (cancel) Object.assign(node, { x: originalX, y: originalY });
+  else {
+    node.content.note = text;
+    node.content.textBox = options;
+    node.title = text.trimStart().split('\n', 1)[0].slice(0, 46) || '文本框';
     persist();
-    render();
   }
-  if (restoreFocus) focusBoard();
+  render();
+  return !cancel;
 }
 
-function requestStickyClose() {
-  if (stickyChanged()) {
-    if (!stickyConfirm.open) stickyConfirm.showModal();
-    positionStickyEditor();
-    return false;
-  }
-  finishSticky(false, false);
-  return true;
-}
-
-$('sticky-save').addEventListener('click', () => finishSticky(true));
-$('sticky-confirm-save').addEventListener('click', () => finishSticky(true));
-$('sticky-discard').addEventListener('click', () => finishSticky());
-function cancelStickyClose() {
-  stickyConfirm.close();
-  stickyInput.focus({ preventScroll: true });
-}
-$('sticky-cancel').addEventListener('click', cancelStickyClose);
-stickyConfirm.addEventListener('cancel', event => {
-  event.preventDefault();
-  cancelStickyClose();
+window.addEventListener('pagehide', () => {
+  if (edit?.type === 'box') finishEdit();
 });
-document.addEventListener('pointerdown', event => {
-  if (!stickySession || stickyEditor.contains(event.target) || stickyConfirm.contains(event.target) || stickyConfirm.open ||
-      event.target.closest('[data-node]')?.dataset.node === stickySession.node.id) return;
-  if (requestStickyClose()) return;
-  event.preventDefault();
-  event.stopImmediatePropagation();
-}, true);
-window.addEventListener('beforeunload', event => {
-  if (!stickyChanged()) return;
-  event.preventDefault();
-  event.returnValue = true;
+
+function positionTextFormat() {
+  const item = nodes.get(selected);
+  textFormat.hidden = !isTextBox(item?.node) || item.element.hidden || Boolean(workbenchMode || selectionMode ||
+    multiple.size || drag?.moved || branchLink || (edit && edit.id !== selected));
+  if (textFormat.hidden) return;
+  const { node, width, height } = item;
+  const options = textOptions(node);
+  const size = options.size || 20;
+  $('text-size').textContent = size;
+  for (const button of textFormat.querySelectorAll('button')) {
+    const key = button.dataset.format;
+    if (edit?.type === 'box' && ['bold', 'italic', 'insertOrderedList', 'insertUnorderedList'].includes(key)) {
+      button.setAttribute('aria-pressed', String(document.queryCommandState(key)));
+      continue;
+    }
+    if (key === 'smaller' || key === 'larger') button.disabled = key === 'smaller' ? size <= 12 : size >= 72;
+    else button.setAttribute('aria-pressed', String(key === 'border' ? options.border !== false :
+      ['left', 'center', 'right'].includes(key) ? key === (options.align || 'left') : Boolean(options[key])));
+  }
+  const x = view.x + node.x * view.scale, y = view.y + node.y * view.scale;
+  const w = width * view.scale / 2, h = height * view.scale / 2;
+  if (x + w < 0 || x - w > viewport.width || y + h < 0 || y - h > viewport.height) {
+    textFormat.hidden = true;
+    return;
+  }
+  const top = y - h - textFormat.offsetHeight - 16;
+  textFormat.style.left = clamp(x - textFormat.offsetWidth / 2, 6, viewport.width - textFormat.offsetWidth - 6) + 'px';
+  textFormat.style.top = clamp(top >= 6 ? top : y + h + 16, 6, viewport.height - textFormat.offsetHeight - 6) + 'px';
+}
+
+document.addEventListener('selectionchange', () => {
+  if (edit?.type === 'box') {
+    followBoxCaret(edit.input);
+    positionTextFormat();
+  }
+});
+
+// Keep the caret and the editor's undo history alive while formatting.
+textFormat.addEventListener('pointerdown', event => event.preventDefault());
+textFormat.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  const key = button?.dataset.format;
+  const item = nodes.get(selected);
+  if (!key || !isTextBox(item?.node)) return;
+  const options = textOptions(item.node);
+  if (key === 'insertOrderedList' || key === 'insertUnorderedList' ||
+      ((key === 'bold' || key === 'italic') && edit?.type === 'box' && !window.getSelection().isCollapsed)) {
+    if (!edit) editTextBox(item.node);
+    document.execCommand(key);
+    updateBoxInput(item);
+    return;
+  }
+  if (key === 'larger' || key === 'smaller') options.size = clamp((options.size || 20) + (key === 'larger' ? 2 : -2), 12, 72);
+  else if (['left', 'center', 'right'].includes(key)) options.align = key;
+  else if (key === 'border') options.border = options.border === false;
+  else options[key] = !options[key];
+  reflowTextBox(item);
+  if (!edit) persist();
 });
 
 function startInlineSource(node, type, caretOffset = 0) {
@@ -3983,7 +4146,7 @@ codeContentObserver.observe(codePreviewHighlight.firstElementChild);
 function startTitle(node, draft = false, renameOnly = false, returnId) {
   const item = nodes.get(node.id);
   if (!item || edit || isInkNode(node)) return;
-  if (isSticky(node)) { openSticky(node); return; }
+  if (isTextBox(node)) { editTextBox(node); return; }
   if (node.content?.code) { startCode(node); return; }
   if (isTextCard(node)) { startInlineSource(node, 'text'); return; }
   if (node.media || node.content?.web) { startAttachmentTitle(item); return; }
@@ -4049,8 +4212,8 @@ function removeEdge(id) {
 
 function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
   if (!edit) return false;
-  const { id, input, draft, type, returnId, manuallyPlaced, inline, originalRows } = edit;
-  const value = input.value.trim();
+  const session = edit;
+  const { id, input, draft, type, returnId, manuallyPlaced, inline, originalRows } = session;
   const scroll = type === 'code' && !inline ? [input.scrollLeft, input.scrollTop] : null;
   edit = null;
   if (inline) input.remove();
@@ -4062,6 +4225,8 @@ function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
   const item = byId(id);
   if (!item) return false;
   nodes.get(id)?.element.classList.remove('editing');
+  if (type === 'box') return finishTextBox(item, session, cancel);
+  const value = input.value.trim();
   if (type === 'caption') {
     const attachment = item.media ?? item.content?.web;
     if (!attachment) return false;
@@ -4145,7 +4310,7 @@ function openDialog(id) {
   $(id).showModal();
 }
 
-const controls = '#node-resize-frame, .toolbar, #workbench, #map-tags, .comment-card, .crop-inline-stage, textarea, input, video, iframe, button';
+const controls = '[contenteditable], #text-format, #node-resize-frame, .toolbar, #workbench, #map-tags, .comment-card, .crop-inline-stage, textarea, input, video, iframe, button';
 
 function setNodeFont(element, font) {
   if (font) element.style.setProperty('--workbench-font', font);
@@ -4156,15 +4321,19 @@ function updateWorkbenchHeight() {
   workbench.style.setProperty('--workbench-tools-height', workbenchTools.offsetHeight + 'px');
 }
 
-function setWorkbenchOpen(open) {
+function setWorkbenchOpen(open, mode = lastWorkbenchMode) {
   workbenchTools.hidden = !open;
   if (open) updateWorkbenchHeight();
   workbenchToggle.setAttribute('aria-expanded', String(open));
   updateWorkbenchShortcut();
-  setWorkbenchMode(open ? lastWorkbenchMode : '');
+  setWorkbenchMode(open ? mode : '');
 }
 
 function updateWorkbenchShortcut() {
+  const textButton = workbenchTools.querySelector('[data-tool="text"]');
+  const shortcut = keyFor('sticky');
+  textButton.title = '拖动框选或单击添加文本框' + (shortcut ? '（' + shortcut + '）' : '');
+  textButton.setAttribute('aria-keyshortcuts', shortcut || '');
   const label = workbenchTools.hidden ? '展开画布工具' : '收起画布工具';
   const key = keyFor('workbench');
   workbenchToggle.setAttribute('aria-label', label);
@@ -4174,17 +4343,20 @@ function updateWorkbenchShortcut() {
 }
 
 function activeWorkbenchMode() {
+  if (workbenchMode === 'text') return 'text';
   if (workbenchMode === 'pen') return penActive ? 'pen' : '';
   return workbenchMode && workbenchChoices[workbenchMode] !== null ? workbenchMode : '';
 }
 
 function setWorkbenchMode(mode) {
+  if (drag?.textBox) endDrag({ pointerId: drag.id }, true);
   if (liveStroke) endStroke(null, true);
   if (shapeDrag) finishShapeDrag();
   if (branchLink?.workbench) cancelBranchLink();
   workbenchMode = mode;
   if (mode) {
-    if (mode !== lastWorkbenchMode) {
+    if (mode === 'color') boxDyeTarget = 'both';
+    if (mode !== 'text' && mode !== lastWorkbenchMode) {
       lastWorkbenchMode = mode;
       try { localStorage.setItem(WORKBENCH_MODE, mode); }
       catch { /* The active tool is still remembered while the page is open. */ }
@@ -4232,7 +4404,18 @@ function rememberWorkbenchArrow() {
   } catch { /* The current arrow still applies for this page. */ }
 }
 
+let boxDyeTarget = 'both';
+
+function selectedTextBoxes() {
+  const targets = multiple.size ? [...multiple].map(byId) : [byId(selected)];
+  return targets.every(isTextBox) ? targets : [];
+}
+
 function chooseWorkbenchValue(value) {
+  if (workbenchMode === 'color') {
+    const boxes = selectedTextBoxes();
+    if (boxes.length) applyWorkbenchStyle(boxes, value);
+  }
   if (workbenchMode === 'shape' || workbenchMode === 'arrow') {
     const changed = !branchLink && styleWorkbenchSelection(value);
     if (!changed && workbenchChoices[workbenchMode] === value) value = null;
@@ -4254,6 +4437,12 @@ function chooseWorkbenchValue(value) {
 }
 
 function workbenchPalette(mode) {
+  if (mode === 'color' && selectedTextBoxes().length) {
+    const target = workbenchGroup('染色范围', 'box-dye-target');
+    for (const [key, label] of [['ink', '文字'], ['stroke', '边框'], ['both', '同时']]) {
+      target.append(workbenchButton(label, key, boxDyeTarget, value => { boxDyeTarget = value; }));
+    }
+  }
   const colors = workbenchGroup(mode === 'pen' ? '笔色' : '染色颜色', 'workbench-colors');
   const theme = selectedTheme();
   let palette = workbenchColors;
@@ -4339,7 +4528,7 @@ function renderWorkbenchPanel() {
   const active = activeWorkbenchMode();
   if (active) board.dataset.workbench = active;
   else delete board.dataset.workbench;
-  workbenchPanel.hidden = !mode;
+  workbenchPanel.hidden = !mode || mode === 'text';
   workbenchPanel.dataset.tool = mode;
   workbenchPanel.replaceChildren();
   if (mode === 'pen') {
@@ -4445,6 +4634,20 @@ function applyWorkbenchStyle(targets, value = workbenchChoices[workbenchMode]) {
   for (const target of targets) {
     if (mode === 'arrow') {
       if (setWorkbenchArrow(target, value)) changed = true;
+      continue;
+    }
+    if (mode === 'color' && isTextBox(target)) {
+      const options = target.content.textBox;
+      for (const channel of ['ink', 'stroke']) {
+        if (boxDyeTarget !== 'both' && boxDyeTarget !== channel) continue;
+        if (options[channel] === value) continue;
+        options[channel] = value;
+        changed = true;
+      }
+      if (boxDyeTarget === 'stroke' && options.border === false) {
+        options.border = true;
+        changed = true;
+      }
       continue;
     }
     if ((mode === 'shape' && !isShapeableNode(target)) || target.appearance?.[mode] === value) continue;
@@ -4851,18 +5054,7 @@ function toggleSelection(id) {
 board.addEventListener('click', event => {
   if (preventClick || strokeBlocksClick) return;
   const mode = activeWorkbenchMode();
-  const band = event.target.closest('.sticky-band');
-  if (band && !mode && !branchLink && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
-    const node = byId(band.closest('[data-node]')?.dataset.node);
-    if (isSticky(node) && !stickySession) {
-      clearMultiple();
-      selectNode(node.id);
-      render();
-      openSticky(node);
-    }
-    return;
-  }
-  if (!band && event.target.closest(controls)) return;
+  if (event.target.closest(controls)) return;
   const id = pointerNodeId(event);
   if (mode === 'pen' && (event.ctrlKey || event.metaKey) && isInkNode(byId(id))) {
     toggleSelection(id);
@@ -4871,7 +5063,7 @@ board.addEventListener('click', event => {
   }
   if (isEmptyDraft(id)) return;
   if (mode) {
-    if (mode === 'pen') return;
+    if (mode === 'pen' || mode === 'text') return;
     if (mode === 'arrow') {
       const edge = !branchLink && !id && edgeById(event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event));
       if (branchLink?.workbench) return finishBranchLink(id, worldPoint(event));
@@ -4975,7 +5167,7 @@ board.addEventListener('dblclick', event => {
   if (id) {
     finishEdit(false, false, true);
     const node = byId(id);
-    if (!node || (isSticky(node) && (selectionMode || event.shiftKey || event.ctrlKey || event.metaKey))) return;
+    if (!node) return;
     if (photoOwner(node) && !node.content?.code) pulledPhoto = id;
     selectNode(id);
     if (node.draft) acceptDraft(node);
@@ -5004,6 +5196,7 @@ document.addEventListener('pointerdown', event => {
   focusBoard();
 }, true);
 document.addEventListener('contextmenu', event => {
+  if (edit?.type === 'box' && edit.input.contains(event.target)) return;
   const canceledDraft = draftCanceledByRightClick;
   draftCanceledByRightClick = false;
   if (canceledDraft || edit?.draft) {
@@ -5084,7 +5277,8 @@ function drawResizeFrame() {
   const resize = drag?.resize;
   const grip = resize && resize.item === item ? resize : resizeHover;
   resizeFrame.classList.toggle('ink-resize', isInkNode(item?.node));
-  const visible = item && !item.element.hidden && !item.element.dataset.imagePending && !isSticky(item.node) &&
+  resizeFrame.classList.toggle('text-resize', isTextBox(item?.node));
+  const visible = item && !item.element.hidden && !item.element.dataset.imagePending &&
     !(edit || multiple.size || selectionMode || branchLink || cropEdit || (drag?.moved && !resize));
   const attachment = item?.photoBounds;
   const activeAttachment = Boolean(visible && isAttachment && grip && !activeWorkbenchMode() &&
@@ -5191,6 +5385,11 @@ function resizeFromBorder(state, dx, dy) {
     const run = horizontal * width, rise = vertical * height;
     const factor = 1 + (run * dx + rise * dy) / (run * run + rise * rise);
     node.frameSize = { scale: clamp(inkScale({ frameSize: state.previous }) * factor, .15, 12) };
+  } else if (isTextBox(node)) {
+    node.frameSize = {
+      width: clamp(width + horizontal * dx, 80, 2400),
+      height: vertical ? clamp(height + vertical * dy, 48, 2400) : state.previous?.height ?? height,
+    };
   } else if (node.media) {
     const round = node.media.kind === 'image' && node.media.shape === 'circle';
     const ratio = round ? 1 : (height - videoDetailsHeight(node.media.info)) / width;
@@ -5214,8 +5413,8 @@ function resizeFromBorder(state, dx, dy) {
       ? Math.sqrt(xScale * yScale) : xScale * yScale), .4, 8);
   }
   const size = measure(node);
-  node.x = x + horizontal * (size.width - width) / 2;
-  node.y = y + vertical * (size.height - height) / 2;
+  node.x = x + (horizontal || (isTextBox(node) ? 1 : 0)) * (size.width - width) / 2;
+  node.y = y + (vertical || (isTextBox(node) ? 1 : 0)) * (size.height - height) / 2;
   positionNode(item);
   draw();
 }
@@ -5228,15 +5427,23 @@ board.addEventListener('pointerdown', event => {
   if (event.button !== 0 && event.button !== 1) return;
   if (branchLink || drag || edgeDrag) return;
   const mode = activeWorkbenchMode();
+  if (edit?.type === 'box' && event.target === nodes.get(edit.id)?.element) {
+    event.preventDefault();
+    const input = edit.input;
+    selectBoxText(input, event.clientY >= input.getBoundingClientRect().top);
+    preventClick = true;
+    return;
+  }
   const drawingTool = mode === 'pen';
   const selectingStroke = drawingTool && (event.ctrlKey || event.metaKey);
   const id = pointerNodeId(event);
   const stylingNode = id && mode === 'color';
   if (mode && mode !== 'shape' && !selectingStroke && !stylingNode && event.button === 0) {
-    if (event.target.closest(controls) && !event.target.closest('.sticky-band')) return;
+    if (event.target.closest(controls)) return;
     event.preventDefault();
     if (isEmptyDraft(id)) return;
     focusBoard();
+    if (mode === 'text') startTextDrag(event);
     if (drawingTool && !liveStroke) startStroke(event);
     return;
   }
@@ -5260,8 +5467,7 @@ board.addEventListener('pointerdown', event => {
     return;
   }
   const draftTitle = isEmptyDraft(id);
-  if (event.target.closest(controls) && !(draftTitle && event.target === edit.input) &&
-      !(event.target.closest('.sticky-band') && (selectionMode || event.shiftKey || event.ctrlKey || event.metaKey))) return;
+  if (event.target.closest(controls) && !(draftTitle && event.target === edit.input)) return;
   if (!mode && !draftTitle && event.button === 0 && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
     const edge = edgeById(event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event, id));
     const geometry = edge && edgeGeometry(edge);
@@ -5349,6 +5555,10 @@ function moveDrag(event) {
   if (drag?.id !== event.pointerId) return;
   const dx = event.clientX - drag.clientX;
   const dy = event.clientY - drag.clientY;
+  if (drag.textBox) {
+    previewTextDrag(event);
+    return;
+  }
   if (drag.resize) {
     if (!drag.moved && Math.hypot(dx, dy) < 2) return;
     drag.moved = true;
@@ -5422,7 +5632,7 @@ function moveDrag(event) {
       const lift = drag.owner && !drag.groupMove && position.node === node;
       position.node.x = lift ? cursor.x : position.x + dx / drag.scale;
       position.node.y = lift ? cursor.y : position.y + dy / drag.scale;
-      positionNode(nodes.get(position.node.id), edit?.id === position.node.id ? edit.input.value : undefined);
+      positionNode(nodes.get(position.node.id), edit?.id === position.node.id ? edit.text ?? edit.input.value : undefined);
     }
     const attachment = node.media?.kind === 'image' || Boolean(node.content?.code);
     drag.target = null;
@@ -5469,6 +5679,10 @@ function endDrag(event, cancel = false) {
     return;
   }
   if (drag?.id !== event.pointerId) return;
+  if (drag.textBox) {
+    finishTextDrag(event, cancel);
+    return;
+  }
   if (drag.resize) {
     const { item, previous, x, y, attachment } = drag.resize;
     const node = item.node;
@@ -5563,7 +5777,7 @@ board.addEventListener('lostpointercapture', event => {
 board.addEventListener('wheel', event => {
   if (event.target.closest(controls)) return;
   event.preventDefault();
-  if (liveStroke || drag?.moved || drag?.resize) return;
+  if (liveStroke || drag?.textBox || drag?.moved || drag?.resize) return;
   if (event.deltaY) dismissCodePreview();
   cameraMotion = null;
   const world = worldPoint(event);
@@ -5604,8 +5818,8 @@ function keyFor(action) {
 
 const keyGroups = [
   { title: '项目', actions: ['newMap', 'importProject', 'save', 'openFolder'] },
-  { title: '画布', actions: ['organize', 'fold', 'zen', 'workbench', 'branchLeft', 'branchRight', 'lasso'] },
-  { title: '节点', actions: ['edit', 'child', 'childLeft', 'childRight', 'sticky', 'toCode', 'parent', 'source', 'comment', 'search', 'findNode'] },
+  { title: '画布', actions: ['organize', 'fold', 'zen', 'workbench', 'sticky', 'branchLeft', 'branchRight', 'lasso'] },
+  { title: '节点', actions: ['edit', 'child', 'childLeft', 'childRight', 'toCode', 'parent', 'source', 'comment', 'search', 'findNode'] },
   { title: '编辑', actions: ['selectAll', 'copy', 'cut', 'paste', 'remove'] },
 ];
 function drawShortcuts() {
@@ -5869,7 +6083,7 @@ const actions = {
     syncSearchBar(true);
   },
   lasso: () => activateSelection('lasso', true),
-  sticky: () => openSticky(),
+  sticky: () => { setWorkbenchOpen(workbenchMode !== 'text', 'text'); focusBoard(); },
   toCode: () => codeAll(multiple.size ? [...multiple] : selected ? [selected] : []),
   copy: () => copyNodes(),
   cut: () => copyNodes(true),
@@ -5884,8 +6098,11 @@ const actions = {
 };
 
 document.addEventListener('keydown', event => {
-  if (drag?.resize) {
-    if (event.key === 'Escape') endDrag({ pointerId: drag.id }, true);
+  if (drag?.textBox || drag?.resize) {
+    if (event.key === 'Escape') {
+      if (drag.textBox) setWorkbenchOpen(false);
+      else endDrag({ pointerId: drag.id }, true);
+    }
     event.preventDefault();
     return;
   }
@@ -5920,16 +6137,6 @@ document.addEventListener('keydown', event => {
     trigger.focus();
     return;
   }
-  if (stickySession) {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
-      event.preventDefault();
-      finishSticky(true);
-    } else if (event.key === 'Escape' && !stickyConfirm.open) {
-      event.preventDefault();
-      requestStickyClose();
-    }
-    return;
-  }
   if (event.key === 'Escape' && !edit && workbenchToggle.getAttribute('aria-expanded') === 'true' &&
       !document.querySelector('dialog[open]')) {
     event.preventDefault();
@@ -5940,7 +6147,7 @@ document.addEventListener('keydown', event => {
     focusBoard();
     return;
   }
-  const emptyInput = edit?.input === event.target && !edit.input.value.trim();
+  const emptyInput = edit?.input === event.target && edit.type !== 'box' && !edit.input.value.trim();
   const emptyEnter = emptyInput && (event.key === 'Enter' || event.code === 'Enter' || event.code === 'NumpadEnter');
   const emptyBackspace = emptyInput && (event.key === 'Backspace' || event.code === 'Backspace');
   if (event.keyCode === 229 && !emptyEnter && !emptyBackspace) return;
@@ -5952,6 +6159,12 @@ document.addEventListener('keydown', event => {
       !document.body.classList.contains('shortcut-mode')) {
     event.preventDefault();
     if (!event.repeat) toggleWorkbench();
+    return;
+  }
+  if (combination === keyFor('sticky') && !edit && !drag && !event.target.closest('input, textarea, select, [contenteditable]') &&
+      !document.body.classList.contains('shortcut-mode')) {
+    event.preventDefault();
+    if (!event.repeat) actions.sticky();
     return;
   }
   if (workbench.contains(event.target)) return;
@@ -5983,7 +6196,7 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (edit?.input === event.target) {
-    if ((edit.type === 'code' || edit.type === 'text') && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+    if ((edit.type === 'code' || edit.type === 'text' || edit.type === 'box') && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       const inline = edit.inline;
       finishEdit(false);
@@ -7394,7 +7607,7 @@ $('workspace-file').addEventListener('change', async event => {
       delete project.groupId;
       for (const node of project.nodes) {
         if (node.media?.id) node.media.id = assets.get(node.media.id);
-        normalizeVideoNode(node);
+        normalizeSavedNode(node);
       }
       normalizePackEdges(project);
       normalizeStrokes(project);
@@ -9985,5 +10198,5 @@ if (viewport.width) fit();
 focusBoard();
 
 if (document.fonts) {
-  document.fonts.ready.then(() => { labelSizes = new WeakMap(); if (!edit && !drag) render(); });
+  document.fonts.ready.then(() => { labelSizes = new WeakMap(); boxSizes = new WeakMap(); if (!edit && !drag) render(); });
 }
