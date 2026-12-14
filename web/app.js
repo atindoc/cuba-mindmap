@@ -1296,7 +1296,7 @@ function updateBranchColumns() {
 
 function branchColumn(edge) {
   const group = branchColumns.get(edge);
-  if (group?.count > 1 && !edge.routeGuide?.points?.length) return group.side * group.near;
+  if (group?.count > 1) return group.side * group.near;
 }
 
 function branchRoute(from, to, column) {
@@ -1334,8 +1334,10 @@ function chooseRoute(edge, from, to) {
     const across = nx ? dy : dx, along = nx ? dx : dy;
     return profile.offset * across / Math.hypot(across, along);
   };
+  const sharedSide = branchColumns.get(edge);
   const ports = pairs.map(({ ap, bp, rank }) => ({
-    a: startCorner ?? port(from, ap[0], ap[1], to.node, false, useManual ? edge.startOffset ?? 0 : automaticOffset(ap)),
+    a: startCorner ?? port(from, ap[0], ap[1], to.node, false, useManual ? edge.startOffset ?? 0 :
+      sharedSide?.count > 1 && ap[0] === sharedSide.side ? 0 : automaticOffset(ap)),
     // Keep automatic side arrivals centered even on steep branches.
     b: endCorner ?? port(to, bp[0], bp[1], from.node, true,
       endPort ? edge.endOffset ?? 0 : bp[0] ? 0 : -automaticOffset(bp)),
@@ -1492,7 +1494,7 @@ function edgeGeometry(edge, preview = false) {
   const tipRadius = paint.noHead || paint.headSteps ? 0 : paint.width / 2;
   const source = routingFrame(from, fromScale), target = routingFrame(to, toScale, tipRadius);
   let route = outlineRoute(edge, source, target) ??
-    branchRoute(source, target, column) ?? chooseRoute(edge, source, target);
+    (edge.routeGuide?.points?.length ? null : branchRoute(source, target, column)) ?? chooseRoute(edge, source, target);
   // Never let a degenerate path interrupt the frame before cards are drawn.
   if (route && route.samples.length < 2) route = chooseRoute({}, from, to);
   let geometry = null;
@@ -2628,6 +2630,22 @@ function workbenchBranchTarget(id, point) {
   return item && canTargetBranch(item) ? item : null;
 }
 
+// Reuse the visible port, not its screen coordinates: the parent may lift,
+// scale or resize between the preview and the next render.
+function nearestBranchStart(from, side, point) {
+  let best = Infinity, anchor;
+  for (const edge of map.edges) {
+    if (edge.from !== from || edge.relation === 'call') continue;
+    const route = edgeGeometry(edge);
+    if (!route || route.nx * side <= 0 || Math.abs(route.nx) < Math.abs(route.ny)) continue;
+    const distance = Math.hypot(route.endX - point.x, route.endY - point.y);
+    if (distance >= best) continue;
+    best = distance;
+    anchor = route.startAnchor;
+  }
+  return { startPort: anchor ? [side, 0] : undefined, startOffset: anchor?.offset || undefined, startCorner: anchor?.corner };
+}
+
 function aimBranch(point, item = branchTarget(point)) {
   const origin = byId(branchLink.from);
   if (branchLink.workbench) branchLink.side = Math.sign((item?.node.x ?? point.x) - origin.x) || branchLink.side;
@@ -2635,6 +2653,7 @@ function aimBranch(point, item = branchTarget(point)) {
   const previous = branchLink.target === item?.node.id ? edge.endPort : null;
   branchLink.target = item?.node.id;
   branchLink.point = point;
+  Object.assign(edge, nearestBranchStart(origin.id, startSide, point));
   if (!item) {
     delete edge.to;
     return;
@@ -2667,7 +2686,8 @@ function finishBranchLink(id, point) {
     const position = branchDraftPlacement(parent, point, size, side);
     routeCache.delete(link.edge.id);
     branchLink = returningBranch = null;
-    createNode(position.x, position.y, { parent, placedSide: side, frameSize });
+    const start = nearestBranchStart(parent.id, side, point);
+    createNode(position.x, position.y, { parent, placedSide: side, frameSize, start });
     return;
   }
   id = item?.node.id;
@@ -2680,7 +2700,7 @@ function finishBranchLink(id, point) {
   if (link.target !== id) aimBranch(point, item);
   branchLink = null;
   routeCache.delete(link.edge.id);
-  const added = connect(link.from, id);
+  const added = connect(link.from, id, false, link.edge);
   if (added) {
     const { startPort, startPortPinned, endPort, endOffset, endCorner } = link.edge;
     Object.assign(added, { startSide: link.side, startPort, startPortPinned, endPort, endOffset, endCorner });
@@ -2746,7 +2766,8 @@ function drawBranchGuide(link, start) {
   }
   const { side, point } = link;
   const source = routingFrame(start, nodeFeedback.get(start)?.current ?? 1);
-  const a = port(source, side, 0, point, false, 0);
+  const a = cornerPort(source, link.edge.startCorner, false) ??
+    port(source, side, 0, point, false, link.edge.startOffset ?? 0);
   const metro = selectedTheme()?.routing === 'metro';
   const b = { ...point, nx: 0, ny: 0 };
   const route = metro ? metroDirect(a, b, []) : freeBranchRoute(a, b, side);
@@ -3335,11 +3356,21 @@ function newEdge(from) {
   return edge;
 }
 
-function connect(a, b, branch = false) {
+function connect(a, b, branch = false, start) {
   if (!a || !b || a === b || edgeBetween(a, b) || !byId(a) || !byId(b)) return null;
   const source = byId(a);
   const edge = { ...newEdge(a), to: b, label: '', ...(branch && { branch }),
     ...(source.branchSide && { startSide: source.branchSide }) };
+  const target = byId(b);
+  const side = Math.sign(target.x - source.x);
+  if (!start && side && nodes.has(a)) {
+    const tip = { x: target.x - side * layoutNode(target).width / 2, y: target.y };
+    if (side * (tip.x - source.x) >= nodes.get(a).width / 2 + 4) start = nearestBranchStart(a, side, tip);
+  }
+  if (start?.startPort) {
+    Object.assign(edge, { startPort: start.startPort,
+      startOffset: start.startOffset, startCorner: start.startCorner });
+  }
   map.edges.push(edge);
   return edge;
 }
@@ -3420,7 +3451,7 @@ function newNodeFrame(frameSize, shape = workbenchChoices.shape) {
 }
 
 function createNode(x, y, {
-  parent = null, returnId = parent?.id, placedSide = null, frameSize = siblingFrame(parent),
+  parent = null, returnId = parent?.id, placedSide = null, start, frameSize = siblingFrame(parent),
   shape = workbenchChoices.shape,
   color = nextNodeColor(parent, childNodes(parent).at(-1) ?? parent ?? map.nodes.at(-1)),
 } = {}) {
@@ -3428,7 +3459,7 @@ function createNode(x, y, {
   map.nodes.push(node);
   if (parent) {
     delete parent.folded;
-    const edge = connect(parent.id, node.id, true);
+    const edge = connect(parent.id, node.id, true, start);
     if (placedSide) Object.assign(edge, { startSide: placedSide, startPort: [placedSide, 0], startPortPinned: true });
   }
   selectNode(node.id);
