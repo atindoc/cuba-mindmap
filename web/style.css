@@ -152,6 +152,9 @@ body.shortcut-mode {
   width: 100%; max-width: 19px; aspect-ratio: 1; border-radius: 50%;
   scale: .9;
 }
+body[data-theme="macintosh"] #workbench-panel[data-tool="color"] .workbench-swatch i {
+  box-shadow: inset 0 0 0 1px #22222355;
+}
 .workbench-custom { position: relative; border-radius: 8px; cursor: pointer; }
 .workbench-custom::before { content: ""; background: var(--workbench-spectrum); }
 .workbench-custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
@@ -1604,7 +1607,7 @@ button[aria-busy="true"]::before {
   & #workbench { --workbench-spectrum: var(--neo-pink); }
   & #workbench-tools { padding: 4px; }
   & #workbench-panel { left: 124px; width: min(224px, calc(100vw - 144px)); }
-  & #workbench-panel .workbench-colors { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  & #workbench-panel[data-tool="pen"] .workbench-colors { grid-template-columns: repeat(7, minmax(0, 1fr)); }
   & #workbench :is(.workbench-swatch i, .workbench-color-icon), & #workbench .workbench-custom::before {
     border-radius: 0; border: var(--ui-border);
   }

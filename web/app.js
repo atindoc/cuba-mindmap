@@ -88,7 +88,10 @@ const themes = globalThis.cubaThemes ?? {};
 const neo = {
   ink: '#000000', paper: '#ffffff', pink: '#ff006e', lime: '#ccff00', cyan: '#00d9ff', orange: '#ff9500',
 };
-const neoFills = [neo.cyan, neo.orange, '#ff7655', '#b395ff', '#43efcf'];
+const neoNodeSwatches = [
+  ['电光青', neo.cyan], ['橙色', neo.orange], ['珊瑚橙', '#ff7655'], ['淡紫', '#b395ff'], ['薄荷青', '#43efcf'],
+];
+const neoFills = neoNodeSwatches.map(([, color]) => color);
 Object.assign(themes, {
   brutalist: {
     ...themes.brutalist, menuIcon: 'tiles', paper: '#eeede7', surface: neo.paper, text: neo.ink,
@@ -1572,7 +1575,7 @@ const workbenchColors = [
   ['墨黑', '#242527'], ['朱红', '#f02f38'], ['金黄', '#f7c928'],
   ['叶绿', '#2ccd73'], ['湖蓝', '#1ebdca'], ['群青', '#3484e0'], ['葡萄紫', '#b358ca'],
 ];
-const neoSwatches = [
+const neoPenSwatches = [
   ['墨黑', neo.ink], ['纯白', neo.paper], ['亮粉', neo.pink], ['酸柠绿', neo.lime],
   ['电光青', neo.cyan], ['橙色', neo.orange],
 ];
@@ -2896,7 +2899,7 @@ function positionNode(item, text) {
   const accent = cssInk(node.appearance?.color);
   element.toggleAttribute('data-workbench-color', Boolean(accent) && !isShapeableNode(node) && !isInkNode(node));
   const textColor = Boolean(accent) && paint.shape === 'plain' && isShapeableNode(node);
-  const inverse = selectedTheme() === themes.brutalist && isShapeableNode(node) &&
+  const inverse = (selectedTheme() === themes.brutalist || selectedTheme() === themes.macintosh) && isShapeableNode(node) &&
     paint.fill === 'solid' && !['plain', 'underline'].includes(paint.shape) && !node.draft &&
     accent && darkFill(accent);
   element.toggleAttribute('data-workbench-text-color', textColor);
@@ -4252,7 +4255,16 @@ function chooseWorkbenchValue(value) {
 
 function workbenchPalette(mode) {
   const colors = workbenchGroup(mode === 'pen' ? '笔色' : '染色颜色', 'workbench-colors');
-  const palette = selectedTheme() === themes.brutalist ? neoSwatches : workbenchColors;
+  const theme = selectedTheme();
+  let palette = workbenchColors;
+  if (theme === themes.brutalist) {
+    palette = mode === 'pen' ? neoPenSwatches : [...neoNodeSwatches, ['墨黑', neo.ink], ['纯白', neo.paper]];
+  } else if (mode === 'color' && theme === themes.macintosh) {
+    palette = [
+      ['墨黑', theme.ink[0]], ['炭灰', theme.ink[1]], ['深灰', theme.ink[3]], ['石墨灰', theme.ink[2]],
+      ['银灰', theme.texture], ['浅灰', theme.fill[1]], ['纸白', theme.fill[0]],
+    ];
+  }
   for (const [name, color] of palette) {
     const swatch = workbenchButton('', color, workbenchChoices[mode], chooseWorkbenchValue);
     swatch.className = 'workbench-swatch';
