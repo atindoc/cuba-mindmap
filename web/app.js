@@ -292,7 +292,8 @@ const leafParents = new Map();
 function projectState(captureView = false) {
   const draft = edit?.draft ? edit.id : null;
   const maps = draft ? workspace.maps.map(item => item.id === map.id ? {
-    ...item, nodes: item.nodes.filter(node => node.id !== draft),
+    ...item, nodes: item.nodes.filter(node => node.id !== draft).map(node =>
+      edit.originalRows?.has(node.id) ? { ...node, y: edit.originalRows.get(node.id) } : node),
     edges: item.edges.filter(edge => edge.from !== draft && edge.to !== draft),
   } : item) : workspace.maps;
   const state = { maps: JSON.stringify(maps),
@@ -3188,6 +3189,45 @@ function childNodeSlot(parent, siblings, size, boxes, side) {
   });
 }
 
+// Reserve the last row for the new draft before searching for a gap in another column.
+function liftSiblingColumn(parent, siblings, last, size) {
+  if (!last || Math.abs(last.x - parent.x) < 24) return null;
+  const anchor = layoutNode(last);
+  const side = Math.sign(last.x - parent.x);
+  const near = node => node.x - side * layoutNode(node).width / 2;
+  const edge = near(last);
+  const column = siblings.filter(node => (node.x - parent.x) * side >= 24 &&
+    (Math.abs(node.x - last.x) <= 28 || Math.abs(near(node) - edge) <= 28));
+  if (!column.length || column.some(node => node.y > last.y)) return null;
+
+  const step = (anchor.height + size.height) / 2 + anchor.caption + 32;
+  const x = edge + side * size.width / 2;
+  const slot = { left: x - size.width / 2, right: x + size.width / 2,
+    top: last.y - size.height / 2, bottom: last.y + size.height / 2 };
+  const overlaps = (a, b, dy) => a.left < b.right + 18 && a.right > b.left - 18 &&
+    a.top + dy < b.bottom + 18 && a.bottom + dy > b.top - 18;
+  const descendants = foldedDescendants(column);
+  if (descendants.has(parent.id)) return null;
+  const moving = new Set(column);
+  for (const node of map.nodes) if (descendants.has(node.id) && !photoOwner(node)) moving.add(node);
+  const fixed = nodeObstacles(moving);
+  // Once a column extends below its parent, keep the typing row steady.
+  const growingDown = last.y > parent.y || (column.length > 1 && last.y === parent.y);
+  if (!growingDown && !fixed.some(box => overlaps(slot, box, step))) return null;
+  if (fixed.some(box => overlaps(slot, box, 0))) return null;
+  for (const node of map.nodes) {
+    if (!moving.has(node) && !moving.has(photoOwner(node))) continue;
+    const box = nodeObstacle(node);
+    if (box && (overlaps(box, slot, -step) || fixed.some(other => overlaps(box, other, -step)))) return null;
+  }
+  const originalRows = new Map();
+  for (const node of moving) {
+    originalRows.set(node.id, node.y);
+    node.y -= step;
+  }
+  return { x, y: anchor.y, originalRows };
+}
+
 function addRelative(child) {
   const previous = byId(selected);
   if (!previous) {
@@ -3197,18 +3237,26 @@ function addRelative(child) {
   const parent = child ? previous : branchParent(previous);
   const frameSize = siblingFrame(parent, child ? null : previous);
   const size = measure(newNodeFrame(frameSize), '');
+  const siblings = childNodes(parent).filter(node => !photoOwner(node));
+  const direction = child && childDirection(parent, siblings);
+  const last = child ? siblings.findLast(node => (node.x - parent.x) * direction >= 24) : previous;
+  const lifted = parent && liftSiblingColumn(parent, siblings, last, size);
+  if (lifted) {
+    createNode(lifted.x, lifted.y, { parent, returnId: previous.id, frameSize });
+    edit.originalRows = lifted.originalRows;
+    return;
+  }
   const boxes = nodeObstacles();
   let position;
   if (child) {
-    const siblings = childNodes(previous).filter(node => !photoOwner(node));
-    position = childNodeSlot(layoutNode(previous), siblings.map(layoutNode), size, boxes, childDirection(previous, siblings));
+    position = childNodeSlot(layoutNode(previous), siblings.map(layoutNode), size, boxes, direction);
   } else {
     const anchor = layoutNode(previous);
     const preferred = { x: anchor.x, y: anchor.y + (anchor.height + size.height) / 2 + anchor.caption + 32 };
     position = openNodeSlot(preferred, size, boxes);
   }
   if (parent && !child) {
-    const side = Math.sign(position.x - parent.x) || childDirection(parent, childNodes(parent));
+    const side = Math.sign(position.x - parent.x) || childDirection(parent, siblings);
     const tip = { x: position.x - side * (size.width / 2 + 4), y: position.y };
     position = branchDraftPlacement(parent, tip, size, side, boxes);
   }
@@ -3543,7 +3591,7 @@ function removeEdge(id) {
 
 function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
   if (!edit) return false;
-  const { id, input, draft, type, returnId, manuallyPlaced, inline } = edit;
+  const { id, input, draft, type, returnId, manuallyPlaced, inline, originalRows } = edit;
   const value = input.value.trim();
   const scroll = type === 'code' && !inline ? [input.scrollLeft, input.scrollTop] : null;
   edit = null;
@@ -3598,6 +3646,9 @@ function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
     return !cancel;
   }
   if ((draft && (cancel || !value)) || (removeEmpty && !cancel && !value)) {
+    if (originalRows) {
+      for (const node of map.nodes) if (originalRows.has(node.id)) node.y = originalRows.get(node.id);
+    }
     const returnTo = byId(returnId) ?? branchParent(item);
     const wasSelected = selected === id;
     removeNode(id);
