@@ -1004,6 +1004,8 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   --editor-selection: #5577bb36;
   color-scheme: light;
   border-color: rgb(255 255 255 / .65);
+}
+#code-preview[data-code-theme="glass"], #board .map-node.text-box.box-summary {
   background: rgb(244 247 250 / .8);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
@@ -1199,17 +1201,17 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
 }
 .text-box-probe { position: absolute; visibility: hidden; pointer-events: none; top: 0; left: 0; }
 #board .map-node.text-box {
-  display: grid; place-items: center; padding: 11px 13px;
+  display: grid; place-items: start center; padding: 11px 13px;
   background: white; border: 3px solid transparent; border-radius: 7px;
   grid-template-columns: minmax(0, 1fr);
   color: var(--box-ink); text-shadow: none;
 }
-#board .map-node.text-box:not(.borderless)::before {
+#board .map-node.text-box:not(.borderless, .box-summary)::before {
   content: ""; position: absolute; inset: -3px; pointer-events: none;
   background: var(--box-border);
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100%25' height='100%25'%3E%3Crect x='1.5' y='1.5' style='width:calc(100%25 - 3px);height:calc(100%25 - 3px)' rx='5' fill='none' stroke='black' stroke-width='3' stroke-dasharray='11 8' stroke-linecap='round'/%3E%3C/svg%3E") center/100% 100% no-repeat;
 }
-#board .map-node.text-box.borderless {
+#board .map-node.text-box.borderless:not(.box-summary) {
   background: transparent;
 }
 #board .map-node.text-box > :is(span, .inline-source) {
@@ -1223,10 +1225,10 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
   -webkit-text-stroke: 6px white; paint-order: stroke fill; filter: drop-shadow(0 1px 1px #0004);
 }
 #board .map-node.text-box:is([aria-pressed="true"], .editing) {
-  outline: 1.5px solid #1687ee; outline-offset: 1px;
+  outline: 1.5px solid var(--text-focus, #1687ee); outline-offset: 1px;
 }
 #node-resize-frame.text-resize :is([data-side="nw"], [data-side="se"], [data-side="ne"], [data-side="sw"]) {
-  background: white; border: 1.5px solid #1687ee;
+  background: white; border: 1.5px solid var(--text-focus, #1687ee);
 }
 #text-box-preview {
   position: absolute; z-index: 5; pointer-events: none; background: #2498ff0d;
@@ -1252,6 +1254,90 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
 #board :is(.text-box, .text-box-probe) :is(ul, ol) { margin: 0; padding-inline-start: 1.5em; }
 #board :is(.text-box, .text-box-probe) p { margin: 0; }
 #text-format [data-format="italic"] { font-family: Georgia, serif; font-weight: 600; }
+/* The full editor follows the canvas theme. Only the compact preview uses glass. */
+#board .text-box .box-toggle {
+  position: absolute; bottom: -27px; right: 10px; z-index: 1;
+  display: flex; gap: 3px; align-items: center; justify-content: center;
+  padding: 0 6px; height: 24px; border: 1px solid var(--theme-accent);
+  border-radius: 0 0 6px 6px; font: 600 12px/1.2 var(--theme-font);
+  background: white; color: var(--theme-ink); letter-spacing: normal;
+}
+.box-toggle svg { width: 14px; height: 14px; stroke-width: 2.4; }
+#board .text-box .box-toggle:is(:hover, :focus-visible) { background: var(--menu-hover); }
+#board .text-box.borderless:not(.box-summary) .box-toggle { border-radius: 5px; bottom: -23px; }
+@media (hover: hover) {
+  #board .text-box.borderless:not(.box-summary, :hover, :focus-within, [aria-pressed="true"]) .box-toggle {
+    opacity: 0; pointer-events: none;
+  }
+}
+#board:is([data-theme="brutalist"], [data-theme="macintosh"]) {
+  & .text-box:not(.box-summary, .borderless) {
+    border-radius: 0; box-shadow: var(--ui-key-shadow);
+  }
+  & .text-box:not(.box-summary, .borderless)::before {
+    border: 2px dashed var(--box-border); mask: none; background: none;
+  }
+  & .text-box:not(.box-summary) .box-toggle {
+    border: var(--ui-border); border-radius: 0; background: var(--ui-action);
+    box-shadow: var(--ui-key-shadow); color: var(--ink);
+  }
+  & #text-format {
+    border: var(--ui-border); border-radius: 0; box-shadow: var(--ui-shadow);
+    background: var(--ui-face); color: var(--ink); font-family: var(--theme-font);
+  }
+  & #text-format button { border-radius: 0; }
+  & #text-format button:is(:hover, [aria-pressed="true"]), & .text-box:not(.box-summary) .box-toggle:hover {
+    color: var(--ui-active-text); background: var(--ui-active);
+  }
+}
+#board[data-theme="brutalist"] {
+  --text-focus: var(--neo-pink);
+  & #text-format button[aria-pressed="true"] { background: var(--neo-cyan); }
+  & #text-format svg { stroke-width: 2.4; }
+  & #text-format [data-format="question"] { color: #000; background: var(--neo-orange); }
+}
+#board[data-theme="macintosh"] {
+  --text-focus: var(--ink);
+  & .text-box:not(.box-summary, .borderless)::before { border-width: 1px; }
+  & #text-format [data-format="question"]:not(:hover, [aria-pressed="true"]) { color: var(--ink); }
+}
+#board[data-theme="graffiti"] {
+  --text-focus: var(--theme-selection);
+  & .text-box:not(.box-summary, .borderless), & #text-format, & .text-box:not(.box-summary) .box-toggle {
+    border-radius: 11px 24px 13px 18px / 18px 9px 21px 10px;
+    background: #fffef9; box-shadow: 2px 3px #37313d;
+  }
+  & .text-box:not(.box-summary, .borderless)::before {
+    mask: none; background: none; border: 2px dashed var(--box-border); border-radius: inherit;
+  }
+  & #text-format { border: 2px solid var(--ink); font-family: var(--theme-font); }
+  & #text-format button:is(:hover, [aria-pressed="true"]) { background: #ffe982; color: var(--ink); }
+}
+#board[data-theme="metro"] {
+  --text-focus: #2873af;
+  & #text-format { border-radius: 6px; border-color: #2873af; color: var(--theme-ink); }
+  & #text-format button[aria-pressed="true"] { background: #2873af; color: white; }
+  & .text-box:not(.box-summary) .box-toggle { background: #2873af; color: white; border-color: #2873af; }
+}
+#board .map-node.text-box.box-summary {
+  display: grid; align-items: center; padding: 8px 72px 8px 15px;
+  border: 1px solid rgb(255 255 255 / .65); border-radius: 12px;
+  font: 15px/1.4 Inter, "Noto Sans CJK SC", sans-serif;
+}
+#board .text-box.box-summary > span { min-width: 0; }
+.box-summary :is(strong, small) {
+  display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+}
+.box-summary strong { color: #17181d; font: 700 17px/24px Georgia, "Noto Serif CJK SC", serif; }
+.box-summary small { margin-top: 4px; font: 400 14px/20px Inter, "Noto Sans CJK SC", sans-serif; color: #585f73; }
+#board .text-box.box-summary .box-toggle {
+  top: 50%; bottom: auto; translate: 0 -50%; height: 28px;
+  color: #374563; background: #ffffff85; border: 1px solid #ffffffab; border-radius: 7px;
+  font-family: Inter, "Noto Sans CJK SC", sans-serif;
+}
+#board .text-box.box-summary .box-toggle:hover { background: white; }
+.box-summary .box-toggle svg { transform: rotate(180deg); }
+
 /* Graffiti — pencil on warm paper */
 @font-face {
   font-family: "Patrick Hand";
