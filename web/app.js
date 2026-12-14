@@ -3589,7 +3589,7 @@ function liftSiblingColumn(parent, siblings, last, size) {
     originalRows.set(node.id, node.y);
     node.y -= lift;
   }
-  return { x, y, originalRows, lift, keepRow: column.length >= 4 };
+  return { x, y, originalRows };
 }
 
 function addRelative(child, placedSide = null) {
@@ -3609,11 +3609,6 @@ function addRelative(child, placedSide = null) {
   if (lifted) {
     createNode(lifted.x, lifted.y, { parent, returnId: previous.id, frameSize, placedSide });
     edit.originalRows = lifted.originalRows;
-    // Edge scrolling takes priority. Let a previous nudge finish during fast entry.
-    if (lifted.keepRow && !cameraMotion && !reducedMotion.matches) {
-      const nudge = Math.min(14, lifted.lift * view.scale * .14, viewport.height * .025);
-      moveCamera(view.x, view.y, 460, nudge);
-    }
     return;
   }
   const boxes = nodeObstacles();
@@ -3907,7 +3902,7 @@ function startTitle(node, draft = false, renameOnly = false, returnId) {
   input.value = node.title;
   input.spellcheck = false;
   edit = { id: node.id, type: 'node', input, draft, renameOnly, returnId };
-  if (draft && !cameraMotion?.nudge) cameraMotion = null;
+  if (draft) cameraMotion = null;
   item.element.classList.add('editing');
   item.element.replaceChildren(input);
   const resize = () => {
@@ -4030,7 +4025,7 @@ function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
     }
     render();
     if (wasSelected && returnTo && !pointer) {
-      if (!cameraMotion?.nudge) cameraMotion = null;
+      cameraMotion = null;
       ensureVisible(returnTo, true);
     }
     return false;
@@ -7652,12 +7647,12 @@ function blogTags(node, refresh) {
   return bar;
 }
 
-function moveCamera(x, y, duration, nudge = 0) {
+function moveCamera(x, y, duration) {
   if (cameraMotion && Math.hypot(cameraMotion.x - x, cameraMotion.y - y) < 1) return;
   const origin = { x: view.x, y: view.y };
-  const motion = { x, y, nudge };
+  const motion = { x, y };
   cameraMotion = motion;
-  if (reducedMotion.matches || (!nudge && Math.hypot(x - origin.x, y - origin.y) < 1)) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || Math.hypot(x - origin.x, y - origin.y) < 1) {
     cameraMotion = null;
     Object.assign(view, { x, y });
     draw();
@@ -7669,9 +7664,7 @@ function moveCamera(x, y, duration, nudge = 0) {
     const t = clamp((now - start) / duration, 0, 1);
     const amount = t * t * (3 - 2 * t);
     view.x = origin.x + (x - origin.x) * amount;
-    // Ease down first, then settle more slowly without accumulating a scroll offset.
-    const phase = t < .35 ? t / .35 : (1 - t) / .65;
-    view.y = origin.y + (y - origin.y) * amount + nudge * phase ** 2 * (3 - 2 * phase);
+    view.y = origin.y + (y - origin.y) * amount;
     draw();
     if (t < 1) requestAnimationFrame(tick);
     else cameraMotion = null;
