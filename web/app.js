@@ -89,7 +89,7 @@ const neo = {
   ink: '#000000', paper: '#ffffff', pink: '#ff006e', lime: '#ccff00', cyan: '#00d9ff', orange: '#ff9500',
 };
 const neoNodeSwatches = [
-  ['电光青', neo.cyan], ['橙色', neo.orange], ['珊瑚橙', '#ff7655'], ['淡紫', '#b395ff'], ['薄荷青', '#43efcf'],
+  ['电光青', neo.cyan], ['橙色', neo.orange], ['亮黄', '#ffdf00'], ['淡紫', '#b395ff'], ['薄荷青', '#43efcf'],
 ];
 const neoFills = neoNodeSwatches.map(([, color]) => color);
 Object.assign(themes, {
