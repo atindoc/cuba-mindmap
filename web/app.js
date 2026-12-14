@@ -271,6 +271,8 @@ function clearMultiple() {
 let selectionMode = false;
 let menuSelection = false;
 let focusRoots = new Set();
+// Each Zen session shares an immutable entry snapshot with its undo records.
+let focusExisting = new Set();
 let visibleNodes = null;
 const SELECTION_TOOL = 'cuba.selection.tool';
 let selectionTool = 'lasso';
@@ -306,7 +308,7 @@ function projectState(captureView = false) {
     edges: item.edges.filter(edge => edge.from !== draft && edge.to !== draft),
   } : item) : workspace.maps;
   const state = { maps: JSON.stringify(maps),
-    current: workspace.current, focusRoots: [...focusRoots].filter(id => byId(id)) };
+    current: workspace.current, focusExisting, focusRoots: [...focusRoots].filter(id => byId(id)) };
   if (captureView) {
     state.camera = currentCamera();
     state.multiple = [...multiple];
@@ -338,6 +340,7 @@ function replay(redo = false) {
   workspace.current = previous.current;
   map = workspace.maps.find(item => item.id === previous.current) ?? workspace.maps[0];
   focusRoots = new Set(previous.focusRoots);
+  focusExisting = previous.focusExisting;
   selected = byId(previous.camera?.selected)?.id ?? null;
   activeEdge = clickAnchor = null;
   clearMultiple();
@@ -1343,7 +1346,8 @@ function routingFrame(item, scale, tipRadius = 0) {
 function edgeGeometry(edge, preview = false) {
   if (map.focusCalls && edge.relation === 'call' && edge.from !== selected &&
       edge.to !== selected && edge.id !== activeEdge) return null;
-  if (!isVisible(edge.from) || !isVisible(edge.to) || (!preview && focusRoots.has(edge.to) && !focusRoots.has(edge.from))) return null;
+  if (!isVisible(edge.from) || !isVisible(edge.to)) return null;
+  if (!preview && focusRoots.has(edge.to) && focusExisting.has(edge.from) && !focusRoots.has(edge.from)) return null;
   const from = nodes.get(edge.from), to = nodes.get(edge.to);
   if (!from || !to || photoOwner(from.node) || photoOwner(to.node)) return null;
   const fromScale = nodeFeedback.get(from)?.current ?? 1;
@@ -2919,6 +2923,10 @@ function updateFocusView() {
       for (const child of outgoing.get(id) ?? []) {
         if (!hidden.has(child) && !photoOwner(byId(child))) next.add(child);
       }
+    }
+    // New work stays visible even after deselection or disconnection.
+    for (const { id } of map.nodes) {
+      if (!focusExisting.has(id) && !hidden.has(id)) next.add(id);
     }
     for (const id of [selected, ...multiple]) {
       const node = byId(id);
@@ -5995,6 +6003,14 @@ function toggleBranches(ids = selectedRoots()) {
   focusBoard();
 }
 
+function setFocusRoots(roots, additions = []) {
+  focusRoots = roots;
+  focusExisting = new Set(roots.size ? map.nodes.map(node => node.id) : []);
+  for (const id of additions) focusExisting.delete(id);
+  historyBaseline.focusRoots = [...roots];
+  historyBaseline.focusExisting = focusExisting;
+}
+
 function toggleZenMode() {
   finishEdit();
   const next = selectedRoots();
@@ -6002,8 +6018,7 @@ function toggleZenMode() {
   if (next.size === focusRoots.size && [...next].every(id => focusRoots.has(id))) next.clear();
   if (next.size || focusRoots.size) {
     recordHistory(projectState(true));
-    focusRoots = next;
-    historyBaseline.focusRoots = [...next];
+    setFocusRoots(next);
   }
   closeMenus();
   setSelectionMode(false);
@@ -6023,6 +6038,7 @@ function switchMap(next, changed = false) {
   branchLink = returningBranch = null;
   pulledPhoto = null;
   focusRoots.clear();
+  focusExisting = new Set();
   map = next;
   workspace.current = map.id;
   selected = activeEdge = clickAnchor = null;
@@ -6636,6 +6652,7 @@ function currentCamera() {
     x: (viewport.width / 2 - view.x) / view.scale,
     y: (viewport.height / 2 - view.y) / view.scale,
     scale: view.scale, selected, zen: focusRoots.size > 0, zenNode: focusRoots.values().next().value, zenNodes: [...focusRoots],
+    zenAdditions: focusRoots.size ? map.nodes.filter(node => !focusExisting.has(node.id)).map(node => node.id) : [],
   };
 }
 function restoreCameraPosition({ x, y, scale }) {
@@ -7106,8 +7123,8 @@ $('workspace-file').addEventListener('change', async event => {
       const selection = byId(camera.selected);
       const target = byId(camera.zenNode) ?? photoOwner(selection) ?? selection ?? defaultMapNode();
       const roots = Array.isArray(camera.zenNodes) ? camera.zenNodes : [target?.id];
-      focusRoots = new Set(camera.zen === true ? roots.filter(id => byId(id)) : []);
-      historyBaseline.focusRoots = [...focusRoots];
+      setFocusRoots(new Set(camera.zen === true ? roots.filter(id => byId(id)) : []),
+        Array.isArray(camera.zenAdditions) ? camera.zenAdditions : []);
       selected = selection?.id ?? null;
       restoreCameraPosition(camera);
       render();
