@@ -6141,12 +6141,15 @@ function organizeMap() {
     for (let id = from; id && !fixed.has(id); id = parentOf(id)) fixed.add(id);
   }
   const childIds = new Set(outgoing.get(center.id));
-  const direct = map.nodes.filter(node => childIds.has(node.id) && !fixed.has(node.id) && !photoOwner(node) &&
+  const direct = map.nodes.filter(node => childIds.has(node.id) && isVisible(node.id) && !fixed.has(node.id) && !photoOwner(node) &&
     (!region || multiple.has(node.id)));
   const parentBox = nodeObstacle(center);
   if (!direct.length || !parentBox) return;
 
-  const obstacles = nodeObstacles(new Set(direct));
+  // Invisible cards must neither block a column nor limit its distance from the parent.
+  const excluded = new Set(direct);
+  for (const node of map.nodes) if (!isVisible(node.id)) excluded.add(node);
+  const obstacles = nodeObstacles(excluded);
   const cards = new Map(direct.map(node => {
     const box = nodeObstacle(node);
     return [node, { node, box, footprint: { ...box } }];
@@ -6189,7 +6192,7 @@ function organizeMap() {
     let maximum = parentEdge + 160;
     for (const { node, box } of stack) {
       for (const id of outgoing.get(node.id) ?? []) {
-        if (childIds.has(id) || fixed.has(id) || parentOf(id) !== node.id) continue;
+        if (!isVisible(id) || childIds.has(id) || fixed.has(id) || parentOf(id) !== node.id) continue;
         const grandchild = byId(id);
         if (!grandchild || photoOwner(grandchild) || side * (grandchild.x - center.x) <= 0) continue;
         const edge = side * nodeObstacle(grandchild)[near];
