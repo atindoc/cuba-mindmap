@@ -1237,6 +1237,59 @@ function validPort(side, offset) {
     Math.abs(side[0]) + Math.abs(side[1]) === 1 && (offset == null || Number.isFinite(offset));
 }
 
+// Siblings share the same horizontal progression up to the nearest card.
+// This keeps their vertical order even when titles have different widths.
+const branchColumns = new Map();
+function updateBranchColumns() {
+  branchColumns.clear();
+  if (selectedTheme()?.routing === 'metro') return;
+  const groups = new Map();
+  for (const edge of map.edges) {
+    if (edge.relation === 'call' || edge.startCorner || edge.startOffset != null ||
+        edge.endPort || edge.endCorner || !isVisible(edge.from) || !isVisible(edge.to)) continue;
+    const from = nodes.get(edge.from), to = nodes.get(edge.to);
+    if (!from || !to || photoOwner(from.node) || photoOwner(to.node)) continue;
+    const dx = to.node.x - from.node.x, side = Math.sign(dx);
+    if (Math.abs(dx) < (from.width + to.width) / 2 + 16 ||
+        (edge.startPort && edge.startPort[0] !== side)) continue;
+    const key = edge.from + '/' + side;
+    const near = side * to.node.x - to.width / 2;
+    let group = groups.get(key);
+    if (!group) {
+      group = { side, near, count: 0 };
+      groups.set(key, group);
+    }
+    group.near = Math.min(group.near, near);
+    group.count++;
+    branchColumns.set(edge, group);
+  }
+}
+
+function branchColumn(edge) {
+  const group = branchColumns.get(edge);
+  if (group?.count > 1 && !edge.routeGuide?.points?.length) return group.side * group.near;
+}
+
+function branchRoute(from, to, column) {
+  if (column == null) return;
+  const side = Math.sign(to.node.x - from.node.x);
+  const a = port(from, side, 0, to.node, false, 0);
+  const b = port(to, -side, 0, from.node, true, 0);
+  const run = Math.min(side * (column - a.x), side * (b.x - a.x));
+  if (run < 8) return;
+  const dx = side * run;
+  const c1 = { x: a.x + dx * .38, y: a.y + (b.y - a.y) * .32 };
+  const c2 = { x: a.x + dx * .50, y: b.y };
+  const end = { x: a.x + dx, y: b.y };
+  const samples = cubicSamples(a, c1, c2, end);
+  const commands = [['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, end.x, end.y]];
+  if (end.x !== b.x) {
+    commands.push(['lineTo', b.x, b.y]);
+    samples.push(b);
+  }
+  return { a, b, samples, commands, arrival: { tx: side, ty: 0, length: Math.abs(b.x - c2.x) } };
+}
+
 function chooseRoute(edge, from, to) {
   const dx = to.node.x - from.node.x, dy = to.node.y - from.node.y;
   if (Math.hypot(dx, dy) < 12) return null;
@@ -1320,7 +1373,8 @@ function planConnectionGuide(edge) {
   const from = nodes.get(edge.from), to = nodes.get(edge.to);
   if (!from || !to || photoOwner(from.node) || photoOwner(to.node)) return;
   edge.routeGuide = null;
-  const route = chooseRoute(edge, from, to);
+  const column = branchColumn(edge);
+  const route = branchRoute(from, to, column) ?? chooseRoute(edge, from, to);
   if (!route) return;
   const { a, b } = route;
   const endpoints = [routingBox(from, 2), routingBox(to, 2)];
@@ -1409,7 +1463,8 @@ function edgeGeometry(edge, preview = false) {
   if (!from || !to || photoOwner(from.node) || photoOwner(to.node)) return null;
   const fromScale = nodeFeedback.get(from)?.current ?? 1;
   const toScale = nodeFeedback.get(to)?.current ?? 1;
-  const key = [edge.from, edge.to, from.routeKey, to.routeKey, from.shift, to.shift, fromScale, toScale, edge.startPort, edge.startOffset, edge.startPortPinned,
+  const column = preview ? undefined : branchColumn(edge);
+  const key = [edge.from, edge.to, column, from.routeKey, to.routeKey, from.shift, to.shift, fromScale, toScale, edge.startPort, edge.startOffset, edge.startPortPinned,
     edge.startCorner, edge.endPort, edge.endOffset, edge.endCorner, edge.appearance?.arrowStyle, edge.appearance?.arrowWidth,
     JSON.stringify(edge.routeGuide), mapAppearance().theme, nodeIsActive(to.node), macintoshEdgeSelected(edge)].join('/');
   const cached = routeCache.get(edge.id);
@@ -1417,7 +1472,8 @@ function edgeGeometry(edge, preview = false) {
   const paint = linePaint(edge);
   const tipRadius = paint.noHead || paint.headSteps ? 0 : paint.width / 2;
   const source = routingFrame(from, fromScale), target = routingFrame(to, toScale, tipRadius);
-  let route = outlineRoute(edge, source, target) ?? chooseRoute(edge, source, target);
+  let route = outlineRoute(edge, source, target) ??
+    branchRoute(source, target, column) ?? chooseRoute(edge, source, target);
   // Never let a degenerate path interrupt the frame before cards are drawn.
   if (route && route.samples.length < 2) route = chooseRoute({}, from, to);
   let geometry = null;
@@ -2323,6 +2379,7 @@ function draw() {
     if (id !== selected && !multiple.has(id) && drag?.target !== id && !nodeFeedback.has(item)) continue;
     updateNodeScale(item, nodeCanLift(item.node, nodePaint(item.node).shape, theme), theme, now);
   }
+  updateBranchColumns();
   if (liveStroke) drawStroke(liveStroke.stroke);
   for (const edge of map.edges) {
     const geometry = edgeGeometry(edge);
@@ -3127,6 +3184,7 @@ function render() {
     }
     positionNode(item, edit?.id === node.id ? edit.input.value : undefined);
   }
+  updateBranchColumns();
   for (const edge of map.edges) if (edge.routeGuide === undefined) planConnectionGuide(edge);
   const projectName = map.title || '未命名脑图';
   $('current-project').textContent = projectName;
