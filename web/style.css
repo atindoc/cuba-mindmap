@@ -981,12 +981,14 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   --editor-ink: #eef0f7;
   --editor-comment: #9aa0b0;
   --editor-selection: #859cd047;
-  --code-window-right: calc(min(7vw, 128px) + max(0px, 328px - var(--code-window-width, 650px)));
-  --code-window-inset: calc(22px + var(--code-window-right));
+  /* Keep the midpoint of the 328px reference preview fixed, with 16px at the right edge. */
+  --code-window-center: calc(min(7vw, 128px) + 164px);
+  --code-window-limit: calc(2 * (var(--code-window-center) - 16px));
+  --code-window-right: calc(var(--code-window-center) - min(var(--code-window-width, 650px), var(--code-window-limit)) / 2);
   --editor-font: "Cascadia Code", "CaskaydiaCove Nerd Font", "JetBrains Mono", "SFMono-Regular",
     Consolas, "Liberation Mono", Menlo, "Noto Sans CJK SC", monospace;
   position: fixed; z-index: 11; top: 66px; right: var(--code-window-right); display: grid; grid-template-rows: minmax(0, 1fr);
-  width: min(var(--code-window-width, 650px), 650px, calc(100vw - var(--code-window-inset)));
+  width: min(var(--code-window-width, 650px), var(--code-window-limit));
   height: min(var(--code-window-height, 520px), 68dvh, 520px, calc(100dvh - 88px));
   overflow: hidden; color-scheme: dark;
   border: 1px solid rgb(255 255 255 / .10); border-radius: 12px;
@@ -1004,7 +1006,7 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   box-shadow: 0 10px 40px -10px rgb(31 38 135 / .18);
 }
 @media (max-width: 650px) {
-  #code-preview { right: 11px; top: 55px; --code-window-inset: 22px; }
+  #code-preview { right: 11px; top: 55px; --code-window-limit: calc(100vw - 22px); }
 }
 #code-preview .code-comment { color: var(--editor-comment); }
 #code-preview :is(pre, textarea) {
