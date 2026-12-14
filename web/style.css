@@ -980,10 +980,11 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   --editor-ink: #eef0f7;
   --editor-comment: #9aa0b0;
   --editor-selection: #859cd047;
-  --code-window-inset: 44px;
+  --code-window-right: min(7vw, 128px);
+  --code-window-inset: calc(22px + var(--code-window-right));
   --editor-font: "Cascadia Code", "CaskaydiaCove Nerd Font", "JetBrains Mono", "SFMono-Regular",
     Consolas, "Liberation Mono", Menlo, "Noto Sans CJK SC", monospace;
-  position: fixed; z-index: 11; top: 66px; right: 22px; display: grid; grid-template-rows: minmax(0, 1fr);
+  position: fixed; z-index: 11; top: 66px; right: var(--code-window-right); display: grid; grid-template-rows: minmax(0, 1fr);
   width: min(var(--code-window-width, 650px), 650px, calc(100vw - var(--code-window-inset)));
   height: min(var(--code-window-height, 520px), 68dvh, 520px, calc(100dvh - 88px));
   overflow: hidden; color-scheme: dark;
