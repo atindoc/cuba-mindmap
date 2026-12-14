@@ -88,7 +88,7 @@ const themes = globalThis.cubaThemes ?? {};
 const neo = {
   ink: '#000000', paper: '#ffffff', pink: '#ff006e', lime: '#ccff00', cyan: '#00d9ff', orange: '#ff9500',
 };
-const neoFills = [neo.cyan, neo.orange, '#ffdf00', '#b395ff', '#ff7655', '#43efcf'];
+const neoFills = [neo.cyan, neo.orange, '#ff7655', '#b395ff', '#43efcf'];
 Object.assign(themes, {
   brutalist: {
     ...themes.brutalist, menuIcon: 'tiles', paper: '#eeede7', surface: neo.paper, text: neo.ink,
