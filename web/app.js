@@ -4006,7 +4006,7 @@ function boxEditingKey(event) {
   document.execCommand(command);
 }
 
-function editTextBox(node, freshBox = false) {
+function editTextBox(node, freshBox = false, pointer = null) {
   const item = nodes.get(node.id);
   if (boxCollapsed(node)) toggleTextBox(item);
   const input = document.createElement('div');
@@ -4039,7 +4039,9 @@ function editTextBox(node, freshBox = false) {
     if (edit?.input === input && event.relatedTarget !== textSize) finishEdit();
   });
   input.focus({ preventScroll: true });
-  selectBoxText(input);
+  const caret = pointer && textCaretAt(input, pointer.clientX, pointer.clientY);
+  if (caret) window.getSelection().collapse(caret.node, caret.offset);
+  else selectBoxText(input, pointer ? pointer.clientY >= input.getBoundingClientRect().top : undefined);
   draw();
 }
 
@@ -4057,7 +4059,7 @@ function reflowTextBox(item) {
 }
 
 function finishTextBox(node, { text, freshBox, options, originalX, originalY }, cancel) {
-  if (freshBox && (cancel || !text.trim())) removeNode(node.id);
+  if (freshBox && cancel) removeNode(node.id);
   else if (cancel) Object.assign(node, { x: originalX, y: originalY });
   else {
     node.content.note = text;
@@ -4075,8 +4077,8 @@ window.addEventListener('pagehide', () => {
 
 function positionTextFormat() {
   const item = nodes.get(selected);
-  textFormat.hidden = !isTextBox(item?.node) || boxCollapsed(item.node) || item.element.hidden || Boolean(workbenchMode || selectionMode ||
-    multiple.size || drag?.moved || branchLink || (edit && edit.id !== selected));
+  textFormat.hidden = edit?.type !== 'box' || edit.id !== selected || !item || item.element.hidden ||
+    Boolean(workbenchMode || selectionMode || multiple.size || drag?.moved || branchLink);
   if (textFormat.hidden) return;
   const { node, width, height } = item;
   const options = textOptions(node);
@@ -4098,9 +4100,7 @@ function positionTextFormat() {
     textFormat.hidden = true;
     return;
   }
-  // Leave room above the frame for the fold tab at the current zoom.
-  const tabHeight = !edit && node.content.note.trim() ? 27 * view.scale : 0;
-  const top = y - h - textFormat.offsetHeight - 18 - tabHeight;
+  const top = y - h - textFormat.offsetHeight - 18;
   textFormat.style.left = clamp(x - textFormat.offsetWidth / 2, 6, viewport.width - textFormat.offsetWidth - 6) + 'px';
   textFormat.style.top = clamp(top >= 6 ? top : y + h + 16, 6, viewport.height - textFormat.offsetHeight - 6) + 'px';
 }
@@ -5220,6 +5220,10 @@ board.addEventListener('click', event => {
     } else if ((selectionMode && !event.shiftKey) || event.ctrlKey || event.metaKey) toggleSelection(id);
     else if (!event.shiftKey) {
       clickAnchor = null;
+      if (selected === id && !multiple.size && !selectionMode && !edit && isTextBox(node) && !boxCollapsed(node)) {
+        editTextBox(node, false, event);
+        return;
+      }
       selectPointerNode(id);
     } else {
       clearMultiple();
@@ -5258,7 +5262,7 @@ board.addEventListener('dblclick', event => {
   if (preventClick || strokeBlocksClick || (mode && mode !== 'shape') ||
       branchLink || event.target.closest(controls)) return;
   const id = pointerNodeId(event);
-  if (isEmptyDraft(id) || (id && mode === 'shape')) return;
+  if (isEmptyDraft(id) || (id && mode === 'shape') || (edit?.type === 'box' && edit.id === id)) return;
   if (id) {
     finishEdit(false, false, true);
     const node = byId(id);
@@ -8785,12 +8789,12 @@ function closeCodePreview() {
   focusBoard();
 }
 
-function codeCaretAt(x, y) {
+function textCaretAt(container, x, y) {
   const caret = document.caretPositionFromPoint?.(x, y);
   const fallback = !caret && document.caretRangeFromPoint?.(x, y);
   const node = caret?.offsetNode ?? fallback?.startContainer;
   const offset = caret?.offset ?? fallback?.startOffset;
-  return node?.nodeType === Node.TEXT_NODE && codePreviewContent.contains(node) ? { node, offset } : null;
+  return node?.nodeType === Node.TEXT_NODE && container.contains(node) ? { node, offset } : null;
 }
 
 codePreviewReader.addEventListener('click', event => {
@@ -8802,7 +8806,7 @@ codePreviewReader.addEventListener('click', event => {
   const rect = codePreviewReader.getBoundingClientRect();
   if (event.clientX >= rect.left + codePreviewReader.clientWidth ||
       event.clientY >= rect.top + codePreviewReader.clientHeight) return;
-  const caret = codeCaretAt(event.clientX, event.clientY);
+  const caret = textCaretAt(codePreviewContent, event.clientX, event.clientY);
   let offset = 0;
   if (caret) {
     const range = document.createRange();

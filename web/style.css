@@ -1217,6 +1217,10 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
 #board .map-node.text-box.borderless:not(.box-summary) {
   background: transparent;
 }
+/* Keep an empty free-text box visible until it receives text. */
+#board .text-box.borderless:not(.editing, [aria-pressed="true"]):has(> span:empty) {
+  outline: 1px dashed var(--box-border);
+}
 #board .map-node.text-box > :is(span, .inline-source) {
   width: 100%; height: var(--box-lines); font: inherit; transform: none;
   overflow: clip; margin: 0; text-align: inherit;
@@ -1299,13 +1303,14 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
   }
 }
 #board[data-theme="brutalist"] {
-  --text-focus: var(--neo-pink);
+  --text-focus: var(--neo-cyan);
+  & .text-box.box-summary { --text-focus: var(--neo-pink); }
   & .text-box:not(.box-summary, .borderless)::before { border-style: solid; }
   & .text-box:not(.box-summary, .borderless):is(.editing, [aria-pressed="true"]) {
     outline: none;
-    box-shadow: inset 0 0 0 4px var(--neo-pink), var(--ui-key-shadow);
+    box-shadow: inset 0 0 0 4px var(--text-focus), var(--ui-key-shadow);
   }
-  & .text-box ::selection { background: var(--neo-pink); color: #000; }
+  & .text-box ::selection { background: var(--neo-cyan); color: #000; }
   & #node-resize-frame.text-resize i { background: transparent; border: 0; }
   & #text-box-preview { background: #00d9ff20; color: #000; border: var(--ui-border); box-shadow: inset 0 0 0 4px var(--neo-cyan), var(--ui-key-shadow); }
   & #text-format [data-format="border"] rect { stroke-dasharray: none; }
