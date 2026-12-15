@@ -1050,7 +1050,7 @@ body[data-theme="brutalist"] :is(.map-node.code-card, #code-preview) {
   --code-bg: #f6dfc4;
   --code-ink: #473325;
   --code-muted: #79593e;
-  --code-border: #c49d77;
+  --code-border: var(--neo-ink);
   --code-border-width: 1px;
   --code-radius: 0;
   --code-shadow: none;
