@@ -3660,6 +3660,52 @@ function childNodeSlot(parent, siblings, size, boxes, side) {
   });
 }
 
+// Center the first pair, append rows three and four, then keep the input row fixed.
+function liftSiblingColumn(parent, siblings, last, size) {
+  if (!last || Math.abs(last.x - parent.x) < 24) return null;
+  const anchor = layoutNode(last);
+  const side = Math.sign(last.x - parent.x);
+  const near = node => node.x - side * layoutNode(node).width / 2;
+  const edge = near(last);
+  const column = siblings.filter(node => (node.x - parent.x) * side >= 24 &&
+    (Math.abs(node.x - last.x) <= 28 || Math.abs(near(node) - edge) <= 28));
+  if (column.some(node => node.y > last.y)) return null;
+  if (column.length === 2 || column.length === 3) return null;
+
+  const step = (anchor.height + size.height) / 2 + anchor.caption + siblingGap;
+  const x = edge + side * size.width / 2;
+  const slot = { left: x - size.width / 2, right: x + size.width / 2,
+    top: last.y - size.height / 2, bottom: last.y + size.height / 2 };
+  const overlaps = (a, b, dy) => a.left < b.right + 18 && a.right > b.left - 18 &&
+    a.top + dy < b.bottom + 18 && a.bottom + dy > b.top - 18;
+  const descendants = foldedDescendants(column);
+  if (descendants.has(parent.id)) return null;
+  const moving = new Set(column);
+  for (const node of map.nodes) if (descendants.has(node.id) && !photoOwner(node)) moving.add(node);
+  const fixed = nodeObstacles(moving);
+  let y = anchor.y + step;
+  if (column.length === 1 && Math.abs(anchor.y - parent.y) < step / 2) {
+    y = parent.y + step / 2;
+  } else if (column.length >= 4) {
+    y = anchor.y;
+  }
+  // If another branch blocks the new row, try reusing the last row.
+  if (fixed.some(box => overlaps(slot, box, y - anchor.y))) {
+    y = anchor.y;
+    if (fixed.some(box => overlaps(slot, box, 0))) return null;
+  }
+  const lift = anchor.y + step - y;
+  if (!lift) return null;
+  for (const node of map.nodes) {
+    if (!moving.has(node) && !moving.has(photoOwner(node))) continue;
+    const box = nodeObstacle(node);
+    if (box && (overlaps(box, slot, -step) || fixed.some(other => overlaps(box, other, -lift)))) return null;
+  }
+  // The lift is part of the layout even if the new row is later discarded.
+  for (const node of moving) node.y -= lift;
+  return { x, y };
+}
+
 function addRelative(child, placedSide = null) {
   const previous = byId(selected);
   if (placedSide && !previous) return;
@@ -3672,6 +3718,13 @@ function addRelative(child, placedSide = null) {
   const size = measure(newNodeFrame(frameSize), '');
   const siblings = childNodes(parent).filter(node => !photoOwner(node));
   const direction = child && (placedSide ?? childDirection(parent, siblings));
+  const last = child ? siblings.findLast(node => (node.x - parent.x) * direction >= 24) : previous;
+  const lifted = parent && liftSiblingColumn(parent, siblings, last, size);
+  if (lifted) {
+    createNode(lifted.x, lifted.y, { parent, returnId: previous.id, frameSize, placedSide });
+    edit.shiftedColumn = true;
+    return;
+  }
   const boxes = nodeObstacles();
   let position;
   if (child) {
@@ -4266,8 +4319,7 @@ function startTitle(node, draft = false, renameOnly = false, returnId) {
     input.style.height = 'auto';
     input.style.height = input.scrollHeight + 'px';
     draw();
-    if (draft && !input.value) ensureVisible(node);
-    else if (draft) keepDraftInView(node);
+    if (draft) keepDraftInView(node);
     else ensureVisible(node, true);
   };
   input.addEventListener('input', resize);
@@ -4376,9 +4428,7 @@ function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
     // A pointer that lands elsewhere is about to pick its own target; restoring
     // the parent here would flash it as selected and pan the camera first.
     if (wasSelected && !pointer) selected = returnTo?.id ?? null;
-    if (!draft) {
-      persist();
-    }
+    if (!draft || session.shiftedColumn) persist();
     render();
     if (draft) cameraMotion = null;
     else if (wasSelected && returnTo && !pointer) ensureVisible(returnTo, true);
