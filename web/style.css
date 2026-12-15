@@ -1050,15 +1050,17 @@ body[data-theme="brutalist"] :is(.map-node.code-card, #code-preview) {
   --code-bg: #f6dfc4;
   --code-ink: #473325;
   --code-muted: #79593e;
-  --code-border: #956a44;
-  --code-border-width: 3px;
+  --code-border: #c49d77;
+  --code-border-width: 1px;
   --code-radius: 0;
   --code-shadow: none;
-  --code-padding: 16px;
+  --code-padding: 18px;
   --code-weight: 700;
   --code-size: 15px;
   --code-leading: 1.65;
 }
+/* Preserve the text inset after thinning the frame on single-line cards too. */
+body[data-theme="brutalist"] .map-node.code-card.compact-code { padding: 10px 12px; }
 /* Code sits between the desktop and the white node faces in brightness. */
 body[data-theme="macintosh"] :is(.map-node.code-card, #code-preview) {
   --code-bg: #ededed;
