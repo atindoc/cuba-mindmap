@@ -3,8 +3,8 @@
    不要改 dist/、desktop.py 等本地版文件。build-web.py 只同步 icon.svg、
    theme/ 和 vendor/ 这些共享静态资源，不会覆盖本文件。 */
 const icons = {
-  collapseBox: '<path d="M4 12h16M12 2v7m-4-4 4 4 4-4m-4 17v-7m-4 4 4-4 4 4"/>',
-  expandBox: '<path d="M4 12h16M12 9V2M8 6l4-4 4 4m-4 9v7m-4-4 4 4 4-4"/>',
+  collapseBox: '<path d="M5 15.5 12 8.5 19 15.5"/>',
+  expandBox: '<path d="M5 8.5 12 15.5 19 8.5"/>',
   bullets: '<path d="M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1"/>',
   numbers: '<path d="M10 7h11M10 17h11M3 5l2-1v6M3 15c0-2 4-2 4 0l-4 5h4"/>',
   textBox: '<path d="M5 7V4h14v3M12 4v16m-4 0h8"/>',
@@ -111,7 +111,7 @@ Object.assign(themes, {
   macintosh: {
     ...themes.macintosh, menuIcon: 'classicMenu', routing: 'compact',
     paper: '#d8d8d8', texture: '#c4c4c4', surface: '#ffffff', text: '#000000', grid: 'blank',
-    ink: ['#000000'], fill: ['#ffffff'], selection: '#000000',
+    ink: ['#000000', '#000000', '#000000'], fill: ['#ffffff', '#dedede', '#f5f5f5'], selection: '#000000',
     outline: 1.5, shadow: 3, width: 1.5, trunkWidth: 2,
     font: 'Geneva, "Helvetica Neue", Arial, "Noto Sans CJK SC", sans-serif',
     rootFont: 'Chicago, Geneva, "Helvetica Neue", Arial, "Noto Sans CJK SC", sans-serif',
@@ -287,6 +287,10 @@ function upgradeBranchShortcuts(shortcuts) {
 let workspace = load();
 upgradeBranchShortcuts(workspace.shortcuts ??= {});
 let map = workspace.maps.find(item => item.id === workspace.current) ?? workspace.maps[0];
+// Adopt the last open map's old preferences once, then keep them outside map history.
+workspace.theme ??= map.appearance?.theme;
+if (!Object.hasOwn(themes, workspace.theme)) workspace.theme = defaultTheme;
+workspace.codeTheme = (workspace.codeTheme ?? map.appearance?.codeTheme) === 'glass' ? 'glass' : 'dark';
 let selected = null;
 let commentDraft = null;
 let shownComment = null;
@@ -337,8 +341,7 @@ const leafParents = new Map();
 function projectState(captureView = false) {
   const draft = (edit?.draft || edit?.freshBox) ? edit.id : null;
   const maps = draft ? workspace.maps.map(item => item.id === map.id ? {
-    ...item, nodes: item.nodes.filter(node => node.id !== draft).map(node =>
-      edit.originalRows?.has(node.id) ? { ...node, y: edit.originalRows.get(node.id) } : node),
+    ...item, nodes: item.nodes.filter(node => node.id !== draft),
     edges: item.edges.filter(edge => edge.from !== draft && edge.to !== draft),
   } : item) : workspace.maps;
   const state = { maps: JSON.stringify(maps),
@@ -1634,10 +1637,9 @@ const shapePadding = { ellipse: 1.48, diamond: 2, triangle: 2.5, invertedTriangl
   parallelogram: 1.35, trapezoid: 1.35, capsule: 1.25 };
 
 function mapAppearance() {
-  const appearance = map.appearance ?? {};
-  return Object.hasOwn(themes, appearance.theme) ? appearance : { ...appearance, theme: defaultTheme };
+  return { ...map.appearance, theme: workspace.theme, codeTheme: workspace.codeTheme };
 }
-function selectedTheme() { return themes[mapAppearance().theme] ?? null; }
+function selectedTheme() { return themes[workspace.theme]; }
 
 function zoomScale(value) {
   // Leave room for screen-coordinate arithmetic in double precision.
@@ -1691,10 +1693,11 @@ function nodeColorIndex(node) {
   return branchColorMemo.get(node.id) ?? stored;
 }
 
-// Random node IDs keep the palette stable across redraws and reloads.
-const neoNodeColors = new Map();
-function assignNeoColors() {
-  neoNodeColors.clear();
+// Alternate Macintosh shades in sibling order and keep the other palette stable by node ID.
+const automaticNodeColors = new Map();
+function assignNodeColors(theme) {
+  const fills = theme.fill;
+  automaticNodeColors.clear();
   const parents = new Map(map.edges.filter(edge => edge.branch).map(edge => [edge.to, edge.from]));
   const families = new Map();
   for (const node of map.nodes) {
@@ -1707,14 +1710,14 @@ function assignNeoColors() {
   for (const parent of queue) {
     const siblings = families.get(parent?.id);
     if (!siblings) continue;
-    const parentColor = cssInk(parent?.appearance?.color) || neoFills[neoNodeColors.get(parent?.id)];
-    const palette = neoFills.map((_, i) => i).filter(i => neoFills[i] !== parentColor);
+    const parentColor = cssInk(parent?.appearance?.color) || fills[automaticNodeColors.get(parent?.id)];
+    const palette = fills.map((_, i) => i).filter(i => fills[i] !== parentColor);
     let choices = [];
     for (const node of siblings) {
       if (!choices.length) choices = palette.slice();
-      const seed = Math.round((roughness(node.id) + 1) * 50);
+      const seed = theme === themes.macintosh ? 0 : Math.round((roughness(node.id) + 1) * 50);
       const [index] = choices.splice(seed % choices.length, 1);
-      neoNodeColors.set(node.id, index);
+      automaticNodeColors.set(node.id, index);
       queue.push(node);
     }
   }
@@ -1725,8 +1728,8 @@ function nodePaint(node, includeLocalColor = true) {
   const local = node?.appearance ?? {};
   const theme = selectedTheme();
   const scheme = theme ? { ink: theme.ink, brush: theme.fill } : palettes[global.palette] ?? palettes.original;
-  const index = theme === themes.brutalist
-    ? neoNodeColors.get(node?.id) ?? 0
+  const index = theme === themes.brutalist || theme === themes.macintosh
+    ? automaticNodeColors.get(node?.id) ?? 0
     : nodeColorIndex(node) % scheme.ink.length;
   const custom = (includeLocalColor && (cssInk(local.color) || (!theme && local.color))) || (!theme && global.color);
   const dark = !theme && canvasPaper() === 'dark';
@@ -1818,7 +1821,6 @@ function applyTheme() {
   }
   if (themeChanged && !workbenchTools.hidden) {
     renderWorkbenchPanel();
-    updateWorkbenchHeight();
   }
   for (const button of $('theme-list').querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.value === id));
   const codeTheme = defaults.codeTheme === 'glass' ? 'glass' : 'dark';
@@ -2204,8 +2206,6 @@ function drawNode({ node, width, height, shadow, shift, element }, paint, theme,
   const brutalist = theme === themes.brutalist;
   const active = nodeIsActive(node);
   const classic = theme === themes.macintosh;
-  const reverse = classic && active && liftable && !paint.custom;
-  if (classic || element.hasAttribute('data-reversed')) element.toggleAttribute('data-reversed', reverse);
   if (brutalist || classic) ctx.lineJoin = 'miter';
   const branch = branchNodes.has(node.id);
   const underline = y + height * .33;
@@ -2231,8 +2231,7 @@ function drawNode({ node, width, height, shadow, shift, element }, paint, theme,
     const sketch = theme?.sketch && paint.shape === 'round';
     if (sketch) sketchCard(node, paint, width, height);
     else if (paint.fill === 'solid') {
-      ctx.fillStyle = reverse ? theme.text :
-        brutalist && active && !paint.custom ? neo.lime : nodeSurface(theme, paint, node, width, height);
+      ctx.fillStyle = brutalist && active && !paint.custom ? neo.lime : nodeSurface(theme, paint, node, width, height);
       // The shadow must not show through the face as a second color.
       ctx.globalAlpha = brutalist ? 1 : theme?.fillOpacity ?? (canvasPaper() === 'dark' ? .24 : .45);
       outlineNode(paint.shape, x, y, width, height);
@@ -2257,7 +2256,7 @@ function drawNode({ node, width, height, shadow, shift, element }, paint, theme,
       // A tall, single-line root has room for the classic window title stripes.
       if (classic && node.main && paint.shape === 'rect' && !paint.custom &&
           height >= 96 && element.hasAttribute('data-single-line')) {
-        ctx.fillStyle = reverse ? theme.surface : theme.text;
+        ctx.fillStyle = theme.text;
         for (let row = 0; row < 5; row++) {
           ctx.fillRect(x - width / 2 + 7, y - height / 2 + 8 + row * 3, width - 14, 1);
         }
@@ -3248,7 +3247,8 @@ function render() {
     branchNodes.add(edge.from);
     if (!leafParents.has(edge.to)) leafParents.set(edge.to, byId(edge.from));
   }
-  if (selectedTheme() === themes.brutalist) assignNeoColors();
+  const theme = selectedTheme();
+  if (theme === themes.brutalist || theme === themes.macintosh) assignNodeColors(theme);
   for (const id of routeCache.keys()) if (!edgeIds.has(id)) routeCache.delete(id);
   for (const node of map.nodes) {
     let item = nodes.get(node.id);
@@ -3660,55 +3660,6 @@ function childNodeSlot(parent, siblings, size, boxes, side) {
   });
 }
 
-// Center the first pair, append rows three and four, then keep the input row fixed.
-function liftSiblingColumn(parent, siblings, last, size) {
-  if (!last || Math.abs(last.x - parent.x) < 24) return null;
-  const anchor = layoutNode(last);
-  const side = Math.sign(last.x - parent.x);
-  const near = node => node.x - side * layoutNode(node).width / 2;
-  const edge = near(last);
-  const column = siblings.filter(node => (node.x - parent.x) * side >= 24 &&
-    (Math.abs(node.x - last.x) <= 28 || Math.abs(near(node) - edge) <= 28));
-  if (column.some(node => node.y > last.y)) return null;
-  if (column.length === 2 || column.length === 3) return null;
-
-  const step = (anchor.height + size.height) / 2 + anchor.caption + siblingGap;
-  const x = edge + side * size.width / 2;
-  const slot = { left: x - size.width / 2, right: x + size.width / 2,
-    top: last.y - size.height / 2, bottom: last.y + size.height / 2 };
-  const overlaps = (a, b, dy) => a.left < b.right + 18 && a.right > b.left - 18 &&
-    a.top + dy < b.bottom + 18 && a.bottom + dy > b.top - 18;
-  const descendants = foldedDescendants(column);
-  if (descendants.has(parent.id)) return null;
-  const moving = new Set(column);
-  for (const node of map.nodes) if (descendants.has(node.id) && !photoOwner(node)) moving.add(node);
-  const fixed = nodeObstacles(moving);
-  let y = anchor.y + step;
-  if (column.length === 1 && Math.abs(anchor.y - parent.y) < step / 2) {
-    y = parent.y + step / 2;
-  } else if (column.length >= 4) {
-    y = anchor.y;
-  }
-  // If another branch blocks the new row, try reusing the last row.
-  if (fixed.some(box => overlaps(slot, box, y - anchor.y))) {
-    y = anchor.y;
-    if (fixed.some(box => overlaps(slot, box, 0))) return null;
-  }
-  const lift = anchor.y + step - y;
-  if (!lift) return null;
-  for (const node of map.nodes) {
-    if (!moving.has(node) && !moving.has(photoOwner(node))) continue;
-    const box = nodeObstacle(node);
-    if (box && (overlaps(box, slot, -step) || fixed.some(other => overlaps(box, other, -lift)))) return null;
-  }
-  const originalRows = new Map();
-  for (const node of moving) {
-    originalRows.set(node.id, node.y);
-    node.y -= lift;
-  }
-  return { x, y, originalRows };
-}
-
 function addRelative(child, placedSide = null) {
   const previous = byId(selected);
   if (placedSide && !previous) return;
@@ -3721,13 +3672,6 @@ function addRelative(child, placedSide = null) {
   const size = measure(newNodeFrame(frameSize), '');
   const siblings = childNodes(parent).filter(node => !photoOwner(node));
   const direction = child && (placedSide ?? childDirection(parent, siblings));
-  const last = child ? siblings.findLast(node => (node.x - parent.x) * direction >= 24) : previous;
-  const lifted = parent && liftSiblingColumn(parent, siblings, last, size);
-  if (lifted) {
-    createNode(lifted.x, lifted.y, { parent, returnId: previous.id, frameSize, placedSide });
-    edit.originalRows = lifted.originalRows;
-    return;
-  }
   const boxes = nodeObstacles();
   let position;
   if (child) {
@@ -3794,6 +3738,7 @@ function installCodeIndent(input, update = () => {}) {
 
 const boxPreview = $('text-box-preview');
 const textFormat = $('text-format');
+const textSize = $('text-size');
 const boxProbe = document.createElement('div');
 boxProbe.className = 'text-box-probe';
 boxProbe.setAttribute('aria-hidden', 'true');
@@ -4090,7 +4035,9 @@ function editTextBox(node, freshBox = false) {
     if (text) document.execCommand('insertText', false, text);
   });
   input.addEventListener('keydown', boxEditingKey);
-  input.addEventListener('blur', () => { if (edit?.input === input) finishEdit(); });
+  input.addEventListener('blur', event => {
+    if (edit?.input === input && event.relatedTarget !== textSize) finishEdit();
+  });
   input.focus({ preventScroll: true });
   selectBoxText(input);
   draw();
@@ -4134,7 +4081,7 @@ function positionTextFormat() {
   const { node, width, height } = item;
   const options = textOptions(node);
   const size = options.size || 20;
-  $('text-size').textContent = size;
+  if (document.activeElement !== textSize) textSize.value = size;
   for (const button of textFormat.querySelectorAll('button')) {
     const key = button.dataset.format;
     if (edit?.type === 'box' && ['bold', 'italic', 'strikeThrough', 'insertOrderedList', 'insertUnorderedList'].includes(key)) {
@@ -4151,9 +4098,11 @@ function positionTextFormat() {
     textFormat.hidden = true;
     return;
   }
-  const top = y - h - textFormat.offsetHeight - 18;
+  // Leave room above the frame for the fold tab at the current zoom.
+  const tabHeight = !edit && node.content.note.trim() ? 27 * view.scale : 0;
+  const top = y - h - textFormat.offsetHeight - 18 - tabHeight;
   textFormat.style.left = clamp(x - textFormat.offsetWidth / 2, 6, viewport.width - textFormat.offsetWidth - 6) + 'px';
-  textFormat.style.top = clamp(top >= 6 ? top : y + h + (edit ? 16 : 38), 6, viewport.height - textFormat.offsetHeight - 6) + 'px';
+  textFormat.style.top = clamp(top >= 6 ? top : y + h + 16, 6, viewport.height - textFormat.offsetHeight - 6) + 'px';
 }
 
 document.addEventListener('selectionchange', () => {
@@ -4164,7 +4113,34 @@ document.addEventListener('selectionchange', () => {
 });
 
 // Keep the caret and the editor's undo history alive while formatting.
-textFormat.addEventListener('pointerdown', event => event.preventDefault());
+textFormat.addEventListener('pointerdown', event => {
+  if (event.target === textSize) return;
+  event.preventDefault();
+  if (document.activeElement === textSize) (edit?.input ?? board).focus({ preventScroll: true });
+});
+textSize.addEventListener('focus', () => textSize.select());
+textSize.addEventListener('click', () => textSize.select());
+textSize.addEventListener('keydown', event => {
+  event.stopPropagation();
+  if (event.isComposing || !['Enter', 'Escape'].includes(event.key)) return;
+  event.preventDefault();
+  if (event.key === 'Escape') textSize.value = '';
+  (edit?.input ?? board).focus({ preventScroll: true });
+});
+textSize.addEventListener('blur', event => {
+  const item = nodes.get(selected);
+  if (!isTextBox(item?.node)) return;
+  const options = textOptions(item.node);
+  const value = textSize.value.trim();
+  const size = clamp(Math.round(Number(value)), 12, 72);
+  if (value && Number.isFinite(size) && size !== (options.size || 20)) {
+    options.size = size;
+    reflowTextBox(item);
+    if (!edit) persist();
+  }
+  textSize.value = options.size || 20;
+  if (edit?.type === 'box' && event.relatedTarget !== edit.input) finishEdit();
+});
 textFormat.addEventListener('click', event => {
   const button = event.target.closest('button');
   const key = button?.dataset.format;
@@ -4290,7 +4266,8 @@ function startTitle(node, draft = false, renameOnly = false, returnId) {
     input.style.height = 'auto';
     input.style.height = input.scrollHeight + 'px';
     draw();
-    if (draft) keepDraftInView(node);
+    if (draft && !input.value) ensureVisible(node);
+    else if (draft) keepDraftInView(node);
     else ensureVisible(node, true);
   };
   input.addEventListener('input', resize);
@@ -4337,7 +4314,7 @@ function removeEdge(id) {
 function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
   if (!edit) return false;
   const session = edit;
-  const { id, input, draft, type, returnId, manuallyPlaced, inline, originalRows } = session;
+  const { id, input, draft, type, returnId, manuallyPlaced, inline } = session;
   const scroll = type === 'code' && !inline ? [input.scrollLeft, input.scrollTop] : null;
   edit = null;
   if (inline) input.remove();
@@ -4393,9 +4370,6 @@ function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
     return !cancel;
   }
   if ((draft && (cancel || !value)) || (removeEmpty && !cancel && !value)) {
-    if (originalRows) {
-      for (const node of map.nodes) if (originalRows.has(node.id)) node.y = originalRows.get(node.id);
-    }
     const returnTo = byId(returnId) ?? branchParent(item);
     const wasSelected = selected === id;
     removeNode(id);
@@ -4406,10 +4380,8 @@ function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
       persist();
     }
     render();
-    if (wasSelected && returnTo && !pointer) {
-      cameraMotion = null;
-      ensureVisible(returnTo, true);
-    }
+    if (draft) cameraMotion = null;
+    else if (wasSelected && returnTo && !pointer) ensureVisible(returnTo, true);
     return false;
   }
   if (!cancel && value) {
@@ -4441,13 +4413,8 @@ function setNodeFont(element, font) {
   else element.style.removeProperty('--workbench-font');
 }
 
-function updateWorkbenchHeight() {
-  workbench.style.setProperty('--workbench-tools-height', workbenchTools.offsetHeight + 'px');
-}
-
 function setWorkbenchOpen(open, mode = lastWorkbenchMode) {
   workbenchTools.hidden = !open;
-  if (open) updateWorkbenchHeight();
   workbenchToggle.setAttribute('aria-expanded', String(open));
   updateWorkbenchShortcut();
   setWorkbenchMode(open ? mode : '');
@@ -5406,6 +5373,7 @@ function drawResizeFrame() {
   const grip = resize && resize.item === item ? resize : resizeHover;
   resizeFrame.classList.toggle('ink-resize', isInkNode(item?.node));
   resizeFrame.classList.toggle('text-resize', isTextBox(item?.node));
+  resizeFrame.classList.toggle('summary-resize', boxCollapsed(item?.node));
   const visible = item && !item.element.hidden && !item.element.dataset.imagePending &&
     !(edit || multiple.size || selectionMode || branchLink || cropEdit || (drag?.moved && !resize));
   const attachment = item?.photoBounds;
@@ -6795,9 +6763,8 @@ const onlineThemes = ['brutalist', 'macintosh', 'metro', 'graffiti'];
 for (const [id, theme] of Object.entries(themes)) {
   if (onlineEdition && !onlineThemes.includes(id)) continue;
   const choice = actionButton(theme.label, () => {
-    map.appearance ??= {};
-    map.appearance.theme = id;
-    persist();
+    workspace.theme = id;
+    persist(false);
     render();
   });
   choice.dataset.value = id;
@@ -6805,9 +6772,8 @@ for (const [id, theme] of Object.entries(themes)) {
 }
 for (const [id, label] of [['dark', 'Dark · 深色'], ['glass', '毛玻璃']]) {
   const choice = actionButton(label, () => {
-    map.appearance ??= {};
-    map.appearance.codeTheme = id;
-    persist();
+    workspace.codeTheme = id;
+    persist(false);
     applyTheme();
   });
   choice.dataset.value = id;
@@ -7321,7 +7287,6 @@ $('export-cuba').addEventListener('click', () => exportProject('cuba'));
 function outlineProject(title) {
   const project = blank(title);
   project.outline = true;
-  project.appearance = { theme: mapAppearance().theme };
   const children = new Map();
   function add(parent, label, fields = {}) {
     if (project.nodes.length >= 2200) throw new Error('节点过多，请选择较小的章节或子目录（每次最多 2200 个节点）');
