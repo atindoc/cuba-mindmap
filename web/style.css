@@ -853,18 +853,16 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
 
 /* Edge and corner zones stay clickable but invisible: the node itself is the
    only thing drawn, so selecting no longer adds a dashed box around it. */
-#nib-dimensions {
+#nib-dimensions label {
   position: absolute; z-index: 6; transform: translate(-50%, -50%); display: flex;
-  background: #fffffff2; color: #45404d; border-radius: 6px; box-shadow: 0 1px 4px #20182c24;
-  font: 500 11px/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+  align-items: center; padding: 4px; cursor: text; color: #000;
+  font: 500 11px/1.35 system-ui, sans-serif; font-variant-numeric: tabular-nums;
 }
-#nib-dimensions label { display: flex; align-items: center; padding: 3px 6px; cursor: text; border-radius: inherit; }
-#nib-dimensions label + label { box-shadow: -1px 0 #49386422; }
-#nib-dimensions label:is(:hover, :focus-within) { color: #613299; background: #f1eaff; }
 #nib-dimensions input {
   font: inherit; color: inherit; background: transparent; border: 0; outline: none;
-  min-width: 2ch; max-width: 12ch; padding: 0; margin-right: 2px; text-align: right;
+  min-width: 1ch; max-width: 16ch; padding: 0; text-align: center;
 }
+#nib-dimensions label:is(:hover, :focus-within) input { text-decoration: underline; text-underline-offset: 3px; }
 #node-resize-frame { position: absolute; z-index: 4; pointer-events: none; }
 #node-resize-frame i { position: absolute; pointer-events: auto; touch-action: none; }
 #node-resize-frame :is([data-side="n"],[data-side="s"]) {
