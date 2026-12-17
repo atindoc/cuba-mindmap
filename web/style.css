@@ -1279,11 +1279,8 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
 .box-toggle svg { width: 18px; height: 18px; stroke-width: 2.5; }
 #board .text-box .box-toggle:is(:hover, :focus-visible) { background: var(--menu-hover); }
 #board .text-box.borderless:not(.box-summary) .box-toggle { border-radius: 5px; top: -26px; }
-@media (hover: hover) {
-  #board .text-box.borderless:not(.box-summary, :hover, :focus-within, [aria-pressed="true"]) .box-toggle {
-    opacity: 0; pointer-events: none;
-  }
-}
+#board .text-box[aria-pressed="false"] { cursor: pointer; }
+#board .text-box[aria-pressed="false"] .box-toggle { visibility: hidden; }
 #board:is([data-theme="brutalist"], [data-theme="macintosh"]) {
   & .text-box:not(.box-summary, .borderless) {
     border-radius: 0; box-shadow: var(--ui-key-shadow);
