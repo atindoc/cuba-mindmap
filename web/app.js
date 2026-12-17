@@ -5062,6 +5062,8 @@ function dyeTextBox(item, event, color) {
   const range = title.contains(event.target) && (boxSelection(title) ?? boxWordAt(title, x, y));
   const inset = Math.min(boxDyeMargin, bounds.width / 4, bounds.height / 4);
   if (!range && options.border !== false && edge <= inset) {
+    // Show the painted border without the selection ring, even on a repeat click.
+    selected = null;
     if (options.stroke === color) return false;
     options.stroke = color;
     return true;
