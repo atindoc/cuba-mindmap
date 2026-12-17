@@ -3316,6 +3316,7 @@ function render() {
   const theme = selectedTheme();
   if (theme === themes.brutalist || theme === themes.macintosh) assignNodeColors(theme);
   for (const id of routeCache.keys()) if (!edgeIds.has(id)) routeCache.delete(id);
+  const revealedAttachments = [];
   for (const node of map.nodes) {
     let item = nodes.get(node.id);
     if (!item) {
@@ -3329,7 +3330,13 @@ function render() {
       nodes.set(node.id, item = { element, title, node });
     }
     const { element, title } = item;
-    element.hidden = !isVisible(node.id);
+    const visible = isVisible(node.id);
+    if (visible && element.hidden && photoOwner(node)) {
+      // Measuring code cards can flush the old position before layoutPhotos runs.
+      element.style.transition = 'none';
+      revealedAttachments.push(element);
+    }
+    element.hidden = !visible;
     element.style.cursor = '';
     item.node = node;
     element.classList.toggle('main', usesRootStyle(node));
@@ -3386,6 +3393,11 @@ function render() {
   renderTags();
   historyButtons();
   draw();
+  if (revealedAttachments.length) {
+    // Commit the new positions together before restoring preview transitions.
+    void photoLayer.offsetWidth;
+    for (const element of revealedAttachments) element.style.transition = '';
+  }
 }
 
 function fit() {
