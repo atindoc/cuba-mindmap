@@ -4181,6 +4181,8 @@ function selectBoxText(input, end) {
 }
 
 function followBoxCaret(input) {
+  // Check the final viewport once the box has finished zooming.
+  if (cameraMotion?.boxId && cameraMotion.boxId === edit?.id) return;
   const selection = window.getSelection();
   if (!selection.isCollapsed || !selection.rangeCount || !input.contains(selection.anchorNode)) return;
   const rect = selection.getRangeAt(0).getBoundingClientRect();
@@ -6048,7 +6050,11 @@ board.addEventListener('pointerdown', event => {
       }
     }
   }
-  cameraMotion = null;
+  const editingZoomTarget = id && cameraMotion?.boxId === id && selected === id &&
+    !mode && event.button === 0 && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey;
+  // Keep the click on the box even if it moves past the pointer before release.
+  if (editingZoomTarget) nodes.get(id).element.setPointerCapture(event.pointerId);
+  else cameraMotion = null;
   event.preventDefault();
   if (!draftTitle) {
     finishEdit(false, false, true);
@@ -6158,6 +6164,10 @@ function moveDrag(event) {
       preventClick = true;
       drag = null;
       return;
+    }
+    if (cameraMotion?.boxId && cameraMotion.boxId === drag.node?.id) {
+      cameraMotion = null;
+      drag.scale = view.scale;
     }
     drag.moved = true;
     if (drag.node) dismissCodePreview();
@@ -8576,20 +8586,24 @@ function blogTags(node, refresh) {
   return bar;
 }
 
-function moveCamera(x, y, duration, scale = view.scale, delay = 0) {
+function moveCamera(x, y, duration, scale = view.scale, delay = 0, boxId = null) {
   if (cameraMotion?.scale === scale && Math.hypot(cameraMotion.x - x, cameraMotion.y - y) < 1) return;
   const origin = { x: view.x, y: view.y, scale: view.scale };
-  const motion = { x, y, scale };
+  const motion = { x, y, scale, boxId };
   cameraMotion = motion;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const stationary = scale === origin.scale && Math.hypot(x - origin.x, y - origin.y) < 1;
   const start = performance.now() + delay;
+  function finish() {
+    cameraMotion = null;
+    if (boxId && edit?.type === 'box' && edit.id === boxId) followBoxCaret(edit.input);
+  }
   function begin() {
     if (cameraMotion !== motion) return;
     if (reduced || stationary) {
-      cameraMotion = null;
-      Object.assign(view, motion);
+      Object.assign(view, { x, y, scale });
       draw();
+      finish();
     } else requestAnimationFrame(tick);
   }
   function tick(now) {
@@ -8601,7 +8615,7 @@ function moveCamera(x, y, duration, scale = view.scale, delay = 0) {
     view.y = origin.y + (y - origin.y) * amount;
     draw();
     if (t < 1) requestAnimationFrame(tick);
-    else cameraMotion = null;
+    else finish();
   }
   if (delay && !stationary) setTimeout(begin, delay);
   else begin();
@@ -8626,9 +8640,8 @@ function focusClickedTextBox(node) {
   const x = view.x + node.x * view.scale;
   const y = view.y + node.y * view.scale;
   dismissCodePreview();
-  // A second pointerdown cancels the pending motion before double-click editing.
   moveCamera(x + (viewport.width / 2 - x) * pull - node.x * scale,
-    y + (viewport.height / 2 - y) * pull - node.y * scale, 360, scale, 240);
+    y + (viewport.height / 2 - y) * pull - node.y * scale, 360, scale, 240, node.id);
 }
 
 function centerNode(node, scale = view.scale, delay = 0) {
