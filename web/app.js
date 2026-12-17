@@ -3112,7 +3112,34 @@ function photoOwner(node) {
   return canHoldAttachments(owner) ? owner : null;
 }
 
+function containsTextBox(outer, inner) {
+  return (outer.width > inner.width || outer.height > inner.height) &&
+    2 * Math.abs(outer.node.x - inner.node.x) <= outer.width - inner.width &&
+    2 * Math.abs(outer.node.y - inner.node.y) <= outer.height - inner.height;
+}
+
+// Pan and zoom redraw the board without changing containment in world coordinates.
+let boxLayout = [];
+function stackTextBoxes(boxes) {
+  if (boxes.length !== boxLayout.length || boxes.some((item, i) => {
+    const prev = boxLayout[i];
+    return item !== prev.item || item.node.x !== prev.x || item.node.y !== prev.y ||
+      item.width !== prev.width || item.height !== prev.height;
+  })) {
+    boxLayout = boxes.map(item => {
+      item.boxDepth = 0;
+      for (const outer of boxes) if (containsTextBox(outer, item)) item.boxDepth++;
+      return { item, x: item.node.x, y: item.node.y, width: item.width, height: item.height };
+    });
+  }
+  // Selection raises a box only among peers, never above its contents.
+  for (const item of boxes) {
+    item.element.style.zIndex = 2 * item.boxDepth + (item.node.id === selected ? 4 : 3);
+  }
+}
+
 function layoutPhotos() {
+  const boxes = [];
   const rows = new Map();
   let preview = null;
   for (const item of nodes.values()) {
@@ -3151,12 +3178,14 @@ function layoutPhotos() {
       if (code) item.element.style.height = item.height + 'px';
       item.element.style.clipPath = '';
       item.element.style.transform = '';
-      item.element.style.zIndex = item.node.id === selected ? '4' : '3';
+      if (destination === boxLayer) boxes.push(item);
+      else item.element.style.zIndex = item.node.id === selected ? '4' : '3';
       continue;
     }
     if (!rows.has(owner.id)) rows.set(owner.id, []);
     rows.get(owner.id).push({ photo: item, open, code, previewed });
   }
+  stackTextBoxes(boxes);
   for (const [id, photos] of rows) {
     const anchor = nodes.get(id);
     if (!anchor) continue;
@@ -5690,9 +5719,15 @@ board.addEventListener('click', event => {
     } else if ((selectionMode && !event.shiftKey) || event.ctrlKey || event.metaKey) toggleSelection(id);
     else if (!event.shiftKey) {
       clickAnchor = null;
-      if (selected === id && !multiple.size && !selectionMode && !edit && isTextBox(node) && !boxCollapsed(node)) {
-        editTextBox(node, false, event);
-        return;
+      if (!multiple.size && !selectionMode && !edit && behindNodes(node)) {
+        const item = nodes.get(id);
+        const previous = nodes.get(selected);
+        const movingOut = previous && behindNodes(previous.node) && containsTextBox(item, previous);
+        if (selected === id || item.boxDepth || movingOut) {
+          if (selected !== id) selectPointerNode(id);
+          editTextBox(node, false, event);
+          return;
+        }
       }
       selectPointerNode(id);
       if (event.detail === 1 && !event.altKey && isTextBox(node)) {
@@ -5870,7 +5905,9 @@ function hitNode(x, y, ignore, textOnly = false) {
     isVisible(item.node.id) && !ignore.has(item.node.id) && (!textOnly || !item.node.media) && !photoOwner(item.node) &&
     Math.max(Math.abs(x - item.node.x) / item.width, Math.abs(y - item.node.y) / item.height) <=
       (nodeFeedback.get(item)?.current ?? 1) / 2);
-  return (hits.find(item => !behindNodes(item.node)) ?? hits[0])?.node.id;
+  const foreground = hits.find(item => !behindNodes(item.node));
+  if (foreground) return foreground.node.id;
+  return hits.reduce((best, item) => !best || item.boxDepth > best.boxDepth ? item : best, null)?.node.id;
 }
 
 const resizeFrame = $('node-resize-frame');
