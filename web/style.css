@@ -1498,8 +1498,8 @@ body[data-theme="macintosh"] {
   & #search-form #search { background: white; border: var(--ui-border); box-shadow: var(--ui-shadow); }
   & #workbench #workbench-toggle { background: transparent; box-shadow: none; }
   & :is(#theme-options, #menu, #management, #workbench-tools, #workbench-panel)
-    button:not(:disabled, .workbench-swatch):is(:hover, [aria-pressed="true"], [aria-expanded="true"], [aria-current="true"]) {
-    background: var(--ui-active); color: var(--ink);
+    button:not(:disabled, .workbench-swatch):is(:hover, :active, :focus-visible, [aria-pressed="true"], [aria-expanded="true"], [aria-current="true"]) {
+    background: var(--ui-active); color: var(--ui-active-text);
   }
   & #management { --map-icon-size: 18px; }
   & #projects .map-icon { background: transparent; color: inherit; border: none; }
@@ -1529,6 +1529,7 @@ body[data-theme="macintosh"] {
   }
   & #search-form button:enabled:active { translate: 2px 2px; box-shadow: none; }
   & .toolbar {
+    --ui-active: #000; --ui-active-text: #fff;
     background: white; gap: 0; border: var(--ui-border); box-shadow: var(--ui-shadow);
   }
   & .toolbar > button { border-left: var(--ui-border); border-radius: 0; color: var(--ink); }
@@ -1536,8 +1537,10 @@ body[data-theme="macintosh"] {
   & #management-trigger {
     border: var(--ui-border); border-radius: 0; background: var(--ui-face); box-shadow: var(--ui-shadow);
   }
-  & .toolbar :is(#main-menu-trigger, #management-trigger, #undo, #redo):not(:disabled):hover,
-  & .toolbar #menu[open] #main-menu-trigger { background: var(--ui-active); color: var(--ink); }
+  & #board .toolbar :is(#main-menu-trigger, #management-trigger, #undo, #redo):not(:disabled):is(:hover, :active, :focus-visible),
+  & .toolbar :is(#menu, #management)[open] > summary {
+    background: var(--ui-active); color: var(--ui-active-text);
+  }
   & .menu-items { left: -1px; }
   & .dialog-heading { background: var(--ui-stripes) left 50% / 100% 16px no-repeat; padding-bottom: 0; }
   & .dialog-heading :is(h1,button) { background: white; padding-inline: 8px; }
