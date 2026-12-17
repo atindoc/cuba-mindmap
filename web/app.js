@@ -3346,7 +3346,6 @@ function render() {
       const web = node.content.web;
       element.classList.toggle('web-link-only', Boolean(web.runs?.length && !web.text && !web.site));
     } else element.classList.remove('web-link-only');
-    element.style.setProperty('--lean', roughness(node.id) * .9 + 'deg');
     element.style.zIndex = node.id === selected ? '4' : '3';
     element.setAttribute('aria-pressed', String(node.id === selected || multiple.has(node.id)));
     element.setAttribute('aria-label', labelOf(node));
