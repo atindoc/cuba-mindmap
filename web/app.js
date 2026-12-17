@@ -1793,12 +1793,16 @@ function macintoshEdgeSelected(edge) {
   return edge.id === activeEdge && selectedTheme() === themes.macintosh;
 }
 
+function selectedLineWidth(width) {
+  return Math.max(3.2, width + 1.5);
+}
+
 function linePaint(edge) {
   const paint = baseLinePaint(edge);
   if (macintoshEdgeSelected(edge)) {
     // Match the selected card outline without adding a translucent halo.
     paint.color = themes.macintosh.text;
-    paint.width = Math.max(3.2, paint.width + 1.5);
+    paint.width = selectedLineWidth(paint.width);
   }
   return paint;
 }
@@ -5334,12 +5338,19 @@ function strokeGeometry(stroke, preview = false) {
   return geometry;
 }
 
-function drawStroke(stroke, color = stroke.color) {
+function drawStroke(stroke, color = stroke.color, selectedArrow = false) {
   const { path, bristles } = strokeGeometry(stroke, stroke === liveStroke?.stroke);
   ctx.save();
   ctx.globalAlpha = stroke.kind === 'arrow' ? 1 : penOpacity(stroke.kind, color);
   ctx.fillStyle = color;
   ctx.fill(path);
+  if (selectedArrow) {
+    // Outline the existing path so dots stay in place when selected.
+    ctx.strokeStyle = color;
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = selectedLineWidth(stroke.width) - stroke.width;
+    ctx.stroke(path);
+  }
   if (bristles) {
     ctx.strokeStyle = color;
     ctx.lineCap = 'round';
@@ -5360,27 +5371,19 @@ function arrowEndpoints(node) {
 
 function drawInkNode({ node, width, height }) {
   const scale = inkScale(node);
+  const active = node.id === selected || multiple.has(node.id);
+  const arrow = isFreeArrow(node);
   ctx.save();
   ctx.translate(node.x, node.y);
   ctx.scale(scale, scale);
-  drawStroke(node.content.ink, cssInk(node.appearance?.color) || node.content.ink.color);
+  drawStroke(node.content.ink, cssInk(node.appearance?.color) || node.content.ink.color, active && arrow);
   ctx.restore();
-  if (node.id === selected || multiple.has(node.id)) {
+  if (active && !arrow) {
     ctx.save();
     ctx.strokeStyle = '#8b5bb5';
     ctx.lineWidth = 1.5 / view.scale;
-    if (isFreeArrow(node) && selected === node.id && !multiple.size) {
-      ctx.fillStyle = '#fff';
-      for (const point of arrowEndpoints(node)) {
-        ctx.beginPath();
-        ctx.arc(point.x, point.y, 4.5 / view.scale, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-    } else {
-      ctx.setLineDash([4 / view.scale, 3 / view.scale]);
-      ctx.strokeRect(node.x - width / 2, node.y - height / 2, width, height);
-    }
+    ctx.setLineDash([4 / view.scale, 3 / view.scale]);
+    ctx.strokeRect(node.x - width / 2, node.y - height / 2, width, height);
     ctx.restore();
   }
 }
