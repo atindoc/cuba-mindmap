@@ -3293,9 +3293,14 @@ function updateFocusView() {
         if (!hidden.has(child) && !photoOwner(byId(child))) next.add(child);
       }
     }
-    // New work stays visible even after deselection or disconnection.
-    for (const { id } of map.nodes) {
-      if (!focusExisting.has(id) && !hidden.has(id)) next.add(id);
+    // Add frame contents after traversal so their links don't pull in outside branches.
+    const frames = [...focusRoots].map(byId).filter(isTextFrame)
+      .map(node => routingBox({ node, ...measure(node) }));
+    for (const { id, x, y } of map.nodes) {
+      if (hidden.has(id) || next.has(id)) continue;
+      // New work stays visible even after deselection or disconnection.
+      if (!focusExisting.has(id) || frames.some(box =>
+        x >= box.left && x <= box.right && y >= box.top && y <= box.bottom)) next.add(id);
     }
     for (const id of [selected, ...multiple]) {
       const node = byId(id);
