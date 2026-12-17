@@ -4022,7 +4022,9 @@ function styleTextBox(element, node, size) {
   element.style.setProperty('--box-ink', cssInk(options.ink) || 'var(--theme-ink)');
   element.classList.toggle('borderless', options.border === false);
   element.classList.toggle('solid-border', boxBorder(options) === 'solid');
-  element.classList.toggle('unfilled', !boxFilled(options));
+  const filled = boxFilled(options);
+  element.classList.toggle('unfilled', !filled);
+  element.style.backgroundColor = filled && !collapsed ? cssInk(options.fillColor) : '';
   element.classList.toggle('question', !collapsed && Boolean(options.question));
 }
 
@@ -5024,8 +5026,12 @@ function dyeTextBox(item, event, color) {
     return true;
   }
   const range = boxSelection(title) ?? boxWordAt(title, x, y);
-  if (!range) return false;
-  options.parts = readBoxContent(title, range, color);
+  if (range) {
+    options.parts = readBoxContent(title, range, color);
+    return true;
+  }
+  if (!boxFilled(options) || options.fillColor === color) return false;
+  options.fillColor = color;
   return true;
 }
 
