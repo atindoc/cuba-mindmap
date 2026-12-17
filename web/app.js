@@ -4017,7 +4017,7 @@ function styleTextBox(element, node, size) {
   element.style.textAlign = options.align || 'left';
   element.style.setProperty('--box-lines', size.textHeight + 'px');
   const brutalist = selectedTheme() === themes.brutalist;
-  const neoBorder = options.border === 'dashed' ? '#49158f' : '#6200cc';
+  const neoBorder = options.border === 'dashed' ? '#654832' : '#6200cc';
   element.style.setProperty('--box-border', cssInk(options.stroke) || (brutalist ? neoBorder : 'var(--theme-accent)'));
   if (brutalist) {
     const seed = Math.round((roughness(node.id) + 1) * 50);
