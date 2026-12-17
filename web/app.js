@@ -6152,8 +6152,9 @@ function moveDrag(event) {
     const mouseCard = event.pointerType === 'mouse' && isShapeableNode(drag.node);
     const threshold = drag.owner && drag.node?.content?.code ? 9 : mouseCard ? 3 : 5;
     if (Math.hypot(dx, dy) < threshold) return;
-    // A drag on an unselected box must neither move it nor count as a click.
-    if (isTextBox(drag.node) && drag.node.id !== selected && !multiple.has(drag.node.id)) {
+    // Require a separate click before dragging a text box or free arrow.
+    if ((isTextBox(drag.node) || isFreeArrow(drag.node)) &&
+        drag.node.id !== selected && !multiple.has(drag.node.id)) {
       preventClick = true;
       drag = null;
       return;
