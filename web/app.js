@@ -11,7 +11,7 @@ const icons = {
   alignLeft: '<path d="M4 5h16M4 10h10M4 15h16M4 20h12"/>',
   alignCenter: '<path d="M4 5h16M7 10h10M4 15h16M6 20h12"/>',
   alignRight: '<path d="M4 5h16M10 10h10M4 15h16M8 20h12"/>',
-  boxNone: '<path d="M3 9V4h6m6 0h6v5m0 6v5h-6m-6 0H3v-5M3 21 21 3"/>',
+  boxNone: '<path d="M3 9V4h6m6 0h6v5m0 6v5h-6m-6 0H3v-5"/>',
   boxSolid: '<rect x="3" y="4" width="18" height="16" rx="2"/>',
   boxFill: '<path d="m4 3 8 8M3 12l8-8 8 8-8 8z"/><path fill="currentColor" d="M3 12h16l-8 8zm18 3q-4 6 0 6t0-6Z"/>',
   boxBorder: '<rect x="3" y="4" width="18" height="16" rx="2" stroke-dasharray="4 3"/>',
@@ -4342,9 +4342,10 @@ function positionTextFormat() {
     textFormat.hidden = true;
     return;
   }
-  // Match the box zoom until the toolbar reaches the viewport edges.
+  // Keep the controls readable when zoomed out and fit them within the viewport.
   const baseWidth = textFormat.offsetWidth, baseHeight = textFormat.offsetHeight;
-  const scale = Math.min(view.scale, Math.max(1, viewport.width - 12) / baseWidth,
+  const toolbarZoom = Math.max(.8, view.scale * 1.2);
+  const scale = Math.min(toolbarZoom, Math.max(1, viewport.width - 12) / baseWidth,
     Math.max(1, viewport.height - 12) / baseHeight);
   const barWidth = baseWidth * scale, barHeight = baseHeight * scale;
   const top = y - h - barHeight - 18 * scale;
