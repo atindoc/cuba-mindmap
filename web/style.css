@@ -1319,16 +1319,21 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
     &:not(.unfilled) {
       background: color-mix(in srgb, var(--box-accent) 26%, white);
     }
-    &:not(.borderless, .solid-border) {
-      /* Leave 2px around the focus ring after the 8px stripe or 3px dashes. */
+    &:not(.borderless) {
+      /* Keep a 2px gap after the 3px border or the dashed box's 8px stripe. */
+      --ring-left: 5px;
+      --ring-width: calc(100% - var(--ring-left) - 5px);
       --box-ring: linear-gradient(var(--box-focus, transparent) 0 0);
+      --stripe-width: 0px;
+      &:not(.solid-border) { --ring-left: 10px; --stripe-width: 6px; }
       background-image: linear-gradient(var(--box-border) 0 0), linear-gradient(#6200cc 0 0),
         var(--box-ring), var(--box-ring), var(--box-ring), var(--box-ring);
       background-repeat: no-repeat;
       background-origin: border-box;
-      background-position: left top, 2px 2px, 10px 5px, left 10px bottom 5px, 10px 5px, right 5px top 5px;
-      background-size: 6px calc(100% - 2px), 6px calc(100% - 2px),
-        calc(100% - 15px) 4px, calc(100% - 15px) 4px, 4px calc(100% - 10px), 4px calc(100% - 10px);
+      background-position: left top, 2px 2px, var(--ring-left) 5px, left var(--ring-left) bottom 5px,
+        var(--ring-left) 5px, right 5px top 5px;
+      background-size: var(--stripe-width) calc(100% - 2px), var(--stripe-width) calc(100% - 2px),
+        var(--ring-width) 4px, var(--ring-width) 4px, 4px calc(100% - 10px), 4px calc(100% - 10px);
     }
     &:not(.borderless, .solid-border)::before {
       clip-path: inset(0 0 0 8px);
@@ -1343,10 +1348,9 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
     }
     & li::marker { color: var(--neo-pink); font-weight: 800; }
   }
-  & .map-node.text-box:is(.borderless, .solid-border):is(.editing, [aria-pressed="true"]) {
+  & .map-node.text-box.borderless:is(.editing, [aria-pressed="true"]) {
     outline: none;
     box-shadow: inset 0 0 0 4px var(--text-focus);
-    &.solid-border { box-shadow: inset 0 0 0 4px var(--text-focus), var(--ui-key-shadow); }
   }
   & .text-box ::selection { background: var(--neo-cyan); color: #000; }
   & #node-resize-frame.text-resize i { background: transparent; border: 0; }
@@ -1382,9 +1386,10 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
   & #text-format button[aria-pressed="true"] { background: #2873af; color: white; }
 }
 #board .map-node.text-box:not(.borderless, .solid-border) { box-shadow: none; }
-#board[data-theme="brutalist"] .map-node.text-box:not(.borderless, .solid-border):is(.editing, [aria-pressed="true"]) {
+#board[data-theme="brutalist"] .map-node.text-box:not(.borderless):is(.editing, [aria-pressed="true"]) {
   outline: none;
   --box-focus: var(--text-focus);
+  &.solid-border { box-shadow: var(--ui-key-shadow); }
 }
 #board .map-node.text-box.unfilled { background: transparent; }
 #board .map-node.text-box.solid-border::before {
