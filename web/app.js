@@ -8715,7 +8715,7 @@ function focusClickedTextBox(node) {
   if (!item) return;
   // Only leave the overview when the text is still too small to read.
   const size = clamp(Number(textOptions(node).size) || 20, 12, 72);
-  if (view.scale >= 0.55 || size * view.scale >= 11) return;
+  if (view.scale >= 0.4 || size * view.scale >= 11) return;
   const fitScale = 0.78 * Math.min(viewport.width / item.width, viewport.height / item.height);
   const readingScale = Math.min(1, 20 / size);
   const gap = Math.max(0, readingScale - view.scale);

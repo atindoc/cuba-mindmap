@@ -1296,7 +1296,7 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
 }
 #board[data-theme="brutalist"] {
   background-size: 28px 28px;
-  --text-focus: #49158f;
+  --text-focus: #7946e8;
   & .map-node.text-box {
     border-radius: 0;
     &:not(.unfilled) {
