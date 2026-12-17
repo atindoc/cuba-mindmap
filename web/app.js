@@ -5644,6 +5644,9 @@ board.addEventListener('click', event => {
         return;
       }
       selectPointerNode(id);
+      if (event.detail === 1 && !event.altKey && (isShapeableNode(node) || isTextCard(node))) {
+        focusClickedNode(node);
+      }
     } else {
       clearMultiple();
       if (event.detail < 2) {
@@ -8573,36 +8576,50 @@ function blogTags(node, refresh) {
   return bar;
 }
 
-function moveCamera(x, y, duration) {
-  if (cameraMotion && Math.hypot(cameraMotion.x - x, cameraMotion.y - y) < 1) return;
-  const origin = { x: view.x, y: view.y };
-  const motion = { x, y };
+function moveCamera(x, y, duration, scale = view.scale, delay = 0) {
+  if (cameraMotion?.scale === scale && Math.hypot(cameraMotion.x - x, cameraMotion.y - y) < 1) return;
+  const origin = { x: view.x, y: view.y, scale: view.scale };
+  const motion = { x, y, scale };
   cameraMotion = motion;
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches || Math.hypot(x - origin.x, y - origin.y) < 1) {
-    cameraMotion = null;
-    Object.assign(view, { x, y });
-    draw();
-    return;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const stationary = scale === origin.scale && Math.hypot(x - origin.x, y - origin.y) < 1;
+  const start = performance.now() + delay;
+  function begin() {
+    if (cameraMotion !== motion) return;
+    if (reduced || stationary) {
+      cameraMotion = null;
+      Object.assign(view, motion);
+      draw();
+    } else requestAnimationFrame(tick);
   }
-  const start = performance.now();
   function tick(now) {
     if (cameraMotion !== motion) return;
     const t = clamp((now - start) / duration, 0, 1);
     const amount = t * t * (3 - 2 * t);
+    view.scale = origin.scale + (scale - origin.scale) * amount;
     view.x = origin.x + (x - origin.x) * amount;
     view.y = origin.y + (y - origin.y) * amount;
     draw();
     if (t < 1) requestAnimationFrame(tick);
     else cameraMotion = null;
   }
-  requestAnimationFrame(tick);
+  if (delay && !stationary) setTimeout(begin, delay);
+  else begin();
 }
 
-function centerNode(node) {
+function focusClickedNode(node) {
+  const item = nodes.get(node.id);
+  if (!item) return;
+  const fitScale = Math.min((viewport.width - 54) / item.width, (viewport.height - 68) / item.height);
+  // A second pointerdown cancels the pending motion so double-click editing stays under the cursor.
+  centerNode(node, Math.max(view.scale, Math.min(1, fitScale)), 240);
+}
+
+function centerNode(node, scale = view.scale, delay = 0) {
   dismissCodePreview();
-  const x = viewport.width / 2 - (node.x ?? 0) * view.scale;
-  const y = viewport.height / 2 - (node.y ?? 0) * view.scale;
-  moveCamera(x, y, 360);
+  const x = viewport.width / 2 - (node.x ?? 0) * scale;
+  const y = viewport.height / 2 - (node.y ?? 0) * scale;
+  moveCamera(x, y, 360, scale, delay);
 }
 
 function textEditor(parent, label, value, onChange) {
