@@ -172,6 +172,7 @@ const keys = {
 };
 const uid = () => crypto.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 const strokePaths = new WeakMap();
+const dashedArrowPaths = new WeakMap();
 const penKinds = {
   pen: { label: '细笔', icon: 'finePen', min: 2, max: 11, step: 1, defaultWidth: 4, opacity: 1 },
   brush: { label: '画刷', icon: 'paintBrush', min: 4, max: 22, step: 2, defaultWidth: 8, opacity: .82 },
@@ -185,6 +186,14 @@ const arrowStyles = {
   dotted: { label: '密点箭头', dots: [4, 8, 12, 16], spacing: 2, headSteps: 2 },
   sparse: { label: '疏点箭头', dots: [4, 13], spacing: 3.5, headSteps: 1 },
 };
+
+// Keep the saved arrow style portable across themes.
+function brutalistDash(style) {
+  if (selectedTheme() !== themes.brutalist) return null;
+  if (style === 'dotted') return [18, 14];
+  if (style === 'sparse') return [18, 26];
+  return null;
+}
 
 function blank(title) {
   return { id: uid(), title, nodes: [], edges: [] };
@@ -1816,7 +1825,9 @@ function baseLinePaint(edge) {
   if (arrow) {
     const { min, max } = arrowWidthOptions;
     const arrowSize = Number.isFinite(style.arrowWidth) ? clamp(style.arrowWidth, min, max) : 4;
-    return { color, width: arrowSize, dash: arrow.spacing ? [0, arrow.spacing * arrowSize] : [], customArrow: true, noHead: arrow.noHead, headSteps: arrow.headSteps };
+    const dash = brutalistDash(style.arrowStyle);
+    return { color, width: arrowSize, dash: dash ?? (arrow.spacing ? [0, arrow.spacing * arrowSize] : []),
+      customArrow: true, noHead: arrow.noHead, headSteps: dash ? 0 : arrow.headSteps };
   }
   return { color, width: Number(width) || (source?.main ? 1.65 : 1.25), dash: type === 'dash' ? [7, 5] : type === 'dot' ? [1, 5] : [] };
 }
@@ -1933,7 +1944,10 @@ function drawEdge(edge, g, paint = linePaint(edge)) {
   ctx.strokeStyle = paint.color;
   ctx.lineWidth = paint.width;
   ctx.setLineDash(paint.dash);
+  const flatDash = paint.customArrow && paint.dash[0] > 0;
+  if (flatDash) ctx.lineCap = 'butt';
   trace();
+  if (flatDash) ctx.lineCap = 'round';
   if (theme?.pipe) {
     ctx.strokeStyle = '#f8d49b';
     ctx.globalAlpha = .65;
@@ -4891,7 +4905,11 @@ function renderWorkbenchPanel() {
       const option = workbenchButton('', style, workbenchChoices.arrow, chooseWorkbenchValue);
       let glyph = noHead ? '<path d="M4 9h22"/>' : '<path d="M4 9h22m-4-4 4 4-4 4"/>';
       if (style === 'elbow') glyph = '<path d="M4 16V5h22m-4-4 4 4-4 4"/>';
-      if (headSteps) {
+      const dash = brutalistDash(style);
+      if (dash) {
+        glyph = '<path d="M3 9h21" stroke-linecap="butt" stroke-dasharray="5 ' +
+          (style === 'dotted' ? 3 : 7) + '"/><path d="M22 5l4 4-4 4"/>';
+      } else if (headSteps) {
         const points = [...dots.map(x => [x, 9]), [26, 9]];
         for (let step = 1; step <= headSteps; step++) {
           const offset = 6 * step / headSteps;
@@ -4901,8 +4919,8 @@ function renderWorkbenchPanel() {
       }
       option.innerHTML = '<svg viewBox="0 0 30 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
         glyph + '</svg>';
-      option.setAttribute('aria-label', label);
-      option.title = label;
+      option.title = dash ? (style === 'dotted' ? '虚线箭头' : '疏虚线箭头') : label;
+      option.setAttribute('aria-label', option.title);
       styles.append(option);
     }
     renderStrokeWidth(mode);
@@ -5179,7 +5197,7 @@ function inkScale(node) {
   return Number.isFinite(value) ? clamp(value, .15, 12) : 1;
 }
 
-function arrowGeometry({ points, width, style, horizontalFirst = false }) {
+function arrowGeometry({ points, width, style, horizontalFirst = false }, dash) {
   const [[x, y], [endX, endY]] = points;
   const radius = width / 2;
   if (style === 'elbow' && x !== endX && y !== endY) {
@@ -5208,13 +5226,22 @@ function arrowGeometry({ points, width, style, horizontalFirst = false }) {
     path.arc(px, py, radius, 0, Math.PI * 2);
     path.closePath();
   };
-  if (!length) dot(0);
-  else if (!dotSpacing && shaftEnd > 0) {
-    path.moveTo(...point(0, -radius));
-    path.lineTo(...point(shaftEnd + head / 2, -radius));
-    path.lineTo(...point(shaftEnd + head / 2, radius));
-    path.lineTo(...point(0, radius));
+  const segment = (start, end) => {
+    path.moveTo(...point(start, -radius));
+    path.lineTo(...point(end, -radius));
+    path.lineTo(...point(end, radius));
+    path.lineTo(...point(start, radius));
     path.closePath();
+  };
+  if (!length) dot(0);
+  else if (dash && shaftEnd > 0) {
+    const [mark, gap] = dash;
+    // Fit whole dashes so the last one meets the arrowhead.
+    const count = clamp(Math.round((shaftEnd + gap) / (mark + gap)), 1, 2048);
+    const step = (shaftEnd + gap) / count;
+    for (let i = 0; i < count; i++) segment(i * step, (i + 1) * step - gap);
+  } else if (!dotSpacing && shaftEnd > 0) {
+    segment(0, shaftEnd + head / 2);
   } else if (shaftEnd > 0) {
     const spacing = Math.max(width * dotSpacing, shaftEnd / 2048);
     for (let index = 0; index <= Math.floor(shaftEnd / spacing); index++) dot(index * spacing);
@@ -5280,12 +5307,14 @@ function paintBristles(samples, width) {
 }
 
 function strokeGeometry(stroke, preview = false) {
-  const cached = strokePaths.get(stroke);
+  const dash = stroke.kind === 'arrow' && brutalistDash(stroke.style);
+  const paths = dash ? dashedArrowPaths : strokePaths;
+  const cached = paths.get(stroke);
   if (cached) return cached;
   const { points, width, kind } = stroke;
   if (kind === 'arrow') {
-    const geometry = arrowGeometry(stroke);
-    if (!preview) strokePaths.set(stroke, geometry);
+    const geometry = arrowGeometry(stroke, dash);
+    if (!preview) paths.set(stroke, geometry);
     return geometry;
   }
   const path = new Path2D();
