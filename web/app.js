@@ -2725,7 +2725,10 @@ function branchArrowPoint(node, side) {
   const unit = 1 / Math.max(1, view.scale);
   const center = node.y + (item?.shift ?? 0);
   const rim = node.x + (item?.shift ?? 0) + side * width * scale / 2;
-  const x = rim + side * 18 * unit;
+  // The dashed box selection extends 5px + 4px beyond the rim in map units.
+  const outset = selectedTheme() === themes.brutalist && isTextBox(node) &&
+    boxBorder(textOptions(node)) === 'dashed' ? 9 : 0;
+  const x = rim + side * (outset + (18 - outset) * unit);
   const links = [];
   for (const edge of map.edges) {
     if (edge.from !== node.id && edge.to !== node.id) continue;
