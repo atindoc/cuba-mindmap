@@ -11,6 +11,9 @@ const icons = {
   alignLeft: '<path d="M4 5h16M4 10h10M4 15h16M4 20h12"/>',
   alignCenter: '<path d="M4 5h16M7 10h10M4 15h16M6 20h12"/>',
   alignRight: '<path d="M4 5h16M10 10h10M4 15h16M8 20h12"/>',
+  boxNone: '<path d="M3 9V4h6m6 0h6v5m0 6v5h-6m-6 0H3v-5M3 21 21 3"/>',
+  boxSolid: '<rect x="3" y="4" width="18" height="16" rx="2"/>',
+  boxFill: '<path d="m4 3 8 8M3 12l8-8 8 8-8 8z"/><path fill="currentColor" d="M3 12h16l-8 8zm18 3q-4 6 0 6t0-6Z"/>',
   boxBorder: '<rect x="3" y="4" width="18" height="16" rx="2" stroke-dasharray="4 3"/>',
   tiles: '<path fill="currentColor" stroke="none" d="M2 2h9v9H2zm11 0h9v9h-9zM2 13h9v9H2zm11 0h9v9h-9z"/>',
   classicMenu: '<path fill="currentColor" stroke="none" d="M2 4h3v3H2zm6 0h14v3H8zM2 11h3v3H2zm6 0h14v3H8zM2 18h3v3H2zm6 0h14v3H8z"/>',
@@ -81,6 +84,7 @@ const codePreviewReader = $('code-preview-reader');
 const codePreviewEditor = $('code-preview-editor');
 const codePreviewHighlight = $('code-preview-highlight');
 const layer = $('node-layer');
+const boxLayer = $('text-box-layer');
 const photoLayer = $('collected-photo-layer');
 const nodeSurfaceLayer = $('node-surface');
 const surfacePen = nodeSurfaceLayer.getContext('2d');
@@ -421,6 +425,9 @@ function isFreeArrow(node) { return node?.content?.ink?.kind === 'arrow'; }
 function isInkNode(node) { return Boolean(node?.content?.ink); }
 function isTextBox(node) { return isTextCard(node) && Boolean(node.content.textBox); }
 function boxCollapsed(node) { return isTextBox(node) && node.content.textBox.collapsed === true; }
+
+function behindNodes(node) { return isTextBox(node) && !node.content.textBox.collapsed; }
+function isTextFrame(node) { return behindNodes(node) && Boolean(node.frameSize?.width); }
 
 function normalizeSavedNode(node) {
   normalizeVideoNode(node);
@@ -1467,7 +1474,7 @@ function planConnectionGuide(edge, checkExisting = false) {
   const { a, b } = route;
   const endpoints = [routingBox(from, 2), routingBox(to, 2)];
   const lane = Math.max(80, Math.min(220, pointDistance(a, b) * .25));
-  const local = [...nodes.values()].filter(item => item !== from && item !== to &&
+  const local = [...nodes.values()].filter(item => item !== from && item !== to && !isTextFrame(item.node) &&
     isVisible(item.node.id) && !photoOwner(item.node) &&
     item.node.x + item.width / 2 > Math.min(a.x, b.x) - lane &&
     item.node.x - item.width / 2 < Math.max(a.x, b.x) + lane &&
@@ -2074,7 +2081,7 @@ function outlineNode(shape, x, y, width, height, extra = 0, pen = ctx) {
 }
 
 function drawNodeContact({ node, width, height }, scale, paint, theme) {
-  if (theme === themes.brutalist || theme === themes.macintosh || theme?.sketch || node.draft || isInkNode(node) || node.media?.kind === 'image' || theme?.glow || theme?.pipe) return;
+  if (behindNodes(node) || theme === themes.brutalist || theme === themes.macintosh || theme?.sketch || node.draft || isInkNode(node) || node.media?.kind === 'image' || theme?.glow || theme?.pipe) return;
   const attachment = !isShapeableNode(node);
   const shape = attachment ? 'round' : paint.shape;
   if (shape === 'underline' || shape === 'plain') return;
@@ -2600,7 +2607,7 @@ function draw() {
     ctx.setLineDash([]);
   }
   const transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')';
-  layer.style.transform = photoLayer.style.transform = transform;
+  layer.style.transform = boxLayer.style.transform = photoLayer.style.transform = transform;
   layoutPhotos();
   positionTextFormat();
   const item = nodes.get(selected);
@@ -2783,7 +2790,11 @@ function branchTarget(point) {
     // Prefer a card actually under the pointer, then retain an already-snapped card across its halo.
     const rank = (distance ? 10 + distance : 0) - (id === previous ? 8 : 0) +
       Math.min(1, Math.hypot(dx / item.width, dy / item.height));
-    if (rank < score) { best = item; score = rank; }
+    if (best && behindNodes(best.node) !== behindNodes(item.node)) {
+      if (behindNodes(item.node)) continue;
+    } else if (rank >= score) continue;
+    best = item;
+    score = rank;
   }
   return best;
 }
@@ -3086,7 +3097,8 @@ function layoutPhotos() {
     const open = collected && !code && pulledPhoto === item.node.id;
     const previewed = collected && code && pulledPhoto === item.node.id;
     if (previewed) preview = item.node;
-    const destination = collected && !open && !previewed ? photoLayer : layer;
+    // Keep expanded text below both canvas surfaces and collected attachments.
+    const destination = behindNodes(item.node) ? boxLayer : collected && !open && !previewed ? photoLayer : layer;
     if (item.element.parentNode !== destination) {
       // Preserve the slide transition when switching between stacking layers.
       if (destination.moveBefore && item.element.isConnected) destination.moveBefore(item.element, null);
@@ -3673,7 +3685,7 @@ function nodeObstacle(node) {
 
 function nodeObstacles(excluded = null) {
   return map.nodes.flatMap(node => {
-    if (node === excluded || (excluded instanceof Set && (excluded.has(node) || excluded.has(photoOwner(node))))) return [];
+    if (isTextFrame(node) || node === excluded || (excluded instanceof Set && (excluded.has(node) || excluded.has(photoOwner(node))))) return [];
     const box = nodeObstacle(node);
     return box ? [box] : [];
   });
@@ -3977,6 +3989,23 @@ function renderTextBox(item) {
   if (title.parentNode !== element || button.parentNode !== element) element.replaceChildren(title, button);
 }
 
+const boxBorders = {
+  none: { icon: 'boxNone', label: '无边框', next: 'dashed' },
+  dashed: { icon: 'boxBorder', label: '虚线边框', next: 'solid' },
+  solid: { icon: 'boxSolid', label: '实线边框', next: 'none' },
+};
+
+function boxBorder(options) {
+  if (options.border === false) return 'none';
+  if (options.border === 'solid' || options.border === 'dashed') return options.border;
+  // Older boxes used the theme's border and coupled the fill to its visibility.
+  return selectedTheme() === themes.brutalist ? 'solid' : 'dashed';
+}
+
+function boxFilled(options) {
+  return typeof options.fill === 'boolean' ? options.fill : options.border !== false;
+}
+
 function styleTextBox(element, node, size) {
   const options = textOptions(node);
   const collapsed = boxCollapsed(node);
@@ -3992,6 +4021,8 @@ function styleTextBox(element, node, size) {
   element.style.setProperty('--box-border', cssInk(options.stroke) || 'var(--theme-accent)');
   element.style.setProperty('--box-ink', cssInk(options.ink) || 'var(--theme-ink)');
   element.classList.toggle('borderless', options.border === false);
+  element.classList.toggle('solid-border', boxBorder(options) === 'solid');
+  element.classList.toggle('unfilled', !boxFilled(options));
   element.classList.toggle('question', !collapsed && Boolean(options.question));
 }
 
@@ -4022,7 +4053,8 @@ function previewTextDrag(event) {
 
 const TEXT_BOX_FORMAT = 'cuba.textBox.format';
 function boxFormat(options) {
-  const format = { border: options.border !== false, bold: !!options.bold, italic: !!options.italic };
+  const format = { border: options.border === false ? false : boxBorder(options),
+    fill: boxFilled(options), bold: !!options.bold, italic: !!options.italic };
   if (Number.isFinite(options.size)) format.size = clamp(options.size, 12, 72);
   if (['left', 'center', 'right'].includes(options.align)) format.align = options.align;
   return format;
@@ -4031,7 +4063,9 @@ function boxFormat(options) {
 let lastBoxFormat;
 try {
   const saved = JSON.parse(localStorage.getItem(TEXT_BOX_FORMAT));
-  if (typeof saved?.border === 'boolean') lastBoxFormat = boxFormat(saved);
+  if (typeof saved?.border === 'boolean' || ['dashed', 'solid'].includes(saved?.border)) {
+    lastBoxFormat = boxFormat(saved);
+  }
 } catch { /* Use the original click and drag defaults. */ }
 
 function finishTextDrag(event, cancel) {
@@ -4289,8 +4323,17 @@ function positionTextFormat() {
       button.setAttribute('aria-pressed', String(document.queryCommandState(key)));
       continue;
     }
-    if (key === 'smaller' || key === 'larger') button.disabled = key === 'smaller' ? size <= 12 : size >= 72;
-    else button.setAttribute('aria-pressed', String(key === 'border' ? options.border !== false :
+    if (key === 'border') {
+      const { icon: glyph, label, next } = boxBorders[boxBorder(options)];
+      if (button.dataset.icon !== glyph) {
+        button.dataset.icon = glyph;
+        button.innerHTML = icon(glyph);
+      }
+      button.title = label + '，点击切换为' + boxBorders[next].label;
+      button.setAttribute('aria-label', button.title);
+      button.setAttribute('aria-pressed', String(options.border !== false));
+    } else if (key === 'smaller' || key === 'larger') button.disabled = key === 'smaller' ? size <= 12 : size >= 72;
+    else button.setAttribute('aria-pressed', String(key === 'fill' ? boxFilled(options) :
       ['left', 'center', 'right'].includes(key) ? key === (options.align || 'left') : Boolean(options[key])));
   }
   const x = view.x + node.x * view.scale, y = view.y + node.y * view.scale;
@@ -4362,7 +4405,11 @@ textFormat.addEventListener('click', event => {
   }
   if (key === 'larger' || key === 'smaller') options.size = clamp((options.size || 20) + (key === 'larger' ? 2 : -2), 12, 72);
   else if (['left', 'center', 'right'].includes(key)) options.align = key;
-  else if (key === 'border') options.border = options.border === false;
+  else if (key === 'border') {
+    options.fill = boxFilled(options);
+    const next = boxBorders[boxBorder(options)].next;
+    options.border = next === 'none' ? false : next;
+  } else if (key === 'fill') options.fill = !boxFilled(options);
   else options[key] = !options[key];
   reflowTextBox(item);
   if (!edit) persist();
@@ -5711,10 +5758,11 @@ function coveredAttachmentOwner(attachment, ignored) {
 }
 
 function hitNode(x, y, ignore, textOnly = false) {
-  return [...nodes.values()].reverse().find(item =>
+  const hits = [...nodes.values()].reverse().filter(item =>
     isVisible(item.node.id) && !ignore.has(item.node.id) && (!textOnly || !item.node.media) && !photoOwner(item.node) &&
     Math.max(Math.abs(x - item.node.x) / item.width, Math.abs(y - item.node.y) / item.height) <=
-      (nodeFeedback.get(item)?.current ?? 1) / 2)?.node.id;
+      (nodeFeedback.get(item)?.current ?? 1) / 2);
+  return (hits.find(item => !behindNodes(item.node)) ?? hits[0])?.node.id;
 }
 
 const resizeFrame = $('node-resize-frame');
@@ -9997,7 +10045,7 @@ function renderMedia(item) {
 }
 function mediaPlacement(node, point, others) {
   const size = measure(node);
-  const boxes = others.map(other => ({ other, ...measure(other) }));
+  const boxes = others.filter(other => !isTextFrame(other)).map(other => ({ other, ...measure(other) }));
   const free = ({ x, y }) => boxes.every(({ other, width, height }) => {
     const gap = 14;
     return Math.abs(other.x - x) >= (width + size.width) / 2 + gap ||

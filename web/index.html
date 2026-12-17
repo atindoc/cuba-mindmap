@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#fdfbf6">
   <title>Cuba</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=fd857a8e4254">
+  <link rel="stylesheet" href="./style.css?v=966f86cd3e03">
   <link rel="stylesheet" href="./theme/scenes.css">
   <script src="./theme/presets.js" defer></script>
   <script src="./theme/custom.js" defer></script>
@@ -14,7 +14,7 @@
   <script src="./theme/cosmos.js" defer></script>
   <script src="./theme/atlas.js" defer></script>
   <script src="./vendor/hls.light.min.js" defer></script>
-  <script src="./app.js?v=879c68cf4636" defer></script>
+  <script src="./app.js?v=b21f02cf8302" defer></script>
 </head>
 <body>
   <main id="board" class="board" aria-label="Cuba 思维导图" tabindex="0">
@@ -73,6 +73,7 @@
         <path stroke="#d5436a" stroke-width="4" d="M227 14l19 44M215 45l43-18M218 22l36 28M244 12l-15 48"/>
       </svg>
     </div>
+    <div id="text-box-layer" class="node-layer" role="group" aria-label="文本框"></div>
     <canvas id="node-surface" aria-hidden="true"></canvas>
     <div id="collected-photo-layer" class="node-layer"></div>
     <canvas id="ink" aria-hidden="true"></canvas>
@@ -96,6 +97,7 @@
       <button type="button" data-format="insertUnorderedList" title="项目符号" aria-label="项目符号" data-icon="bullets"></button>
       <button type="button" data-format="insertOrderedList" title="编号列表" aria-label="编号列表" data-icon="numbers"></button>
       <button type="button" data-format="border" title="切换边框" aria-label="切换边框" data-icon="boxBorder"></button>
+      <button type="button" data-format="fill" title="切换填充" aria-label="切换填充" data-icon="boxFill"></button>
       <button type="button" data-format="question" title="问号标记" aria-label="问号标记">?</button>
     </div>
     <div id="node-resize-frame" aria-hidden="true" hidden></div>
