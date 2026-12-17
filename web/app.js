@@ -4367,10 +4367,9 @@ function positionTextFormat() {
     textFormat.hidden = true;
     return;
   }
-  // Keep the controls readable when zoomed out and fit them within the viewport.
+  // Match the box zoom until the toolbar reaches the viewport edges.
   const baseWidth = textFormat.offsetWidth, baseHeight = textFormat.offsetHeight;
-  const toolbarZoom = Math.max(.8, view.scale * 1.2);
-  const scale = Math.min(toolbarZoom, Math.max(1, viewport.width - 12) / baseWidth,
+  const scale = Math.min(view.scale, Math.max(1, viewport.width - 12) / baseWidth,
     Math.max(1, viewport.height - 12) / baseHeight);
   const barWidth = baseWidth * scale, barHeight = baseHeight * scale;
   const top = y - h - barHeight - 18 * scale;
