@@ -2518,6 +2518,26 @@ function draw() {
     ctx.restore();
   }
   if (shapeDrag?.preview) drawShapePreview(shapeDrag.preview);
+  if (drag?.guides) {
+    const { horizontal, vertical } = drag.guides;
+    const box = routingBox(nodes.get(drag.node.id));
+    const pad = 10 / view.scale;
+    ctx.save();
+    ctx.beginPath();
+    ctx.lineWidth = 1.5 / view.scale;
+    ctx.strokeStyle = theme?.selection ?? theme?.ink[0] ?? '#725984';
+    ctx.setLineDash([6 / view.scale, 5 / view.scale]);
+    if (horizontal) {
+      ctx.moveTo(Math.min(box.left, horizontal.left) - pad, box.top);
+      ctx.lineTo(Math.max(box.right, horizontal.right) + pad, box.top);
+    }
+    if (vertical) {
+      ctx.moveTo(box.left, Math.min(box.top, vertical.top) - pad);
+      ctx.lineTo(box.left, Math.max(box.bottom, vertical.bottom) + pad);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
   const selectionOutline = drag?.box ?? drag?.points;
   if (selectionOutline?.length > 1) {
     ctx.beginPath();
@@ -5696,6 +5716,35 @@ function moveEdgePort(state, point) {
   edge[prefix + 'Corner'] = corner;
 }
 
+function alignTextBox(item) {
+  // Each move starts at the unsnapped pointer position, even at low zoom.
+  const box = routingBox(item);
+  const tolerance = 6 / view.scale;
+  let horizontal, vertical;
+  let dx = tolerance, dy = tolerance;
+  for (const other of nodes.values()) {
+    if (other === item || other.element.hidden || !isTextBox(other.node)) continue;
+    const target = routingBox(other);
+    if (target.right < box.left || target.left > box.right) {
+      const distance = Math.abs(target.top - box.top);
+      if (distance <= dy) {
+        dy = distance;
+        horizontal = target;
+      }
+    }
+    if (target.bottom < box.top || target.top > box.bottom) {
+      const distance = Math.abs(target.left - box.left);
+      if (distance <= dx) {
+        dx = distance;
+        vertical = target;
+      }
+    }
+  }
+  if (horizontal) item.node.y = horizontal.top + item.height / 2;
+  if (vertical) item.node.x = vertical.left + item.width / 2;
+  drag.guides = horizontal || vertical ? { horizontal, vertical } : null;
+}
+
 function moveDrag(event) {
   if (edgeDrag?.pointer === event.pointerId) {
     const state = edgeDrag;
@@ -5802,7 +5851,9 @@ function moveDrag(event) {
       const lift = drag.owner && !drag.groupMove && position.node === node;
       position.node.x = lift ? cursor.x : position.x + dx / drag.scale;
       position.node.y = lift ? cursor.y : position.y + dy / drag.scale;
-      positionNode(nodes.get(position.node.id), edit?.id === position.node.id ? edit.text ?? edit.input.value : undefined);
+      const item = nodes.get(position.node.id);
+      if (!drag.groupMove && isTextBox(position.node)) alignTextBox(item);
+      positionNode(item, edit?.id === position.node.id ? edit.text ?? edit.input.value : undefined);
     }
     const attachment = node.media?.kind === 'image' || Boolean(node.content?.code);
     drag.target = null;
