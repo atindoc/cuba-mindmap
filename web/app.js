@@ -850,6 +850,13 @@ function cardOutlineWidth(node, theme) {
 
 function port(item, nx, ny, toward, arrow = false, offset) {
   const { node, width, height } = item;
+  if (!arrow && isTextBox(node)) {
+    // The CSS focus ring extends 2.5px outside the full box. Keep the round cap clear.
+    const gap = 3 * (item.outlineScale ?? 1) + (item.tipRadius ?? 0);
+    const x = node.x + (nx ? nx * (width / 2 + gap) : (offset ?? 0) * (width / 2 - 4));
+    const y = node.y + (ny ? ny * (height / 2 + gap) : (offset ?? 0) * (height / 2 - 4));
+    return { x, y, nx, ny, offset };
+  }
   // Meet the visible outline at both ends, including the card shadow.
   const theme = selectedTheme();
   const shape = nodePaint(node).shape;
@@ -1513,6 +1520,7 @@ function routingFrame(item, scale, tipRadius = 0) {
   const shift = item.shift ?? 0;
   if (scale === 1 && !tipRadius && !shift) return item;
   const node = item.node;
+  if (isTextBox(node)) return { ...item, width: item.width * scale, height: item.height * scale, outlineScale: scale, tipRadius };
   return {
     node: shift ? { ...node, x: node.x + shift, y: node.y + shift } : node,
     shadow: item.shadow, outlineScale: scale, tipRadius, width: (item.width - 4) * scale + 4,
@@ -1537,11 +1545,11 @@ function edgeGeometry(edge, preview = false) {
   if (cached?.key === key) return cached.geometry;
   const paint = linePaint(edge);
   const tipRadius = paint.noHead || paint.headSteps ? 0 : paint.width / 2;
-  const source = routingFrame(from, fromScale), target = routingFrame(to, toScale, tipRadius);
+  const source = routingFrame(from, fromScale, isTextBox(from.node) ? paint.width / 2 : 0), target = routingFrame(to, toScale, tipRadius);
   let route = outlineRoute(edge, source, target) ??
     (edge.routeGuide?.points?.length ? null : branchRoute(source, target, column)) ?? chooseRoute(edge, source, target);
   // Never let a degenerate path interrupt the frame before cards are drawn.
-  if (route && route.samples.length < 2) route = chooseRoute({}, from, to);
+  if (route && route.samples.length < 2) route = chooseRoute({}, source, target);
   let geometry = null;
   if (route && route.samples.length >= 2) {
     const { a, b, samples, commands, arrival } = route;
@@ -2885,7 +2893,8 @@ function drawBranchGuide(link, start) {
     }
   }
   const { side, point } = link;
-  const source = routingFrame(start, nodeFeedback.get(start)?.current ?? 1);
+  const source = routingFrame(start, nodeFeedback.get(start)?.current ?? 1,
+    isTextBox(start.node) ? linePaint(link.edge).width / 2 : 0);
   const a = cornerPort(source, link.edge.startCorner, false) ??
     port(source, side, 0, point, false, link.edge.startOffset ?? 0);
   const metro = selectedTheme()?.routing === 'metro';
