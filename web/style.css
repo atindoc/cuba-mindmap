@@ -1715,15 +1715,14 @@ button[aria-busy="true"]::before {
   }
   & #workbench-toggle:is(:hover, :focus-visible)::before { background: var(--neo-lime); }
   & #workbench-toggle:active::before { translate: 4px 4px; box-shadow: none; }
-  & #workbench { --workbench-spectrum: var(--neo-pink); }
   & #workbench-tools { padding: 4px; }
   & #workbench-panel { width: min(224px, calc(100vw - 144px)); }
   & #workbench-panel[data-tool="pen"] .workbench-colors { grid-template-columns: repeat(7, minmax(0, 1fr)); }
-  & #workbench :is(.workbench-swatch i, .workbench-color-icon), & #workbench .workbench-custom::before {
+  & #workbench .workbench-swatch i, & #workbench-panel[data-tool="pen"] .workbench-custom::before {
     border-radius: 0; border: var(--ui-border);
   }
   & #workbench .workbench-custom { border-radius: 0; }
-  & #workbench .workbench-custom::before { content: "+"; display: grid; place-items: center; background: #fff; }
+  & #workbench-panel[data-tool="pen"] .workbench-custom::before { content: "+"; display: grid; place-items: center; background: #fff; }
   & #workbench .workbench-width i { border-radius: 0; box-shadow: none; }
   & dialog::backdrop { background: transparent; }
   & .shortcut-dialog { translate: none; }
