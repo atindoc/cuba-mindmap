@@ -5448,16 +5448,10 @@ function startFreeArrow(event, original = null, endpoint = 1) {
 function addStrokePoint(event, last = false) {
   const points = liveStroke.stroke.points;
   if (liveStroke.stroke.kind === 'arrow') {
-    const { endpoint, start } = liveStroke;
+    const { endpoint, start, stroke } = liveStroke;
     const point = worldPoint(event);
-    if (!liveStroke.moved) {
-      if (pointDistance(start, point) * view.scale < 4) return;
-      // Lock the initial axis before snapping so crossing the diagonal won't flip the bend.
-      if (!liveStroke.original && liveStroke.stroke.style === 'elbow') {
-        liveStroke.stroke.horizontalFirst = Math.abs(point.x - start.x) > Math.abs(point.y - start.y);
-      }
-      liveStroke.moved = true;
-    }
+    if (!liveStroke.moved && pointDistance(start, point) * view.scale < 4) return;
+    liveStroke.moved = true;
     const [x, y] = points[1 - endpoint];
     if (event.shiftKey) {
       const angle = Math.round(Math.atan2(point.y - y, point.x - x) / (Math.PI / 4)) * Math.PI / 4;
@@ -5469,6 +5463,14 @@ function addStrokePoint(event, last = false) {
     if (Math.min(dx, dy) * view.scale <= alignmentTolerance) {
       if (dy <= dx) point.y = y;
       else point.x = x;
+    }
+    if (stroke.style === 'elbow') {
+      // When the bend flattens, keep the visible segment and turn at the moving end.
+      const [px, py] = points[endpoint];
+      if (px === x || py === y) {
+        const horizontal = px === x && py === y ? dx > dy : py === y;
+        stroke.horizontalFirst = endpoint === 1 ? horizontal : !horizontal;
+      }
     }
     points[endpoint] = [point.x, point.y, .5];
     return;
@@ -5512,7 +5514,7 @@ function endStroke(event, cancel = false) {
     if (original) {
       // Convert the preview back to local units and preserve the arrow's identity.
       const scale = inkScale(original);
-      original.content.ink = { ...original.content.ink,
+      original.content.ink = { ...original.content.ink, horizontalFirst: stroke.horizontalFirst,
         points: node.content.ink.points.map(([x, y, pressure]) => [x / scale, y / scale, pressure]) };
       original.x = node.x;
       original.y = node.y;
