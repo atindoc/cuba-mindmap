@@ -1263,6 +1263,12 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
   width: min(30px, 9vw); height: 30px; border-radius: 5px; padding: 0;
   display: grid; place-items: center; color: inherit; font-size: 17px;
 }
+#board[data-workbench="color"] .text-box:not(.box-summary) > span {
+  pointer-events: auto; user-select: text; cursor: text;
+}
+#text-format [data-format="color"] b {
+  border-bottom: 3px solid #e33e58; font: 700 16px/1.1 Arial, sans-serif;
+}
 #text-format button:hover { background: #f0f1f3; }
 #text-format button[aria-pressed="true"] { background: #e2f1ff; color: #006dc9; }
 #text-format [data-format="question"] { color: #ed5618; font-weight: bold; }

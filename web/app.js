@@ -3991,13 +3991,39 @@ function finishTextDrag(event, cancel) {
 
 // Persist a small allowlist of formatting, never pasted or imported HTML.
 const boxTags = new Set(['DIV', 'BR', 'B', 'I', 'U', 'STRIKE', 'S', 'STRONG', 'EM', 'UL', 'OL', 'LI']);
-function readBoxContent(root) {
-  const parts = [];
+// Save only validated foreground colors, never arbitrary inline styles.
+function boxInk(element) {
+  const rgb = element.style.color.match(/^rgb\((\d+), (\d+), (\d+)\)$/);
+  return cssInk(element.getAttribute('color')) ||
+    (rgb ? '#' + rgb.slice(1).map(n => Number(n).toString(16).padStart(2, '0')).join('') : '');
+}
+
+function readBoxContent(root, range = null, color = '', inherited = '', parts = []) {
+  function append(text, ink) {
+    if (!text) return;
+    const last = parts.at(-1);
+    if (!ink) parts.push(text);
+    else if (last?.[0] === 'SPAN' && last[2] === ink) last[1][0] += text;
+    else parts.push(['SPAN', [text], ink]);
+  }
   for (const child of root.childNodes) {
-    if (child.nodeType === Node.TEXT_NODE) parts.push(child.data);
-    else if (boxTags.has(child.nodeName)) parts.push([child.nodeName, readBoxContent(child)]);
-    else if (child.nodeName === 'P') parts.push(['DIV', readBoxContent(child)]);
-    else if (child.nodeType === Node.ELEMENT_NODE) parts.push(...readBoxContent(child));
+    if (child.nodeType === Node.TEXT_NODE) {
+      if (!range?.intersectsNode(child)) {
+        append(child.data, inherited);
+        continue;
+      }
+      const start = child === range.startContainer ? range.startOffset : 0;
+      const end = child === range.endContainer ? range.endOffset : child.length;
+      append(child.data.slice(0, start), inherited);
+      append(child.data.slice(start, end), color);
+      append(child.data.slice(end), inherited);
+    } else if (child.nodeType === Node.ELEMENT_NODE) {
+      const tag = child.nodeName === 'P' ? 'DIV' : child.nodeName;
+      const ink = boxInk(child) || inherited;
+      if (boxTags.has(tag)) parts.push([tag, readBoxContent(child, range, color, ink)]);
+      // Flatten color wrappers so repeated recoloring never nests spans.
+      else readBoxContent(child, range, color, ink, parts);
+    }
   }
   return parts;
 }
@@ -4032,7 +4058,12 @@ function renderBoxContent(root, text, parts) {
   }
   for (const part of parts) {
     if (typeof part === 'string') root.append(part);
-    else if (Array.isArray(part) && boxTags.has(part[0])) {
+    else if (Array.isArray(part) && part[0] === 'SPAN' && cssInk(part[2])) {
+      const span = document.createElement('span');
+      span.style.color = part[2];
+      renderBoxContent(span, '', part[1]);
+      root.append(span);
+    } else if (Array.isArray(part) && boxTags.has(part[0])) {
       const el = document.createElement(part[0]);
       renderBoxContent(el, '', part[1]);
       root.append(el);
@@ -4070,7 +4101,7 @@ function updateBoxInput(item) {
   const { input, options } = edit;
   const parts = readBoxContent(input);
   edit.text = boxPlainText(parts);
-  if (input.querySelector('b, i, strong, em, u, s, strike, ol, ul')) options.parts = parts;
+  if (input.querySelector('b, i, strong, em, u, s, strike, ol, ul, font[color], [style*="color"]')) options.parts = parts;
   else delete options.parts;
   reflowTextBox(item);
 }
@@ -4126,7 +4157,9 @@ function editTextBox(node, freshBox = false, pointer = null) {
   });
   input.addEventListener('keydown', boxEditingKey);
   input.addEventListener('blur', event => {
-    if (edit?.input === input && event.relatedTarget !== textSize) finishEdit();
+    if (edit?.input !== input || event.relatedTarget === textSize) return;
+    if (edit.colorRange && workbenchPanel.contains(event.relatedTarget)) return;
+    finishEdit();
   });
   input.focus({ preventScroll: true });
   const caret = pointer && textCaretAt(input, pointer.clientX, pointer.clientY);
@@ -4237,6 +4270,10 @@ textFormat.addEventListener('click', event => {
   const item = nodes.get(selected);
   if (!key || !isTextBox(item?.node)) return;
   const options = textOptions(item.node);
+  if (key === 'color') {
+    setWorkbenchOpen(true, 'color');
+    return;
+  }
   if (key === 'strikeThrough' || key === 'insertOrderedList' || key === 'insertUnorderedList' ||
       ((key === 'bold' || key === 'italic') && edit?.type === 'box' && !window.getSelection().isCollapsed)) {
     if (!edit) editTextBox(item.node);
@@ -4538,7 +4575,10 @@ function setWorkbenchMode(mode) {
       try { localStorage.setItem(WORKBENCH_MODE, mode); }
       catch { /* The active tool is still remembered while the page is open. */ }
     }
-    finishEdit();
+    const selection = mode === 'color' && edit?.type === 'box' && boxSelection(edit.input);
+    // Native color pickers take focus away from the editable selection.
+    if (selection) edit.colorRange = selection.cloneRange();
+    else finishEdit();
     finishCrop(false, false);
     cancelBranchLink();
     setSelectionMode(false);
@@ -4582,6 +4622,13 @@ function rememberWorkbenchArrow() {
 }
 
 function chooseWorkbenchValue(value) {
+  const range = workbenchMode === 'color' && edit?.colorRange;
+  if (range) {
+    edit.options.parts = readBoxContent(edit.input, range, value);
+    finishEdit();
+    setWorkbenchMode('');
+    return;
+  }
   if (workbenchMode === 'shape' || workbenchMode === 'arrow') {
     const changed = !branchLink && styleWorkbenchSelection(value);
     if (!changed && workbenchChoices[workbenchMode] === value) value = null;
@@ -4791,6 +4838,52 @@ function startWorkbenchArrow(id) {
   draw();
 }
 
+function boxSelection(root) {
+  const selection = window.getSelection();
+  if (!root || !selection.rangeCount || selection.isCollapsed) return null;
+  const range = selection.getRangeAt(0);
+  return root.contains(range.commonAncestorContainer) && range.toString().trim() ? range : null;
+}
+
+const boxWords = typeof Intl.Segmenter === 'function' && new Intl.Segmenter('zh', { granularity: 'word' });
+
+function boxWordAt(title, x, y) {
+  // A word can span multiple formatting elements. Segment each paragraph as a whole.
+  const caret = textCaretAt(title, x, y);
+  if (!caret) return null;
+  const block = caret.node.parentElement.closest('div, li');
+  const root = title.contains(block) ? block : title;
+  const runs = [], walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  let text = '', offset;
+  for (let run = walker.nextNode(); run; run = walker.nextNode()) {
+    if (run.nodeType === Node.ELEMENT_NODE) {
+      if (run.matches('br, div, ul, ol, li')) {
+        if (offset !== undefined) break;
+        runs.length = 0;
+        text = '';
+      }
+      continue;
+    }
+    if (run === caret.node) offset = text.length + caret.offset;
+    runs.push({ run, start: text.length });
+    text += run.data;
+  }
+  const words = boxWords ? boxWords.segment(text) : text.matchAll(/\S+/gu);
+  for (const word of words) {
+    const start = word.index, end = start + (word.segment ?? word[0]).length;
+    if (start > offset) break;
+    if (end < offset || word.isWordLike === false) continue;
+    const first = runs.findLast(r => r.start <= start);
+    const last = runs.findLast(r => r.start < end);
+    const range = document.createRange();
+    range.setStart(first.run, start - first.start);
+    range.setEnd(last.run, end - last.start);
+    if (Array.from(range.getClientRects()).some(rect =>
+      x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom)) return range;
+  }
+  return null;
+}
+
 function dyeTextBox(item, event, color) {
   const { node, title, element } = item;
   if (boxCollapsed(node)) return false;
@@ -4798,28 +4891,14 @@ function dyeTextBox(item, event, color) {
   const { clientX: x, clientY: y } = event;
   const bounds = element.getBoundingClientRect();
   const edge = Math.min(x - bounds.left, bounds.right - x, y - bounds.top, bounds.bottom - y);
-  // Include gaps between dashes, keeping the hit area inside the padding at every zoom.
-  const border = options.border !== false && edge <= Math.min(10 * view.scale, Math.max(6, 3 * view.scale));
-  if (!border) {
-    // The label spans the full width. Hit-test the rendered words so blank lines,
-    // alignment gaps and unused space cannot recolor the text.
-    const range = document.createRange();
-    const walker = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
-    let hit = false;
-    for (let run = walker.nextNode(); run && !hit; run = walker.nextNode()) {
-      for (const word of run.data.matchAll(/\S+/gu)) {
-        range.setStart(run, word.index);
-        range.setEnd(run, word.index + word[0].length);
-        hit = Array.from(range.getClientRects()).some(rect =>
-          x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom);
-        if (hit) break;
-      }
-    }
-    if (!hit) return false;
+  if (options.border !== false && edge <= Math.min(10 * view.scale, Math.max(6, 3 * view.scale))) {
+    if (options.stroke === color) return false;
+    options.stroke = color;
+    return true;
   }
-  const channel = border ? 'stroke' : 'ink';
-  if (options[channel] === color) return false;
-  options[channel] = color;
+  const range = boxSelection(title) ?? boxWordAt(title, x, y);
+  if (!range) return false;
+  options.parts = readBoxContent(title, range, color);
   return true;
 }
 
@@ -4919,9 +4998,16 @@ window.addEventListener('pointerup', finishShapeDrag);
 window.addEventListener('pointercancel', finishShapeDrag);
 workbenchPanel.addEventListener('lostpointercapture', finishShapeDrag);
 
+// Keep the contenteditable selection intact while opening the palette.
+workbench.addEventListener('pointerdown', event => {
+  if (edit?.type === 'box' && event.target.closest('#workbench-toggle, [data-tool="color"], .workbench-swatch, .workbench-custom')) {
+    event.preventDefault();
+  }
+});
+
 function toggleWorkbench() {
   const open = workbenchToggle.getAttribute('aria-expanded') !== 'true';
-  setWorkbenchOpen(open);
+  setWorkbenchOpen(open, edit?.type === 'box' && boxSelection(edit.input) ? 'color' : lastWorkbenchMode);
   if (!open) focusBoard();
 }
 updateWorkbenchShortcut();
@@ -5725,6 +5811,8 @@ board.addEventListener('pointerdown', event => {
   const selectingStroke = drawingTool && (event.ctrlKey || event.metaKey);
   const id = pointerNodeId(event);
   const stylingNode = id && mode === 'color';
+  // Let the browser select characters instead of dragging the entire box.
+  if (stylingNode && isTextBox(byId(id)) && nodes.get(id).title.contains(event.target)) return;
   if ((!mode || mode === 'arrow') && event.button === 0 && !selectionMode && !multiple.size &&
       !event.ctrlKey && !event.metaKey && !event.target.closest(controls)) {
     const node = byId(selected);
