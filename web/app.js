@@ -852,8 +852,8 @@ function cardOutlineWidth(node, theme) {
 function port(item, nx, ny, toward, arrow = false, offset) {
   const { node, width, height } = item;
   if (!arrow && isTextBox(node)) {
-    // The CSS focus ring extends 2.5px outside the full box. Keep the round cap clear.
-    const gap = 3 * (item.outlineScale ?? 1) + (item.tipRadius ?? 0);
+    // Browsers round fractional CSS outlines to device pixels.
+    const gap = item.tipRadius ?? 0;
     const x = node.x + (nx ? nx * (width / 2 + gap) : (offset ?? 0) * (width / 2 - 4));
     const y = node.y + (ny ? ny * (height / 2 + gap) : (offset ?? 0) * (height / 2 - 4));
     return { x, y, nx, ny, offset };
@@ -1529,6 +1529,13 @@ function routingFrame(item, scale, tipRadius = 0) {
   };
 }
 
+function sourceFrame(item, scale, paint) {
+  if (!isTextBox(item.node)) return routingFrame(item, scale);
+  const style = getComputedStyle(item.element);
+  const rim = style.outlineStyle === 'none' ? 0 : parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+  return routingFrame(item, scale, paint.width / 2 + rim * scale);
+}
+
 function edgeGeometry(edge, preview = false) {
   if (map.focusCalls && edge.relation === 'call' && edge.from !== selected &&
       edge.to !== selected && edge.id !== activeEdge) return null;
@@ -1541,12 +1548,12 @@ function edgeGeometry(edge, preview = false) {
   const column = preview ? undefined : branchColumn(edge);
   const key = [edge.from, edge.to, column, from.routeKey, to.routeKey, from.shift, to.shift, fromScale, toScale, edge.startPort, edge.startOffset, edge.startPortPinned,
     edge.startCorner, edge.endPort, edge.endOffset, edge.endCorner, edge.appearance?.arrowStyle, edge.appearance?.arrowWidth,
-    JSON.stringify(edge.routeGuide), mapAppearance().theme, nodeIsActive(to.node), macintoshEdgeSelected(edge)].join('/');
+    JSON.stringify(edge.routeGuide), mapAppearance().theme, isTextBox(from.node) && nodeIsActive(from.node), nodeIsActive(to.node), macintoshEdgeSelected(edge)].join('/');
   const cached = routeCache.get(edge.id);
   if (cached?.key === key) return cached.geometry;
   const paint = linePaint(edge);
   const tipRadius = paint.noHead || paint.headSteps ? 0 : paint.width / 2;
-  const source = routingFrame(from, fromScale, isTextBox(from.node) ? paint.width / 2 : 0), target = routingFrame(to, toScale, tipRadius);
+  const source = sourceFrame(from, fromScale, paint), target = routingFrame(to, toScale, tipRadius);
   let route = outlineRoute(edge, source, target) ??
     (edge.routeGuide?.points?.length ? null : branchRoute(source, target, column)) ?? chooseRoute(edge, source, target);
   // Never let a degenerate path interrupt the frame before cards are drawn.
@@ -2894,8 +2901,7 @@ function drawBranchGuide(link, start) {
     }
   }
   const { side, point } = link;
-  const source = routingFrame(start, nodeFeedback.get(start)?.current ?? 1,
-    isTextBox(start.node) ? linePaint(link.edge).width / 2 : 0);
+  const source = sourceFrame(start, nodeFeedback.get(start)?.current ?? 1, linePaint(link.edge));
   const a = cornerPort(source, link.edge.startCorner, false) ??
     port(source, side, 0, point, false, link.edge.startOffset ?? 0);
   const metro = selectedTheme()?.routing === 'metro';
