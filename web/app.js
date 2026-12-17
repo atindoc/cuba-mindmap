@@ -2658,6 +2658,7 @@ function draw() {
   positionTextFormat();
   const item = nodes.get(selected);
   drawResizeFrame(true);
+  if (isNib(item?.node) && !multiple.size && !item.element.hidden) drawInkSelection(item, true);
   drawBranchDirection();
   const tags = $('map-tags');
   tags.hidden = !item || !tags.childElementCount || !isVisible(item.node.id);
@@ -5488,7 +5489,8 @@ function arrowEndpoints(node) {
   return node.content.ink.points.map(([x, y]) => ({ x: node.x + x * scale, y: node.y + y * scale }));
 }
 
-function drawInkNode({ node, width, height }) {
+function drawInkNode(item) {
+  const { node } = item;
   const scale = inkScale(node);
   const active = node.id === selected || multiple.has(node.id);
   const arrow = isFreeArrow(node);
@@ -5497,14 +5499,30 @@ function drawInkNode({ node, width, height }) {
   ctx.scale(scale, scale);
   drawStroke(node.content.ink, cssInk(node.appearance?.color) || node.content.ink.color, active && arrow);
   ctx.restore();
-  if (active && !arrow) {
-    ctx.save();
-    ctx.strokeStyle = '#8b5bb5';
-    ctx.lineWidth = 1.5 / view.scale;
-    ctx.setLineDash([4 / view.scale, 3 / view.scale]);
-    ctx.strokeRect(node.x - width / 2, node.y - height / 2, width, height);
-    ctx.restore();
+  if (active && !arrow && (!isNib(node) || multiple.size)) drawInkSelection(item);
+}
+
+function drawInkSelection({ node, width, height }, maskDimensions = false) {
+  ctx.save();
+  if (maskDimensions && !nibDimensions.hidden) {
+    // Leave a gap in the dashed outline without painting over the paper or ink.
+    for (const label of nibDimensions.children) {
+      if (label.hidden) continue;
+      const x = (parseFloat(label.style.left) - view.x) / view.scale;
+      const y = (parseFloat(label.style.top) - view.y) / view.scale;
+      const half = (parseFloat(label.firstElementChild.style.width) * 3.6 + 6) / view.scale;
+      ctx.beginPath();
+      ctx.rect(node.x - width / 2 - 2 / view.scale, node.y - height / 2 - 2 / view.scale,
+        width + 4 / view.scale, height + 4 / view.scale);
+      ctx.rect(x - half, y - 8 / view.scale, half * 2, 16 / view.scale);
+      ctx.clip('evenodd');
+    }
   }
+  ctx.strokeStyle = '#8b5bb5';
+  ctx.lineWidth = 1.5 / view.scale;
+  ctx.setLineDash([4 / view.scale, 3 / view.scale]);
+  ctx.strokeRect(node.x - width / 2, node.y - height / 2, width, height);
+  ctx.restore();
 }
 
 function strokeAt(event, forgiving) {
@@ -6088,8 +6106,61 @@ function nibJoint(node, points, index, atEnd) {
   const base = Math.atan2(fixed.y - pivot.y, fixed.x - pivot.x);
   const delta = Math.atan2(moving.y - pivot.y, moving.x - pivot.x) - base;
   const angle = Math.atan2(Math.sin(delta), Math.cos(delta));
-  return { pivot, base, angle, target: atEnd ? other : node, from: atEnd ? corner : vertex,
-    to: atEnd ? next : index, distance: pointDistance(pivot, moving) };
+  return { pivot, base, angle, ray, adjacent, node, vertex, other, corner };
+}
+
+// The angle bisector meets the opposite side at Q, dividing it in the ratio
+// of the two arm lengths. Intersect Q -> pivot with the circle subtending
+// the requested angle at the two fixed ends, keeping the original bend side.
+function nibPivotForAngle({ pivot, ray: a, adjacent: b }, degrees) {
+  const span = pointDistance(a, b);
+  const left = pointDistance(a, pivot), right = pointDistance(b, pivot);
+  if (!span || !left || !right || degrees <= 0 || degrees > 180) return null;
+  const along = span * left / (left + right);
+  const ux = (b.x - a.x) / span, uy = (b.y - a.y) / span;
+  const q = { x: a.x + ux * along, y: a.y + uy * along };
+  if (degrees === 180) return q;
+  const run = pointDistance(q, pivot);
+  if (run > 1e-8 && Math.abs(ux * (pivot.y - q.y) - uy * (pivot.x - q.x)) < 1e-10) return null;
+  const vx = run > 1e-8 ? (pivot.x - q.x) / run : -uy;
+  const vy = run > 1e-8 ? (pivot.y - q.y) / run : ux;
+  const offset = span / (2 * Math.tan(degrees * Math.PI / 180));
+  const projection = (span / 2 - along) * (ux * vx + uy * vy) + offset * Math.abs(ux * vy - uy * vx);
+  const product = along * (span - along);
+  const root = Math.hypot(projection, Math.sqrt(product));
+  const distance = projection < 0 ? product / (root - projection) : projection + root;
+  return { x: q.x + vx * distance, y: q.y + vy * distance };
+}
+
+function nibJointMembers(joint) {
+  const members = [];
+  for (const [node, index] of [[joint.node, joint.vertex], [joint.other, joint.corner]]) {
+    if (members.some(member => member.node === node)) continue;
+    const ink = node.content.ink;
+    const [px, py] = ink.points[index];
+    const indices = ink.points.map(([x, y]) => Math.hypot(x - px, y - py) < 1e-7);
+    members.push({ node, indices, x: node.x, y: node.y, ink });
+  }
+  return members;
+}
+
+function moveNibJoint(members, point) {
+  for (const { node, indices, x, y, ink } of members) {
+    const scale = inkScale(node);
+    node.x = x;
+    node.y = y;
+    const points = ink.points.map((p, i) => indices[i] ? [(point.x - x) / scale, (point.y - y) / scale, p[2]] : p);
+    recenterNib(node, points);
+    positionNode(nodes.get(node.id));
+  }
+}
+
+function nibJointAt(event) {
+  const hit = nearbyNibVertex(worldPoint(event), null, event.pointerType === 'touch' ? 14 : 9);
+  if (!hit) return null;
+  const points = arrowEndpoints(hit.node);
+  if (points.length < 2) return null;
+  return nibJoint(hit.node, points, hit.i || 1, hit.i > 0);
 }
 
 function placeNibValue(input, value, x, y) {
@@ -6138,7 +6209,7 @@ function positionNibDimensions(node, paintAngles) {
       ctx.restore();
     }
     const bisector = base + angle / 2;
-    const radius = Math.min(86, Math.max(40, 22 / Math.sin(Math.abs(angle) / 2)));
+    const radius = Math.min(86, Math.max(48, 22 / Math.sin(Math.abs(angle) / 2)));
     placeNibValue(input, Math.abs(angle) * 180 / Math.PI,
       view.x + pivot.x * view.scale + radius * Math.cos(bisector),
       view.y + pivot.y * view.scale + radius * Math.sin(bisector));
@@ -6159,33 +6230,33 @@ function changeNibDimension(input) {
       input.value === input.dataset.original) return;
   const points = arrowEndpoints(node);
   const index = Math.min(nibSegment, points.length - 1);
-  let target = node, from = index - 1, to = index;
-  const a = points[from], b = points[to];
-  let length = number, angle = Math.atan2(b.y - a.y, b.x - a.x), pivot = a;
-  if (input === nibLength) {
-    if (number < .01 || number > Number.MAX_SAFE_INTEGER) return;
-  } else {
+  if (input !== nibLength) {
     const joint = nibJoint(node, points, index, input === endAngle);
-    if (!joint || number < 0 || number > 180) return;
-    ({ target, from, to, pivot, distance: length } = joint);
-    angle = joint.base + (joint.angle < 0 ? -1 : 1) * number * Math.PI / 180;
+    const point = joint && nibPivotForAngle(joint, number);
+    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
+    moveNibJoint(nibJointMembers(joint), point);
+    persist();
+    render();
+    return;
   }
-  const scale = inkScale(target);
-  const end = arrowEndpoints(target)[to];
-  const cos = Math.cos(angle), sin = Math.sin(angle);
-  const dx = (pivot.x - end.x + length * (Math.abs(cos) < 1e-12 ? 0 : cos)) / scale;
-  const dy = (pivot.y - end.y + length * (Math.abs(sin) < 1e-12 ? 0 : sin)) / scale;
-  const stroke = target.content.ink;
+  if (number < .01 || number > Number.MAX_SAFE_INTEGER) return;
+  const pivot = points[index - 1], end = points[index];
+  const scale = inkScale(node);
+  const length = pointDistance(pivot, end);
+  if (!length) return;
+  const factor = (number / length - 1) / scale;
+  const dx = (end.x - pivot.x) * factor, dy = (end.y - pivot.y) * factor;
+  const stroke = node.content.ink;
   const last = stroke.points.length - 1;
   const [firstX, firstY] = stroke.points[0];
   const closed = last >= 3 && Math.hypot(stroke.points[last][0] - firstX, stroke.points[last][1] - firstY) < 1e-7;
   const shifted = stroke.points.map((point, i) => {
     // A closed path stores its starting vertex twice. Move both copies together.
-    const move = closed ? i % last === to % last : (to > from ? i >= to : i <= to);
+    const move = closed ? i % last === index % last : i >= index;
     return move ? [point[0] + dx, point[1] + dy, point[2]] : point;
   });
   // Keep an exactly snapped neighbouring endpoint attached when the joint moves.
-  const linked = nearbyNibVertex(end, target, 1e-6);
+  const linked = nearbyNibVertex(end, node, 1e-6);
   if (linked && pointDistance(end, pivot) > 1e-7) {
     const ratio = scale / inkScale(linked.node);
     const other = linked.node.content.ink.points;
@@ -6194,7 +6265,7 @@ function changeNibDimension(input) {
         ? [x + dx * ratio, y + dy * ratio, pressure] : other[i]);
     recenterNib(linked.node, moved);
   }
-  recenterNib(target, shifted);
+  recenterNib(node, shifted);
   persist();
   render();
 }
@@ -6245,7 +6316,7 @@ function drawResizeFrame(paintAngles = false) {
   resizeFrame.classList.toggle('ink-resize', isInkNode(item?.node));
   resizeFrame.classList.toggle('text-resize', isTextBox(item?.node));
   const visible = item && !item.element.hidden && !item.element.dataset.imagePending &&
-    !(edit || multiple.size || selectionMode || branchLink || cropEdit || (drag?.moved && !resize));
+    !(edit || multiple.size || selectionMode || branchLink || cropEdit || (drag?.moved && !resize && !drag.joint));
   const attachment = item?.photoBounds;
   const activeAttachment = Boolean(visible && isAttachment && grip && !activeWorkbenchMode() &&
     (!photoOwner(item.node) || attachment));
@@ -6428,6 +6499,22 @@ board.addEventListener('pointerdown', event => {
   const drawingTool = mode === 'pen';
   const selectingStroke = drawingTool && (event.ctrlKey || event.metaKey);
   const id = pointerNodeId(event);
+  if ((!mode || (drawingTool && penKind === 'nib')) && event.button === 0 &&
+      !(edit || selectionMode || multiple.size || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) &&
+      (!id || isNib(byId(id))) && !event.target.closest(controls)) {
+    const joint = nibJointAt(event);
+    if (joint) {
+      event.preventDefault();
+      focusBoard();
+      cameraMotion = null;
+      nibSegment = joint.vertex || 1;
+      selectPointerNode(joint.node.id);
+      drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY, scale: view.scale,
+        joint, members: nibJointMembers(joint), moved: false };
+      board.setPointerCapture(event.pointerId);
+      return;
+    }
+  }
   const stylingNode = id && mode === 'color';
   // Let the browser select characters instead of dragging the entire box.
   if (stylingNode && isTextBox(byId(id)) && nodes.get(id).title.contains(event.target)) return;
@@ -6601,6 +6688,17 @@ function moveDrag(event) {
   if (drag?.id !== event.pointerId) return;
   const dx = event.clientX - drag.clientX;
   const dy = event.clientY - drag.clientY;
+  if (drag.joint) {
+    if (!drag.moved && Math.hypot(dx, dy) < 2) return;
+    const { pivot, ray, adjacent } = drag.joint;
+    const point = { x: pivot.x + dx / drag.scale, y: pivot.y + dy / drag.scale };
+    if (Math.min(pointDistance(point, ray), pointDistance(point, adjacent)) * drag.scale < 1) return;
+    drag.moved = true;
+    board.classList.add('grabbing');
+    moveNibJoint(drag.members, point);
+    draw();
+    return;
+  }
   if (drag.textBox) {
     previewTextDrag(event);
     return;
@@ -6753,6 +6851,21 @@ function endDrag(event, cancel = false) {
     return;
   }
   if (drag?.id !== event.pointerId) return;
+  if (drag.joint) {
+    const { members, moved } = drag;
+    drag = null;
+    board.classList.remove('grabbing');
+    if (board.hasPointerCapture(event.pointerId)) board.releasePointerCapture(event.pointerId);
+    if (cancel) {
+      for (const { node, x, y, ink } of members) {
+        Object.assign(node, { x, y });
+        node.content.ink = ink;
+      }
+    } else if (moved) persist();
+    preventClick = true;
+    render();
+    return;
+  }
   if (drag.textBox) {
     finishTextDrag(event, cancel);
     return;
@@ -7189,7 +7302,7 @@ document.addEventListener('keydown', event => {
       return;
     }
   }
-  if (drag?.textBox || drag?.resize) {
+  if (drag?.textBox || drag?.resize || drag?.joint) {
     if (event.key === 'Escape') {
       if (drag.textBox) setWorkbenchOpen(false);
       else endDrag({ pointerId: drag.id }, true);
