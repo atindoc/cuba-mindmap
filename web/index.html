@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#fdfbf6">
   <title>Cuba</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=9d5353db31e9">
+  <link rel="stylesheet" href="./style.css?v=b7bc0e76be59">
   <link rel="stylesheet" href="./theme/scenes.css">
   <script src="./theme/presets.js" defer></script>
   <script src="./theme/custom.js" defer></script>
@@ -14,7 +14,7 @@
   <script src="./theme/cosmos.js" defer></script>
   <script src="./theme/atlas.js" defer></script>
   <script src="./vendor/hls.light.min.js" defer></script>
-  <script src="./app.js?v=40339d2e0793" defer></script>
+  <script src="./app.js?v=b18f1264f867" defer></script>
 </head>
 <body>
   <main id="board" class="board" aria-label="Cuba 思维导图" tabindex="0">
@@ -99,6 +99,10 @@
       <button type="button" data-format="border" title="切换边框" aria-label="切换边框" data-icon="boxBorder"></button>
       <button type="button" data-format="fill" title="切换填充" aria-label="切换填充" data-icon="boxFill"></button>
       <button type="button" data-format="question" title="问号标记" aria-label="问号标记">?</button>
+    </div>
+    <div id="nib-dimensions" role="group" aria-label="线段尺寸" hidden>
+      <label title="长度，固定起点"><input aria-label="线段长度" inputmode="decimal" autocomplete="off">px</label>
+      <label title="首段以向右为零，后续相对上一段，顺时针为正"><input aria-label="线段转角" inputmode="decimal" autocomplete="off">°</label>
     </div>
     <div id="node-resize-frame" aria-hidden="true" hidden></div>
     <div class="toolbar">

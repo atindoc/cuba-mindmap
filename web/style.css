@@ -147,17 +147,6 @@ body.shortcut-mode {
 .workbench-shapes button:active { cursor: grabbing; }
 .workbench-shapes canvas { width: 24px; height: 19px; pointer-events: none; }
 :is(.workbench-pen-kinds, .workbench-arrow-styles) button { display: grid; place-items: center; }
-#workbench-panel:has(.nib-fields) { max-height: min(84dvh, 560px); }
-.nib-fields, .nib-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.nib-fields label { display: grid; grid-template-columns: 1fr auto; gap: 4px; align-items: center; font-size: 12px; }
-.nib-fields input {
-  grid-column: 1; width: 100%; min-width: 0; padding: 5px; border: 1px solid currentColor;
-  border-radius: 5px; background: var(--surface); color: inherit; font: inherit; appearance: textfield;
-}
-.nib-fields input::-webkit-inner-spin-button { appearance: none; }
-.nib-fields input:invalid { border-color: #d74040; }
-.nib-hint { font-size: 12px; line-height: 1.5; }
-body:is([data-theme="brutalist"], [data-theme="macintosh"]) .nib-fields input { border-radius: 0; border-width: 2px; }
 .workbench-flat-brush { grid-row: 2; grid-column: 1; }
 .workbench-pen-kinds svg { width: 22px; height: 22px; pointer-events: none; }
 #workbench-panel .workbench-arrow-styles button { min-width: 0; padding-inline: 0; }
@@ -864,6 +853,18 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
 
 /* Edge and corner zones stay clickable but invisible: the node itself is the
    only thing drawn, so selecting no longer adds a dashed box around it. */
+#nib-dimensions {
+  position: absolute; z-index: 6; transform: translate(-50%, -50%); display: flex;
+  background: #fffffff2; color: #45404d; border-radius: 6px; box-shadow: 0 1px 4px #20182c24;
+  font: 500 11px/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+}
+#nib-dimensions label { display: flex; align-items: center; padding: 3px 6px; cursor: text; border-radius: inherit; }
+#nib-dimensions label + label { box-shadow: -1px 0 #49386422; }
+#nib-dimensions label:is(:hover, :focus-within) { color: #613299; background: #f1eaff; }
+#nib-dimensions input {
+  font: inherit; color: inherit; background: transparent; border: 0; outline: none;
+  min-width: 2ch; max-width: 12ch; padding: 0; margin-right: 2px; text-align: right;
+}
 #node-resize-frame { position: absolute; z-index: 4; pointer-events: none; }
 #node-resize-frame i { position: absolute; pointer-events: auto; touch-action: none; }
 #node-resize-frame :is([data-side="n"],[data-side="s"]) {
