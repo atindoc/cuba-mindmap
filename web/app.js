@@ -8718,7 +8718,10 @@ function focusClickedTextBox(node) {
   if (!item) return;
   // Only leave the overview when the text is still too small to read.
   const size = clamp(Number(textOptions(node).size) || 20, 12, 72);
-  if (view.scale >= 0.4 || size * view.scale >= 11) return;
+  const largeFrame = isTextFrame(node) && item.width * view.scale >= viewport.width * 0.3 &&
+    item.height * view.scale >= viewport.height * 0.15;
+  if (largeFrame ? view.scale > 0.6 || size * view.scale >= 13
+    : view.scale >= 0.4 || size * view.scale >= 11) return;
   // Leave room for nearby nodes around shallow frames up to two lines high.
   const compact = isTextFrame(node) && item.height <= 28 + 3 * size && item.width <= viewport.width * 0.35;
   const fitScale = Math.min((compact ? 0.225 : 0.78) * viewport.width / item.width,
