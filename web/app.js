@@ -8618,9 +8618,9 @@ function moveCamera(x, y, duration, scale = view.scale, delay = 0) {
 function focusClickedTextBox(node) {
   const item = nodes.get(node.id);
   if (!item) return;
-  const fitScale = 0.7 * Math.min(viewport.width / item.width, viewport.height / item.height);
+  const fitScale = 0.6 * Math.min(viewport.width / item.width, viewport.height / item.height);
   // A second pointerdown cancels the pending motion so double-click editing stays under the cursor.
-  centerNode(node, Math.max(view.scale, Math.min(view.scale * 1.15, 1, fitScale)), 240);
+  centerNode(node, zoomScale(fitScale), 240);
 }
 
 function centerNode(node, scale = view.scale, delay = 0) {
