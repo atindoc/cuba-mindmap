@@ -4785,11 +4785,10 @@ function renderWorkbenchPanel() {
     workbenchPalette(mode);
   } else if (mode === 'arrow') {
     const styles = workbenchGroup('箭头线型', 'workbench-arrow-styles');
-    styles.style.setProperty('--columns', Object.keys(arrowStyles).length);
     for (const [style, { label, dots, headSteps, noHead }] of Object.entries(arrowStyles)) {
       const option = workbenchButton('', style, workbenchChoices.arrow, chooseWorkbenchValue);
       let glyph = noHead ? '<path d="M4 9h22"/>' : '<path d="M4 9h22m-4-4 4 4-4 4"/>';
-      if (style === 'elbow') glyph = '<path d="M4 2v11h22m-4-4 4 4-4 4"/>';
+      if (style === 'elbow') glyph = '<path d="M4 16V5h22m-4-4 4 4-4 4"/>';
       if (headSteps) {
         const points = [...dots.map(x => [x, 9]), [26, 9]];
         for (let step = 1; step <= headSteps; step++) {
