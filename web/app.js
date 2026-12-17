@@ -5074,22 +5074,24 @@ function inkScale(node) {
   return Number.isFinite(value) ? clamp(value, .15, 12) : 1;
 }
 
-function arrowGeometry({ points, width, style }) {
-  const path = new Path2D();
+function arrowGeometry({ points, width, style, horizontalFirst = false }) {
   const [[x, y], [endX, endY]] = points;
+  const radius = width / 2;
   if (style === 'elbow' && x !== endX && y !== endY) {
-    // Keep only the two editable endpoints in the saved stroke.
-    const tail = arrowGeometry({ points: [[x, endY], points[1]], width, style: 'solid' });
-    const radius = width / 2;
-    tail.path.rect(x - radius, Math.min(y, endY) - radius, width, Math.abs(y - endY) + width);
+    const bend = horizontalFirst ? [endX, y] : [x, endY];
+    const tail = arrowGeometry({ points: [bend, points[1]], width, style: 'solid' });
+    tail.path.rect(Math.min(x, bend[0]) - radius, Math.min(y, bend[1]) - radius,
+      Math.abs(x - bend[0]) + width, Math.abs(y - bend[1]) + width);
     tail.samples.unshift({ x, y, radius });
+    tail.bounds.left = Math.min(tail.bounds.left, x - radius);
+    tail.bounds.right = Math.max(tail.bounds.right, x + radius);
     tail.bounds.top = Math.min(tail.bounds.top, y - radius);
     tail.bounds.bottom = Math.max(tail.bounds.bottom, y + radius);
     return tail;
   }
+  const path = new Path2D();
   const length = Math.hypot(endX - x, endY - y);
   const ux = length ? (endX - x) / length : 1, uy = length ? (endY - y) / length : 0;
-  const radius = width / 2;
   const { noHead, spacing: dotSpacing } = arrowStyles[style];
   const head = noHead ? 0 : Math.min(length, Math.max(8, width * 3));
   const halfHead = head * .45;
@@ -5335,6 +5337,7 @@ function startFreeArrow(event, original = null, endpoint = 1) {
   strokeBlocksClick = true;
   liveStroke = { pointer: event.pointerId, project: map, original, endpoint, start,
     stroke: { kind: 'arrow', style: ink?.style ?? workbenchChoices.arrow,
+      horizontalFirst: ink?.horizontalFirst,
       width: ink ? ink.width * inkScale(original) : arrowWidth,
       color: cssInk(original?.appearance?.color) || ink?.color || arrowInk,
       points: points.map(({ x, y }) => [x, y, .5]) } };
@@ -5346,8 +5349,14 @@ function addStrokePoint(event, last = false) {
   if (liveStroke.stroke.kind === 'arrow') {
     const { endpoint, start } = liveStroke;
     const point = worldPoint(event);
-    if (!liveStroke.moved && pointDistance(start, point) * view.scale < 4) return;
-    liveStroke.moved = true;
+    if (!liveStroke.moved) {
+      if (pointDistance(start, point) * view.scale < 4) return;
+      // Lock the initial axis before snapping so crossing the diagonal won't flip the bend.
+      if (!liveStroke.original && liveStroke.stroke.style === 'elbow') {
+        liveStroke.stroke.horizontalFirst = Math.abs(point.x - start.x) > Math.abs(point.y - start.y);
+      }
+      liveStroke.moved = true;
+    }
     const [x, y] = points[1 - endpoint];
     if (event.shiftKey) {
       const angle = Math.round(Math.atan2(point.y - y, point.x - x) / (Math.PI / 4)) * Math.PI / 4;
