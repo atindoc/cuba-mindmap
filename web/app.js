@@ -6055,6 +6055,13 @@ function moveDrag(event) {
     clickAnchor = null;
     if (drag.node) {
       const members = drag.groupMove ? [...multiple].map(byId).filter(Boolean) : [drag.node];
+      const folded = members.filter(node => node.folded);
+      if (folded.length) {
+        const descendants = foldedDescendants(folded);
+        for (const node of map.nodes) {
+          if (descendants.has(node.id) && !isVisible(node.id)) members.push(node);
+        }
+      }
       drag.positions = new Map(members.map(node => [node.id, { node, x: node.x, y: node.y }]));
       if (!drag.groupMove) selectPointerNode(drag.node.id, true);
     }
@@ -6107,12 +6114,19 @@ function moveDrag(event) {
   if (drag.node) {
     const node = drag.node;
     const cursor = worldPoint(event);
+    let moveX = dx / drag.scale, moveY = dy / drag.scale;
     for (const position of drag.positions.values()) {
       const lift = drag.owner && !drag.groupMove && position.node === node;
-      position.node.x = lift ? cursor.x : position.x + dx / drag.scale;
-      position.node.y = lift ? cursor.y : position.y + dy / drag.scale;
+      position.node.x = lift ? cursor.x : position.x + moveX;
+      position.node.y = lift ? cursor.y : position.y + moveY;
+      if (!isVisible(position.node.id)) continue;
       const item = nodes.get(position.node.id);
-      if (!drag.groupMove && isTextBox(position.node)) alignTextBox(item);
+      if (!drag.groupMove && position.node === node) {
+        if (isTextBox(node)) alignTextBox(item);
+        // Hidden descendants follow the parent's actual displacement after snapping.
+        moveX = node.x - position.x;
+        moveY = node.y - position.y;
+      }
       positionNode(item, edit?.id === position.node.id ? edit.text ?? edit.input.value : undefined);
     }
     const attachment = node.media?.kind === 'image' || Boolean(node.content?.code);
