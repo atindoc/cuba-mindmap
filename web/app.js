@@ -1248,6 +1248,8 @@ function metroTrack(points) {
     arrival: { tx, ty, length } };
 }
 
+const elbowRadius = 8;
+
 // Prefer a vertical departure and a horizontal arrival. If the cards
 // overlap along an axis, use a facing side to keep the bend outside them.
 function elbowRoute(from, point, to, edge) {
@@ -1262,7 +1264,15 @@ function elbowRoute(from, point, to, edge) {
   const a = port(from, verticalStart ? 0 : sx, verticalStart ? sy : 0, point, false, startOffset ?? 0);
   const b = to ? port(to, horizontalEnd ? -sx : 0, horizontalEnd ? 0 : -sy, from.node, true, endOffset ?? 0) : point;
   const bend = verticalStart ? { x: a.x, y: b.y } : { x: b.x, y: a.y };
-  return metroTrack(a.x === b.x || a.y === b.y ? [a, b] : [a, bend, b]);
+  if (a.x === b.x || a.y === b.y) return metroTrack([a, b]);
+  const first = pointDistance(a, bend), last = pointDistance(bend, b);
+  const r = Math.min(elbowRadius, first / 2, last / 2);
+  const before = { x: bend.x + (a.x - bend.x) * r / first, y: bend.y + (a.y - bend.y) * r / first };
+  const after = { x: bend.x + (b.x - bend.x) * r / last, y: bend.y + (b.y - bend.y) * r / last };
+  const route = metroTrack([a, before, after, b]);
+  route.commands[1] = ['quadraticCurveTo', bend.x, bend.y, after.x, after.y];
+  route.samples.splice(2, 0, { x: (before.x + 2 * bend.x + after.x) / 4, y: (before.y + 2 * bend.y + after.y) / 4 });
+  return route;
 }
 
 function metroDirect(a, b, boxes) {
@@ -4905,7 +4915,7 @@ function renderWorkbenchPanel() {
     for (const [style, { label, dots, headSteps, noHead }] of Object.entries(arrowStyles)) {
       const option = workbenchButton('', style, workbenchChoices.arrow, chooseWorkbenchValue);
       let glyph = noHead ? '<path d="M4 9h22"/>' : '<path d="M4 9h22m-4-4 4 4-4 4"/>';
-      if (style === 'elbow') glyph = '<path d="M4 16V5h22m-4-4 4 4-4 4"/>';
+      if (style === 'elbow') glyph = '<path d="M4 16V8Q4 5 7 5H26m-4-4 4 4-4 4"/>';
       const dash = brutalistDash(style);
       if (dash) {
         glyph = '<path d="M3 9h21" stroke-linecap="butt" stroke-dasharray="5 ' +
@@ -5229,9 +5239,31 @@ function arrowGeometry({ points, width, style, horizontalFirst = false }, dash) 
   const radius = width / 2;
   if (style === 'elbow' && x !== endX && y !== endY) {
     const bend = horizontalFirst ? [endX, y] : [x, endY];
-    const tail = arrowGeometry({ points: [bend, points[1]], width, style: 'solid' });
-    tail.path.rect(Math.min(x, bend[0]) - radius, Math.min(y, bend[1]) - radius,
-      Math.abs(x - bend[0]) + width, Math.abs(y - bend[1]) + width);
+    const [bx, by] = bend;
+    const first = Math.hypot(bx - x, by - y), last = Math.hypot(endX - bx, endY - by);
+    // Leave the full arrowhead on the straight portion of the last leg.
+    const r = Math.min(Math.max(elbowRadius, radius + 2), first, last - Math.max(8, width * 3));
+    const ux = Math.sign(bx - x), uy = Math.sign(by - y);
+    const vx = Math.sign(endX - bx), vy = Math.sign(endY - by);
+    const offset = (u, v) => [bx + ux * u + vx * v, by + uy * u + vy * v];
+    const rounded = r > radius;
+    const tail = arrowGeometry({ points: [rounded ? offset(0, r) : bend, points[1]], width, style: 'solid' });
+    const { path } = tail;
+    if (rounded) {
+      // Trace both sides of the filled shaft in coordinates local to the bend.
+      path.moveTo(...offset(-first - radius, -radius));
+      path.lineTo(...offset(-r, -radius));
+      path.quadraticCurveTo(...offset(radius, -radius), ...offset(radius, r));
+      path.lineTo(...offset(-radius, r));
+      path.quadraticCurveTo(...offset(-radius, radius), ...offset(-r, radius));
+      path.lineTo(...offset(-first - radius, radius));
+      path.closePath();
+      tail.samples.unshift({ x: bx - ux * r, y: by - uy * r, radius },
+        { x: bx + (vx - ux) * r / 4, y: by + (vy - uy) * r / 4, radius });
+    } else {
+      path.rect(Math.min(x, bx) - radius, Math.min(y, by) - radius,
+        Math.abs(x - bx) + width, Math.abs(y - by) + width);
+    }
     tail.samples.unshift({ x, y, radius });
     tail.bounds.left = Math.min(tail.bounds.left, x - radius);
     tail.bounds.right = Math.max(tail.bounds.right, x + radius);
