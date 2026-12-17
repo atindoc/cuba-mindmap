@@ -5029,18 +5029,42 @@ function boxWordAt(title, x, y) {
   return null;
 }
 
+// Keep dashed gaps and both sides of a thin border clickable at overview zoom.
+const boxDyeMargin = 10;
+function nearbyBoxBorder(event, directId) {
+  const direct = nodes.get(directId);
+  if (direct && (!isTextBox(direct.node) || direct.title.contains(event.target))) return directId;
+  const { x, y } = worldPoint(event);
+  let closest = directId, distance = boxDyeMargin;
+  for (const { item } of boxLayout) {
+    if (item.node.content.textBox.border === false || item.element.hidden) continue;
+    if (direct && item !== direct && !containsTextBox(direct, item)) continue;
+    const dx = Math.abs(x - item.node.x) - item.width / 2;
+    const dy = Math.abs(y - item.node.y) - item.height / 2;
+    const gap = Math.max(dx, dy);
+    if (gap < 0 && item !== direct) continue;
+    const pixels = (gap < 0 ? -gap : Math.hypot(Math.max(dx, 0), Math.max(dy, 0))) * view.scale;
+    if (pixels <= distance) {
+      closest = item.node.id;
+      distance = pixels;
+    }
+  }
+  return closest;
+}
+
 function dyeTextBox(item, event, color) {
   const { node, title, element } = item;
   const options = node.content.textBox;
   const { clientX: x, clientY: y } = event;
   const bounds = element.getBoundingClientRect();
   const edge = Math.min(x - bounds.left, bounds.right - x, y - bounds.top, bounds.bottom - y);
-  if (options.border !== false && edge <= Math.min(10 * view.scale, Math.max(6, 3 * view.scale))) {
+  const range = title.contains(event.target) && (boxSelection(title) ?? boxWordAt(title, x, y));
+  const inset = Math.min(boxDyeMargin, bounds.width / 4, bounds.height / 4);
+  if (!range && options.border !== false && edge <= inset) {
     if (options.stroke === color) return false;
     options.stroke = color;
     return true;
   }
-  const range = boxSelection(title) ?? boxWordAt(title, x, y);
   if (range) {
     options.parts = readBoxContent(title, range, color);
     return true;
@@ -5617,10 +5641,11 @@ board.addEventListener('click', event => {
       return;
     }
     const edgeId = !id && mode === 'color' && (event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event));
-    const target = id ? byId(id) : edgeId ? edgeById(edgeId) : null;
+    const targetId = mode === 'color' && !edgeId ? nearbyBoxBorder(event, id) : id;
+    const target = targetId ? byId(targetId) : edgeId ? edgeById(edgeId) : null;
     if (target) {
       clearMultiple();
-      selected = id ?? null;
+      selected = targetId ?? null;
       activeEdge = edgeId || null;
       if (!applyWorkbenchStyle([target], workbenchChoices[mode], event)) render();
     }
