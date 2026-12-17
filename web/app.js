@@ -3178,17 +3178,29 @@ function layoutPhotos() {
         // Keep the lower edge tucked behind the owner, even on small cards.
         const lift = previewed ? Math.min(codePreviewLift, index === 0 ? Math.max(0, tuck - 1) * .3 : height * .07) : 0;
         if (previewed) photo.element.style.translate = '0 -' + lift + 'px';
-        // The owner outline is painted on the canvas below the raised DOM card.
-        // Clip in unscaled card coordinates so its bottom border stays hidden.
+        const left = center - width / 2, right = center + width / 2;
         let visibleBottom = imageBottom - Math.max(tuck, lift);
         if (code && tuck) {
+          // Cut out only the owner overlap. A wide row can extend past either side.
           const ownerScale = nodeFeedback.get(anchor)?.current ?? 1;
-          visibleBottom = y + (anchor.shift ?? 0) -
-            (anchor.height / 2 - nodeOutlineInsetY + cardOutlineWidth(anchor.node, selectedTheme()) / 2) * ownerScale;
-          const hidden = Math.max(0, imageBottom - lift - visibleBottom) / scale;
-          photo.element.style.clipPath = 'inset(-20px -20px ' + hidden + 'px)';
+          const shift = anchor.shift ?? 0;
+          const stroke = cardOutlineWidth(anchor.node, selectedTheme()) / 2;
+          const halfWidth = (anchor.width / 2 - 2 + stroke) * ownerScale;
+          const ownerLeft = x + shift - halfWidth, ownerRight = x + shift + halfWidth;
+          const ownerTop = y + shift - (anchor.height / 2 - nodeOutlineInsetY + stroke) * ownerScale;
+          const cardBottom = imageBottom - lift;
+          visibleBottom = left < ownerLeft || right > ownerRight ? cardBottom : Math.min(cardBottom, ownerTop);
+          // Use local coordinates and leave room for the card shadow.
+          const edge = photo.width + 20;
+          const cutLeft = clamp((ownerLeft - left) / scale, -20, edge);
+          const cutRight = clamp((ownerRight - left) / scale, -20, edge);
+          const cutTop = (ownerTop - imageTop + lift) / scale;
+          const base = height / scale + 20;
+          photo.element.style.clipPath = `polygon(-20px -20px, ${edge}px -20px, ${edge}px ${base}px,
+            ${cutRight}px ${base}px, ${cutRight}px ${cutTop}px, ${cutLeft}px ${cutTop}px,
+            ${cutLeft}px ${base}px, -20px ${base}px)`;
         } else photo.element.style.clipPath = '';
-        photo.photoBounds = { left: center - width / 2, right: center + width / 2, top: imageTop - lift, bottom: visibleBottom };
+        photo.photoBounds = { left, right, top: imageTop - lift, bottom: visibleBottom };
         top = Math.min(top, imageTop);
       }
       bottom = top - gap;
