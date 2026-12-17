@@ -1248,7 +1248,7 @@ function metroTrack(points) {
     arrival: { tx, ty, length } };
 }
 
-const elbowRadius = 8;
+const elbowRadius = 16;
 
 // Prefer a vertical departure and a horizontal arrival. If the cards
 // overlap along an axis, use a facing side to keep the bend outside them.
