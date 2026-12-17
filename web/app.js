@@ -4270,10 +4270,6 @@ textFormat.addEventListener('click', event => {
   const item = nodes.get(selected);
   if (!key || !isTextBox(item?.node)) return;
   const options = textOptions(item.node);
-  if (key === 'color') {
-    setWorkbenchOpen(true, 'color');
-    return;
-  }
   if (key === 'strikeThrough' || key === 'insertOrderedList' || key === 'insertUnorderedList' ||
       ((key === 'bold' || key === 'italic') && edit?.type === 'box' && !window.getSelection().isCollapsed)) {
     if (!edit) editTextBox(item.node);
