@@ -812,7 +812,7 @@ function portOffset({ width, height }, nx, x, y) {
   return clamp((nx ? y : x) / radius, -.9, .9);
 }
 
-function shapeBoundary(shape, w, h, dx, dy) {
+function shapeBoundary(shape, w, h, dx, dy, origin = null) {
   if (shape === 'capsule') {
     const radius = Math.min(w, h);
     let low = 0, high = 1;
@@ -832,8 +832,9 @@ function shapeBoundary(shape, w, h, dx, dy) {
     const ex = (qx - px) * w, ey = (qy - py) * h;
     const cross = dx * ey - dy * ex;
     if (Math.abs(cross) < 1e-8) continue;
-    const segment = (px * w * dy - py * h * dx) / cross;
-    const ray = (px * w * ey - py * h * ex) / cross;
+    const x = (px - (origin?.x ?? 0)) * w, y = (py - (origin?.y ?? 0)) * h;
+    const segment = (x * dy - y * dx) / cross;
+    const ray = (x * ey - y * ex) / cross;
     if (segment >= -1e-6 && segment <= 1 + 1e-6 && ray >= 0) distance = Math.min(distance, ray);
   }
   return Number.isFinite(distance) ? distance : 1;
@@ -853,8 +854,9 @@ function shapeLabelScale(shape, { width, height, textWidth }, textHeight) {
   }
   let fit = 1;
   for (const x of [-dx, dx]) for (const y of [-dy, dy]) {
-    fit = Math.min(fit, shapeBoundary(shape, w, h, x, y));
+    fit = Math.min(fit, shapeBoundary(shape, w, h, x, y, shape === 'sector' ? sectorLabel : null));
   }
+  if (shape === 'sector') return fit;
   for (const [x, y] of shapePolygons[shape]) {
     fit = Math.min(fit, Math.max(Math.abs(x * w / dx), Math.abs(y * h / dy)));
   }
@@ -1634,13 +1636,14 @@ const starPoints = Array.from({ length: 10 }, (_, index) => {
   const radius = index % 2 ? .49 : 1;
   return [Math.sin(t) * radius, -Math.cos(t) * radius];
 });
-const sectorHalfAngle = Math.PI / 12;
-const sectorRatio = 2 * Math.sin(sectorHalfAngle);
+const sectorAngle = 37 * Math.PI / 180;
+const sectorRatio = Math.sin(sectorAngle);
+const sectorLabel = { x: .25, y: .3 }; // Relative to the half-width and half-height.
 const shapePolygons = {
   // Sample the arc for label fitting, edge attachment and routing.
-  sector: [[-1, 0], ...Array.from({ length: 17 }, (_, i) => {
-    const angle = (i / 8 - 1) * sectorHalfAngle;
-    return [2 * Math.cos(angle) - 1, 2 * Math.sin(angle) / sectorRatio];
+  sector: [[-1, 1], ...Array.from({ length: 17 }, (_, i) => {
+    const angle = i / 16 * sectorAngle;
+    return [2 * Math.cos(angle) - 1, 1 - 2 * Math.sin(angle) / sectorRatio];
   })],
   diamond: [[0, -1], [1, 0], [0, 1], [-1, 0]],
   triangle: [[0, -1], [1, 1], [-1, 1]],
@@ -2107,8 +2110,9 @@ function outlineNode(shape, x, y, width, height, extra = 0, pen = ctx) {
   pen.beginPath();
   if (shape === 'ellipse') pen.ellipse(x, y, w, h, 0, 0, 2 * Math.PI);
   else if (shape === 'sector') {
-    pen.moveTo(x - w, y);
-    pen.arc(x - w, y, 2 * w, -sectorHalfAngle, sectorHalfAngle);
+    const bottom = y + w * sectorRatio;
+    pen.moveTo(x - w, bottom);
+    pen.arc(x - w, bottom, 2 * w, -sectorAngle, 0);
     pen.closePath();
   } else if (Object.hasOwn(shapePolygons, shape)) {
     const [[sx, sy], ...points] = shapePolygons[shape];
@@ -3096,6 +3100,9 @@ function positionNode(item, text) {
   element.toggleAttribute('data-fitted-label', fitted);
   if (fitted) element.style.setProperty('--label-scale', item.labelScale);
   else element.style.removeProperty('--label-scale');
+  if (paint.shape === 'sector' && isShapeableNode(node)) {
+    element.style.setProperty('--sector-offset', (width / 2 - 7) * sectorLabel.x + 'px ' + (height / 2 - 7) * sectorLabel.y + 'px');
+  } else element.style.removeProperty('--sector-offset');
   const triangleLabel = isShapeableNode(node) && (paint.shape === 'triangle' || paint.shape === 'invertedTriangle');
   element.toggleAttribute('data-triangle-label', triangleLabel);
   if (triangleLabel) {
@@ -4972,14 +4979,21 @@ function renderWorkbenchPanel() {
       option.dataset.shape = shape;
       option.title = '点击应用到选中节点，拖到画布新建' + label;
       const sample = document.createElement('canvas');
-      sample.width = 48;
-      sample.height = 38;
+      sample.width = 68;
+      sample.height = 54;
       sample.setAttribute('aria-hidden', 'true');
       const pen = sample.getContext('2d');
       pen.strokeStyle = ink;
+      pen.scale(68 / 48, 54 / 38);
       pen.lineWidth = 2.6;
       pen.lineJoin = 'round';
-      outlineNode(shape, 24, 19, 43, 35, 0, pen);
+      if (shape === 'sector') {
+        // Lift the preview and accentuate the arc at icon size.
+        pen.moveTo(4, 29);
+        pen.lineTo(34, 5);
+        pen.quadraticCurveTo(45, 14, 43, 29);
+        pen.closePath();
+      } else outlineNode(shape, 24, 19, 43, 35, 0, pen);
       pen.stroke();
       option.setAttribute('aria-label', label);
       option.replaceChildren(sample);
@@ -6351,7 +6365,7 @@ function resizeFromBorder(state, dx, dy) {
     } else if (horizontal) node.frameSize.width = Math.max(80, width + horizontal * dx);
     else node.frameSize.height = Math.max(48, height + vertical * dy);
   } else if (node.appearance?.shape === 'sector') {
-    // Project the drag onto the fixed 30° sector's resize direction.
+    // Project the drag onto the fixed 37° sector's resize direction.
     const rise = vertical * sectorRatio;
     const delta = (horizontal * dx + rise * dy) / (horizontal * horizontal + rise * rise);
     const next = clamp(width + delta, 80, 2400);
