@@ -1721,13 +1721,8 @@ button[aria-busy="true"]::before {
   & #workbench :is(.workbench-swatch i, .workbench-color-icon), & #workbench .workbench-custom::before {
     border-radius: 0; border: var(--ui-border);
   }
-  & .workbench-color-icon {
-    background:
-      linear-gradient(#000 0 0) center / 2px 100% no-repeat,
-      linear-gradient(#000 0 0) center / 100% 2px no-repeat,
-      conic-gradient(var(--neo-lime) 25%, var(--neo-cyan) 0 50%, var(--neo-orange) 0 75%, var(--neo-pink) 0);
-  }
   & #workbench .workbench-custom { border-radius: 0; }
+  & .workbench-color-icon,
   & #workbench-panel[data-tool="color"] .workbench-custom::before {
     background: linear-gradient(135deg, var(--neo-pink) 25%, var(--neo-orange) 25% 42%,
       var(--neo-lime) 42% 58%, var(--neo-cyan) 58% 75%, #b395ff 75%);
