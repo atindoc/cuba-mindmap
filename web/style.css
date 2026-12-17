@@ -1390,7 +1390,6 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
 #board .map-node.text-box.solid-border::before {
   mask: none; background: none; border: 3px solid var(--box-border); border-radius: inherit;
 }
-#board[data-theme="brutalist"] .map-node.text-box.solid-border::before,
 #board[data-theme="graffiti"] .map-node.text-box.solid-border::before { border-width: 2px; }
 #board[data-theme="macintosh"] .map-node.text-box.solid-border::before { border-width: 1px; }
 
