@@ -1294,15 +1294,28 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
     color: var(--ui-active-text); background: var(--ui-active);
   }
 }
+@keyframes text-focus-in {
+  from { outline-color: transparent; }
+  to { outline-color: var(--text-focus); }
+}
 #board[data-theme="brutalist"] {
   background-size: 28px 28px;
-  --text-focus: var(--neo-cyan);
+  --text-focus: color-mix(in srgb, var(--neo-cyan) 62%, #41546c);
+  @media (prefers-reduced-motion: no-preference) {
+    & .map-node.text-box.borderless[aria-pressed="true"]:not(.editing) {
+      animation: text-focus-in 140ms ease-out;
+    }
+  }
   & .map-node.text-box {
     border-radius: 0;
     &:not(.unfilled) {
       background: color-mix(in srgb, var(--box-accent) 26%, white);
     }
-    &:not(.borderless, .solid-border)::before { border-width: 3px; }
+    &:not(.borderless, .solid-border)::before {
+      border: none;
+      background: var(--box-border);
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100%25' height='100%25'%3E%3Crect x='1.5' y='1.5' style='width:calc(100%25 - 3px);height:calc(100%25 - 3px)' fill='none' stroke='black' stroke-width='3' stroke-dasharray='18 14'/%3E%3C/svg%3E") center/100% 100% no-repeat;
+    }
     &.borderless.unfilled.box-paragraph::before {
       content: ""; position: absolute; left: 0; top: 12px; bottom: 12px;
       width: 6px; background: var(--box-stripe); box-shadow: 2px 2px 0 var(--box-border);
