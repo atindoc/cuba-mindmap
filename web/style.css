@@ -1783,16 +1783,3 @@ button[aria-busy="true"]::before {
     & #workbench-panel .workbench-arrow-styles button { padding-inline: 0; }
   }
 }
-
-#image-viewer {
-  width: 100%; height: 100%; max-width: none; max-height: none;
-  padding: 0; border: 0 !important; border-radius: 0;
-  background: transparent !important; box-shadow: none !important;
-  cursor: zoom-out;
-}
-#image-viewer[open] { display: grid; place-items: center; }
-#image-viewer::backdrop { background: transparent; }
-#image-viewer img {
-  width: min(800px, 45vw, 45dvh * var(--ratio));
-  height: auto; cursor: default;
-}

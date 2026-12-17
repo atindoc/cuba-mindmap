@@ -5735,27 +5735,6 @@ board.addEventListener('click', event => {
   focusBoard();
 });
 
-const imageViewer = $('image-viewer');
-const viewerImage = imageViewer.querySelector('img');
-
-function openImageViewer(id) {
-  const item = nodes.get(id);
-  if (!item?.player?.naturalWidth) return;
-  const { player, node } = item;
-  viewerImage.style.setProperty('--ratio', player.naturalWidth / player.naturalHeight);
-  viewerImage.alt = labelOf(node) || '图片';
-  viewerImage.src = player.currentSrc || player.src;
-  imageViewer.showModal();
-}
-
-imageViewer.addEventListener('click', event => {
-  if (event.target === imageViewer) imageViewer.close();
-});
-imageViewer.addEventListener('close', () => {
-  viewerImage.removeAttribute('src');
-  focusBoard();
-});
-
 board.addEventListener('dblclick', event => {
   const mode = activeWorkbenchMode();
   if (preventClick || strokeBlocksClick || (mode && mode !== 'shape') ||
@@ -5766,11 +5745,7 @@ board.addEventListener('dblclick', event => {
     finishEdit(false, false, true);
     const node = byId(id);
     if (!node) return;
-    if (node.media?.kind === 'image' && !event.target.closest('.media-caption')) {
-      if (node.draft) acceptDraft(node);
-      openImageViewer(id);
-      return;
-    }
+    if (node.media?.kind === 'image' && !event.target.closest('.media-caption')) return;
     if (photoOwner(node) && !node.content?.code) pulledPhoto = id;
     selectNode(id);
     if (node.draft) acceptDraft(node);
