@@ -1816,12 +1816,7 @@ function baseLinePaint(edge) {
   const width = theme ? (source?.main ? theme.trunkWidth ?? theme.width : theme.width) :
     style.width ?? source?.appearance?.width ?? defaults.width;
   const type = edge.relation === 'call' ? 'dash' : !theme && (style.stroke ?? source?.appearance?.stroke ?? defaults.stroke);
-  let themeColor = base.color;
-  if (theme === themes.brutalist) {
-    const targetColor = cssInk(target?.appearance?.color) || neoFills[automaticNodeColors.get(target?.id) ?? 0];
-    themeColor = style.arrowStyle || isTextBox(target) ? neo.pink : targetColor;
-  }
-  const color = cssInk(style.color) || (theme ? themeColor : style.color ?? source?.appearance?.lineColor ?? defaults.color ?? base.color);
+  const color = cssInk(style.color) || (theme ? base.color : style.color ?? source?.appearance?.lineColor ?? defaults.color ?? base.color);
   const arrow = Object.hasOwn(arrowStyles, style.arrowStyle) ? arrowStyles[style.arrowStyle] : null;
   if (arrow) {
     const { min, max } = arrowWidthOptions;
@@ -1940,13 +1935,9 @@ function drawEdge(edge, g, paint = linePaint(edge)) {
     ctx.lineWidth = paint.width + 2;
     trace();
   }
+  ctx.strokeStyle = paint.color;
   ctx.lineWidth = paint.width;
   ctx.setLineDash(paint.dash);
-  if (selectedTheme() === themes.brutalist) {
-    ctx.strokeStyle = neo.ink;
-    trace(1.5, 1.5);
-  }
-  ctx.strokeStyle = paint.color;
   trace();
   if (theme?.pipe) {
     ctx.strokeStyle = '#f8d49b';
@@ -1981,7 +1972,7 @@ function drawEdge(edge, g, paint = linePaint(edge)) {
     }
     ctx.restore();
   }
-  if (!paint.customArrow && theme !== themes.brutalist && theme?.rough !== false) {
+  if (!paint.customArrow && theme?.rough !== false) {
     ctx.globalAlpha = .25;
     ctx.lineWidth = theme?.sketch ? 1.05 : .7;
     trace(roughness(edge.id) * .8, theme?.sketch ? 1.1 : .8);
@@ -2059,21 +2050,6 @@ function drawArrow(edge, { endX, endY, tx, ty, endLead }, paint = linePaint(edge
       dot(x + ty * spread, y - tx * spread);
     }
     ctx.fill();
-    return;
-  }
-  if (selectedTheme() === themes.brutalist) {
-    const reach = Math.min(endLead, Math.max(10, paint.width * 3));
-    const wing = reach * .48;
-    ctx.fillStyle = paint.color;
-    ctx.strokeStyle = neo.ink;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(endX, endY);
-    ctx.lineTo(endX - tx * reach - ty * wing, endY - ty * reach + tx * wing);
-    ctx.lineTo(endX - tx * reach + ty * wing, endY - ty * reach - tx * wing);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
     return;
   }
   const tip = Math.min(5.8 + paint.width * .42, endLead);
@@ -2567,7 +2543,7 @@ function draw() {
     updateNodeScale(item, nodeCanLift(item.node, nodePaint(item.node).shape, theme), theme, now);
   }
   updateBranchColumns();
-  if (liveStroke) drawStroke(liveStroke.stroke, cssInk(liveStroke.original?.appearance?.color));
+  if (liveStroke) drawStroke(liveStroke.stroke);
   for (const edge of map.edges) {
     const geometry = edgeGeometry(edge);
     if (geometry) {
@@ -4080,8 +4056,8 @@ function styleTextBox(element, node, size) {
   element.style.font = collapsed ? '' : size.font;
   element.style.textAlign = collapsed ? 'left' : options.align || 'left';
   element.style.setProperty('--box-lines', collapsed ? 'auto' : size.textHeight + 'px');
-  element.style.setProperty('--box-border', cssInk(options.stroke) || 'var(--theme-accent)');
   const brutalist = selectedTheme() === themes.brutalist;
+  element.style.setProperty('--box-border', cssInk(options.stroke) || (brutalist ? '#7356a8' : 'var(--theme-accent)'));
   if (brutalist) {
     const index = Math.round((roughness(node.id) + 1) * 50) % neoFills.length;
     element.style.setProperty('--box-accent', neoFills[index]);
@@ -4906,7 +4882,7 @@ function renderStrokeWidth(mode) {
   less.setAttribute('aria-label', '减小粗细');
   more.setAttribute('aria-label', '增大粗细');
   const sample = document.createElement('i');
-  sample.style.background = arrow ? (selectedTheme() === themes.brutalist ? neo.pink : arrowInk) : workbenchChoices.pen;
+  sample.style.background = arrow ? (selectedTheme() === themes.brutalist ? neo.ink : arrowInk) : workbenchChoices.pen;
   sample.style.opacity = arrow ? 1 : penOpacity(penKind, workbenchChoices.pen);
   const size = document.createElement('output');
   size.setAttribute('aria-live', 'polite');
@@ -5400,20 +5376,10 @@ function strokeGeometry(stroke, preview = false) {
   return geometry;
 }
 
-function drawStroke(stroke, customColor, selectedArrow = false) {
-  let color = customColor || stroke.color;
+function drawStroke(stroke, color = stroke.color, selectedArrow = false) {
   const { path, bristles } = strokeGeometry(stroke, stroke === liveStroke?.stroke);
   ctx.save();
   ctx.globalAlpha = stroke.kind === 'arrow' ? 1 : penOpacity(stroke.kind, color);
-  if (stroke.kind === 'arrow' && selectedTheme() === themes.brutalist) {
-    if (color === arrowInk && !customColor) color = neo.pink;
-    const offset = Math.min(3, stroke.width * .5);
-    ctx.save();
-    ctx.translate(offset, offset);
-    ctx.fillStyle = neo.ink;
-    ctx.fill(path);
-    ctx.restore();
-  }
   ctx.fillStyle = color;
   ctx.fill(path);
   if (selectedArrow) {
@@ -5448,7 +5414,7 @@ function drawInkNode({ node, width, height }) {
   ctx.save();
   ctx.translate(node.x, node.y);
   ctx.scale(scale, scale);
-  drawStroke(node.content.ink, cssInk(node.appearance?.color), active && arrow);
+  drawStroke(node.content.ink, cssInk(node.appearance?.color) || node.content.ink.color, active && arrow);
   ctx.restore();
   if (active && !arrow) {
     ctx.save();
