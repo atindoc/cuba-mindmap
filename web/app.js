@@ -6767,8 +6767,7 @@ document.addEventListener('keydown', event => {
   const combination = emptyEnter ? 'Enter' : emptyBackspace ? 'Backspace' : shortcut(event);
   if (!combination) return;
   if (combination === keyFor('workbench') && !drag?.moved &&
-      !event.target.closest?.('input, textarea, select, [contenteditable]') &&
-      !document.body.classList.contains('shortcut-mode')) {
+      !event.target.closest?.('input, textarea, select, [contenteditable]')) {
     event.preventDefault();
     if (!event.repeat) toggleWorkbench();
     return;
