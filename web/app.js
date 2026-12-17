@@ -4057,11 +4057,15 @@ function styleTextBox(element, node, size) {
   element.style.textAlign = collapsed ? 'left' : options.align || 'left';
   element.style.setProperty('--box-lines', collapsed ? 'auto' : size.textHeight + 'px');
   const brutalist = selectedTheme() === themes.brutalist;
-  element.style.setProperty('--box-border', cssInk(options.stroke) || (brutalist ? '#7356a8' : 'var(--theme-accent)'));
+  element.style.setProperty('--box-border', cssInk(options.stroke) || (brutalist ? '#6200cc' : 'var(--theme-accent)'));
   if (brutalist) {
-    const index = Math.round((roughness(node.id) + 1) * 50) % neoFills.length;
-    element.style.setProperty('--box-accent', neoFills[index]);
-  } else element.style.removeProperty('--box-accent');
+    const seed = Math.round((roughness(node.id) + 1) * 50);
+    element.style.setProperty('--box-accent', neoFills[seed % neoFills.length]);
+    element.style.setProperty('--box-stripe', seed % 2 ? neo.cyan : '#b395ff');
+  } else {
+    element.style.removeProperty('--box-accent');
+    element.style.removeProperty('--box-stripe');
+  }
   element.classList.toggle('box-paragraph', brutalist && !collapsed && size.multiline);
   const filled = boxFilled(options);
   const customFill = filled && !collapsed ? cssInk(options.fillColor) : '';

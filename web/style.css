@@ -1320,9 +1320,10 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
     &:not(.unfilled, .box-summary) {
       background: color-mix(in srgb, var(--box-accent) 26%, white);
     }
+    &:not(.borderless, .solid-border, .box-summary)::before { border-width: 3px; }
     &.borderless.unfilled.box-paragraph::before {
       content: ""; position: absolute; left: 0; top: 12px; bottom: 12px;
-      width: 6px; background: #b395ff; box-shadow: 2px 2px 0 var(--box-border);
+      width: 6px; background: var(--box-stripe); box-shadow: 2px 2px 0 var(--box-border);
       pointer-events: none;
     }
     & li::marker { color: var(--neo-pink); font-weight: 800; }
