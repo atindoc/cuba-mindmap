@@ -1895,6 +1895,7 @@ function applyTheme() {
     sentTheme = id;
     nativeBrowser.postMessage(JSON.stringify({ theme: { id, ink: theme?.text, surface: theme?.surface ?? theme?.paper } }));
   }
+  return themeChanged;
 }
 
 function drawEdge(edge, g, paint = linePaint(edge)) {
@@ -3374,7 +3375,7 @@ function render() {
   $('outline-nav').hidden = !map.outline;
   if (map.outline && panelMode === 'node-search') refreshNodeSearch();
   branchColorMemo.clear();
-  applyTheme();
+  const themeChanged = applyTheme();
   updateFocusView();
   for (const ghost of layer.querySelectorAll('.pending-image-drop')) {
     if (ghost.dataset.map !== map.id) ghost.remove();
@@ -3397,7 +3398,7 @@ function render() {
   const theme = selectedTheme();
   if (theme === themes.brutalist || theme === themes.macintosh) assignNodeColors(theme);
   for (const id of routeCache.keys()) if (!edgeIds.has(id)) routeCache.delete(id);
-  const revealedAttachments = [];
+  const instantAttachments = [];
   for (const node of map.nodes) {
     let item = nodes.get(node.id);
     if (!item) {
@@ -3412,10 +3413,10 @@ function render() {
     }
     const { element, title } = item;
     const visible = isVisible(node.id);
-    if (visible && element.hidden && photoOwner(node)) {
-      // Measuring code cards can flush the old position before layoutPhotos runs.
+    if (visible && (themeChanged || element.hidden) && photoOwner(node)) {
+      // Keep attachments in sync with their owner on theme changes and reveal.
       element.style.transition = 'none';
-      revealedAttachments.push(element);
+      instantAttachments.push(element);
     }
     element.hidden = !visible;
     element.style.cursor = '';
@@ -3474,10 +3475,10 @@ function render() {
   renderTags();
   historyButtons();
   draw();
-  if (revealedAttachments.length) {
+  if (instantAttachments.length) {
     // Commit the new positions together before restoring preview transitions.
     void photoLayer.offsetWidth;
-    for (const element of revealedAttachments) element.style.transition = '';
+    for (const element of instantAttachments) element.style.transition = '';
   }
 }
 
