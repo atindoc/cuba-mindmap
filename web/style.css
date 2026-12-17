@@ -723,6 +723,17 @@ body[data-theme="metro"] #management-trigger { background: var(--focus); color: 
 .media-tools button { color: #59483e; opacity: 1; }
 .media-tools button svg { stroke-width: 1.95; }
 
+@font-face {
+  font-family: "Comment Latin";
+  src: local("Geneva"), local("Helvetica Neue"), local("Arial"), local("Liberation Sans"),
+       local("Roboto"), local("Noto Sans"), local("DejaVu Sans");
+  unicode-range: U+0041-005A, U+0061-007A;
+  size-adjust: 103%;
+}
+#board #node-footer > :is(.comment-card, #comment-preview) {
+  font-family: "Comment Latin", var(--theme-font, system-ui, sans-serif);
+}
+
 .comment-card, #comment-preview {
   position: absolute; z-index: 35; transform: translateX(-50%); color: var(--canvas-tool);
   background: var(--canvas-paper); font: 14px/1.55 system-ui, sans-serif;
@@ -1251,6 +1262,12 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
 #text-format button {
   width: min(30px, 9vw); height: 30px; border-radius: 5px; padding: 0;
   display: grid; place-items: center; color: inherit; font-size: 17px;
+}
+#board[data-workbench="color"] .text-box:not(.box-summary) > span {
+  pointer-events: auto; user-select: text; cursor: text;
+}
+#text-format [data-format="color"] b {
+  border-bottom: 3px solid #e33e58; font: 700 16px/1.1 Arial, sans-serif;
 }
 #text-format button:hover { background: #f0f1f3; }
 #text-format button[aria-pressed="true"] { background: #e2f1ff; color: #006dc9; }
