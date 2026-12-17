@@ -1373,8 +1373,9 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
 }
 #board .map-node.text-box:not(.borderless, .solid-border) { box-shadow: none; }
 #board[data-theme="brutalist"] .map-node.text-box:not(.borderless, .solid-border):is(.editing, [aria-pressed="true"]) {
-  outline: 4px solid var(--text-focus);
-  outline-offset: 5px;
+  /* Leave 3px between the 8px stripe with its shadow and the inner outline. */
+  outline: 3px solid var(--text-focus);
+  outline-offset: -14px;
 }
 #board .map-node.text-box.unfilled { background: transparent; }
 #board .map-node.text-box.solid-border::before {
