@@ -5649,8 +5649,8 @@ board.addEventListener('click', event => {
         return;
       }
       selectPointerNode(id);
-      if (event.detail === 1 && !event.altKey && (isShapeableNode(node) || isTextCard(node))) {
-        focusClickedNode(node);
+      if (event.detail === 1 && !event.altKey && isTextBox(node)) {
+        focusClickedTextBox(node);
       }
     } else {
       clearMultiple();
@@ -8612,12 +8612,12 @@ function moveCamera(x, y, duration, scale = view.scale, delay = 0) {
   else begin();
 }
 
-function focusClickedNode(node) {
+function focusClickedTextBox(node) {
   const item = nodes.get(node.id);
   if (!item) return;
-  const fitScale = Math.min((viewport.width - 54) / item.width, (viewport.height - 68) / item.height);
+  const fitScale = 0.7 * Math.min(viewport.width / item.width, viewport.height / item.height);
   // A second pointerdown cancels the pending motion so double-click editing stays under the cursor.
-  centerNode(node, Math.max(view.scale, Math.min(1, fitScale)), 240);
+  centerNode(node, Math.max(view.scale, Math.min(view.scale * 1.15, 1, fitScale)), 240);
 }
 
 function centerNode(node, scale = view.scale, delay = 0) {
