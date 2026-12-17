@@ -1664,11 +1664,11 @@ const shapePolygons = {
 const DEFAULT_WORKBENCH_SHAPE = 'rect';
 const workbenchShapes = {
   rect: '矩形', round: '圆角', capsule: '胶囊', ellipse: '椭圆', diamond: '菱形',
-  triangle: '三角形', invertedTriangle: '倒三角', pentagon: '五边形', hexagon: '六边形',
+  triangle: '三角形', sector: '扇形', pentagon: '五边形', hexagon: '六边形',
   octagon: '八边形', heart: '心形', star: '五角星', parallelogram: '平行四边形',
-  trapezoid: '梯形', sector: '扇形',
+  trapezoid: '梯形',
 };
-const shapeKinds = new Set([...Object.keys(workbenchShapes), 'underline', 'plain']);
+const shapeKinds = new Set([...Object.keys(workbenchShapes), 'invertedTriangle', 'underline', 'plain']);
 const savedNodeFonts = {
   system: 'system-ui, sans-serif',
   serif: 'Georgia, "Noto Serif CJK SC", serif',

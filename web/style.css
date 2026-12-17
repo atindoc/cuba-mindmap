@@ -145,8 +145,8 @@ body.shortcut-mode {
 .workbench-choices { display: grid; grid-template-columns: repeat(var(--columns, 3), minmax(0, 1fr)); gap: 4px; }
 .workbench-shapes button { display: grid; place-items: center; gap: 1px; min-width: 0; cursor: grab; touch-action: pan-y; }
 .workbench-shapes button:active { cursor: grabbing; }
-#workbench #workbench-panel[data-tool="shape"] { width: min(272px, calc(100vw - var(--panel-left) - 18px)); }
-#workbench-panel .workbench-shapes button { min-height: 46px; }
+#workbench #workbench-panel[data-tool="shape"] { width: min(248px, calc(100vw - var(--panel-left) - 18px)); }
+#workbench-panel .workbench-shapes button { min-height: 42px; }
 .workbench-shapes canvas { width: 29px; height: 23px; pointer-events: none; }
 :is(.workbench-pen-kinds, .workbench-arrow-styles) button { display: grid; place-items: center; }
 .workbench-flat-brush { grid-row: 2; grid-column: 1; }
@@ -1552,7 +1552,7 @@ body[data-theme="macintosh"] {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   & #workbench-panel .workbench-shapes button {
-    padding: 9px 2px; gap: 6px; white-space: nowrap;
+    padding: 7px 2px; gap: 6px; white-space: nowrap;
   }
   & #workbench :is(#workbench-tools, #workbench-panel) button[aria-pressed="true"]:not(.workbench-swatch) {
     background: var(--ui-active); color: var(--ui-active-text); box-shadow: none;
