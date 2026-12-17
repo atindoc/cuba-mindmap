@@ -1328,7 +1328,7 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
     & li::marker { color: var(--neo-pink); font-weight: 800; }
     &.box-summary {
       --text-focus: var(--neo-pink);
-      background: var(--box-accent); border: var(--ui-border);
+      background: var(--box-accent); border: var(--ui-border); border-radius: 0;
       box-shadow: var(--ui-key-shadow); backdrop-filter: none;
       & :is(strong, small) { font-family: var(--theme-font); color: var(--neo-ink); }
       & .box-toggle { background: white; border: var(--ui-border); border-radius: 0; color: black; }
