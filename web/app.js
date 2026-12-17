@@ -415,6 +415,7 @@ function isTextCard(node) {
   return typeof node?.content?.note === 'string' && !node.content.code && !node.content.web && !node.media;
 }
 
+function isFreeArrow(node) { return node?.content?.ink?.kind === 'arrow'; }
 function isInkNode(node) { return Boolean(node?.content?.ink); }
 function isTextBox(node) { return isTextCard(node) && Boolean(node.content.textBox); }
 function boxCollapsed(node) { return isTextBox(node) && node.content.textBox.collapsed === true; }
@@ -2504,7 +2505,7 @@ function draw() {
     item.element.style.scale = scale === 1 ? '' : String(scale);
     ctx.save();
     if (isInkNode(item.node)) {
-      drawInkNode(item);
+      if (liveStroke?.original !== item.node) drawInkNode(item);
       ctx.restore();
       continue;
     }
@@ -2916,7 +2917,7 @@ function drawBranchDirection() {
   const choices = $('branch-direction');
   const root = arrowOwner();
   const item = root && nodes.get(root.id);
-  choices.hidden = !item || !isVisible(root.id) || Boolean(edit || selectionMode || cropEdit ||
+  choices.hidden = !item || isFreeArrow(root) || !isVisible(root.id) || Boolean(edit || selectionMode || cropEdit ||
     photoOwner(root) || item.element.dataset.imagePending || drag?.moved || multiple.size);
   if (choices.hidden) return;
   const zoom = Math.min(1, view.scale);
@@ -4651,7 +4652,11 @@ function renderStrokeWidth(mode) {
     const width = clamp((arrow ? arrowWidth : penWidths[penKind]) + delta, min, max);
     if (arrow) arrowWidth = width;
     else penWidths[penKind] = width;
-    if (arrow && delta) rememberWorkbenchArrow();
+    if (arrow && delta) {
+      rememberWorkbenchArrow();
+      const node = byId(selected);
+      if (!branchLink && isFreeArrow(node)) applyWorkbenchStyle([node], node.content.ink.style);
+    }
     if (arrow && delta && branchLink?.workbench) {
       branchLink.edge.appearance.arrowWidth = width;
       draw();
@@ -4754,7 +4759,8 @@ function styleWorkbenchSelection(value) {
     if (ids.size === 1) return (ids.has(edge.from) || ids.has(edge.to)) && isVisible(edge.from) && isVisible(edge.to);
     return ids.has(edge.from) && ids.has(edge.to);
   });
-  return applyWorkbenchStyle(edges, value);
+  const arrows = map.nodes.filter(node => ids.has(node.id) && isFreeArrow(node));
+  return applyWorkbenchStyle([...edges, ...arrows], value);
 }
 
 function startWorkbenchArrow(id) {
@@ -4808,7 +4814,13 @@ function applyWorkbenchStyle(targets, value = workbenchChoices[workbenchMode], e
   let changed = false;
   for (const target of targets) {
     if (mode === 'arrow') {
-      if (setWorkbenchArrow(target, value)) changed = true;
+      if (isFreeArrow(target)) {
+        const ink = target.content.ink;
+        if (ink.style !== value || ink.width !== arrowWidth) {
+          target.content.ink = { ...ink, style: value, width: arrowWidth };
+          changed = true;
+        }
+      } else if (setWorkbenchArrow(target, value)) changed = true;
       continue;
     }
     if (mode === 'color' && isTextBox(target)) {
@@ -5089,6 +5101,11 @@ function drawStroke(stroke, color = stroke.color) {
   ctx.restore();
 }
 
+function arrowEndpoints(node) {
+  const scale = inkScale(node);
+  return node.content.ink.points.map(([x, y]) => ({ x: node.x + x * scale, y: node.y + y * scale }));
+}
+
 function drawInkNode({ node, width, height }) {
   const scale = inkScale(node);
   ctx.save();
@@ -5100,8 +5117,18 @@ function drawInkNode({ node, width, height }) {
     ctx.save();
     ctx.strokeStyle = '#8b5bb5';
     ctx.lineWidth = 1.5 / view.scale;
-    ctx.setLineDash([4 / view.scale, 3 / view.scale]);
-    ctx.strokeRect(node.x - width / 2, node.y - height / 2, width, height);
+    if (isFreeArrow(node) && selected === node.id && !multiple.size) {
+      ctx.fillStyle = '#fff';
+      for (const point of arrowEndpoints(node)) {
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, 4.5 / view.scale, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    } else {
+      ctx.setLineDash([4 / view.scale, 3 / view.scale]);
+      ctx.strokeRect(node.x - width / 2, node.y - height / 2, width, height);
+    }
     ctx.restore();
   }
 }
@@ -5120,7 +5147,13 @@ function strokeAt(event, forgiving) {
         Math.abs(y - node.y) > height / 2 + margin) continue;
     const scale = inkScale(node);
     const px = (x - node.x) / scale, py = (y - node.y) / scale;
-    const { path } = strokeGeometry(node.content.ink);
+    const { path, samples } = strokeGeometry(node.content.ink);
+    // The gaps between dots should be as easy to grab as the shaft.
+    if (isFreeArrow(node) && edgeGrip(samples, { x: px, y: py }).distance <=
+        (node.content.ink.width / 2 + margin / scale) ** 2) {
+      hit = node.id;
+      break;
+    }
     if (margin) ctx.lineWidth = margin * 2 / scale;
     if (ctx.isPointInPath(path, px, py) || (margin && ctx.isPointInStroke(path, px, py))) {
       hit = node.id;
@@ -5157,8 +5190,37 @@ function strokeInSelection(node, region, polygon) {
   });
 }
 
+function startFreeArrow(event, original = null, endpoint = 1) {
+  const start = worldPoint(event);
+  const points = original ? arrowEndpoints(original) : [start, start];
+  const ink = original?.content.ink;
+  cameraMotion = null;
+  strokeBlocksClick = true;
+  liveStroke = { pointer: event.pointerId, project: map, original, endpoint, start,
+    stroke: { kind: 'arrow', style: ink?.style ?? workbenchChoices.arrow,
+      width: ink ? ink.width * inkScale(original) : arrowWidth,
+      color: cssInk(original?.appearance?.color) || ink?.color || arrowInk,
+      points: points.map(({ x, y }) => [x, y, .5]) } };
+  board.setPointerCapture(event.pointerId);
+}
+
 function addStrokePoint(event, last = false) {
   const points = liveStroke.stroke.points;
+  if (liveStroke.stroke.kind === 'arrow') {
+    const { endpoint, start } = liveStroke;
+    const point = worldPoint(event);
+    if (!liveStroke.moved && pointDistance(start, point) * view.scale < 4) return;
+    liveStroke.moved = true;
+    if (event.shiftKey) {
+      const [x, y] = points[1 - endpoint];
+      const angle = Math.round(Math.atan2(point.y - y, point.x - x) / (Math.PI / 4)) * Math.PI / 4;
+      const length = Math.hypot(point.x - x, point.y - y);
+      point.x = x + Math.cos(angle) * length;
+      point.y = y + Math.sin(angle) * length;
+    }
+    points[endpoint] = [point.x, point.y, .5];
+    return;
+  }
   if (points.length >= 16000) return;
   const { x, y } = worldPoint(event), previous = points.at(-1);
   const distance = previous ? Math.hypot(x - previous[0], y - previous[1]) * view.scale : 0;
@@ -5181,13 +5243,36 @@ function startStroke(event) {
 function endStroke(event, cancel = false) {
   if (!liveStroke || (event && event.pointerId !== liveStroke.pointer)) return;
   if (!cancel) addStrokePoint(event, true);
-  const { project, stroke, pointer } = liveStroke;
+  const { project, stroke, pointer, original, moved } = liveStroke;
+  if (stroke.kind === 'arrow') {
+    const [[x, y], [a, b]] = stroke.points;
+    if (!cancel && !moved && !original && project === map && isFreeArrow(byId(selected))) {
+      selectNode(null);
+    }
+    if (!moved || Math.hypot(a - x, b - y) * view.scale < 4) cancel = true;
+  }
   liveStroke = null;
   if (strokeFrame) cancelAnimationFrame(strokeFrame);
   strokeFrame = 0;
   if (board.hasPointerCapture(pointer)) board.releasePointerCapture(pointer);
   if (!cancel && project === map) {
-    map.nodes.push(inkNodeFromStroke(stroke));
+    const node = inkNodeFromStroke(stroke);
+    if (original) {
+      // Convert the preview back to local units and preserve the arrow's identity.
+      const scale = inkScale(original);
+      original.content.ink = { ...original.content.ink,
+        points: node.content.ink.points.map(([x, y, pressure]) => [x / scale, y / scale, pressure]) };
+      original.x = node.x;
+      original.y = node.y;
+    } else {
+      map.nodes.push(node);
+      if (stroke.kind === 'arrow') {
+        node.title = '箭头';
+        clearMultiple();
+        activeEdge = clickAnchor = null;
+        selected = node.id;
+      }
+    }
     persist();
     render();
   } else draw();
@@ -5232,7 +5317,10 @@ board.addEventListener('click', event => {
     if (mode === 'arrow') {
       const edge = !branchLink && !id && edgeById(event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event));
       if (branchLink?.workbench) return finishBranchLink(id, worldPoint(event));
-      if (id) startWorkbenchArrow(id);
+      if (isFreeArrow(byId(id))) {
+        selectPointerNode(id);
+        applyWorkbenchStyle([byId(id)]);
+      } else if (id) startWorkbenchArrow(id);
       else if (edge) {
         clearMultiple();
         selected = clickAnchor = null;
@@ -5461,7 +5549,7 @@ function drawResizeFrame() {
     item.element.style.setProperty('--attachment-marker-size', 4 / (view.scale * scale) + 'px');
     board.dataset.attachmentResizeSide = grip.side;
   } else delete board.dataset.attachmentResizeSide;
-  resizeFrame.hidden = !visible || isAttachment;
+  resizeFrame.hidden = !visible || isAttachment || isFreeArrow(item.node);
   if (resizeFrame.hidden) return;
   const { node } = item;
   const scale = nodeFeedback.get(item)?.current ?? 1;
@@ -5608,7 +5696,7 @@ board.addEventListener('pointerdown', event => {
   if (!liveStroke) strokeBlocksClick = false;
   if (event.pointerType !== 'touch') pastePointer = { clientX: event.clientX, clientY: event.clientY };
   if (event.button !== 0 && event.button !== 1) return;
-  if (branchLink || drag || edgeDrag) return;
+  if (branchLink || drag || edgeDrag || liveStroke) return;
   const mode = activeWorkbenchMode();
   if (edit?.type === 'box' && event.target === nodes.get(edit.id)?.element) {
     event.preventDefault();
@@ -5621,13 +5709,32 @@ board.addEventListener('pointerdown', event => {
   const selectingStroke = drawingTool && (event.ctrlKey || event.metaKey);
   const id = pointerNodeId(event);
   const stylingNode = id && mode === 'color';
-  if (mode && mode !== 'shape' && !selectingStroke && !stylingNode && event.button === 0) {
+  if ((!mode || mode === 'arrow') && event.button === 0 && !selectionMode && !multiple.size &&
+      !event.ctrlKey && !event.metaKey && !event.target.closest(controls)) {
+    const node = byId(selected);
+    if (isFreeArrow(node) && isVisible(node.id)) {
+      const point = worldPoint(event);
+      const distances = arrowEndpoints(node).map(end => pointDistance(point, end));
+      const endpoint = distances[0] < distances[1] ? 0 : 1;
+      if (distances[endpoint] * view.scale <= 9) {
+        event.preventDefault();
+        focusBoard();
+        startFreeArrow(event, node, endpoint);
+        return;
+      }
+    }
+  }
+  const movingArrow = mode === 'arrow' && isFreeArrow(byId(id));
+  if (mode && mode !== 'shape' && !movingArrow && !selectingStroke && !stylingNode && event.button === 0) {
     if (event.target.closest(controls)) return;
     event.preventDefault();
     if (isEmptyDraft(id)) return;
     focusBoard();
+    if (mode === 'arrow' && !id && !event.target.closest('[data-edge]') && !edgeAt(event)) {
+      startFreeArrow(event);
+    }
     if (mode === 'text') startTextDrag(event);
-    if (drawingTool && !liveStroke) startStroke(event);
+    if (drawingTool) startStroke(event);
     return;
   }
   const handle = mode || resizeFrame.hidden ? null : event.target.closest('#node-resize-frame [data-side]');
@@ -6357,6 +6464,11 @@ document.addEventListener('keydown', event => {
     const trigger = management.open ? $('management-trigger') : $('main-menu-trigger');
     closeMenus();
     trigger.focus();
+    return;
+  }
+  if (event.key === 'Escape' && liveStroke?.stroke.kind === 'arrow') {
+    event.preventDefault();
+    endStroke(null, true);
     return;
   }
   if (event.key === 'Escape' && !edit && workbenchToggle.getAttribute('aria-expanded') === 'true' &&
