@@ -1313,6 +1313,7 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
   }
 }
 #board[data-theme="brutalist"] {
+  background-size: 28px 28px;
   --text-focus: var(--neo-cyan);
   & .text-box.box-summary { --text-focus: var(--neo-pink); }
   & .text-box:not(.box-summary, .borderless)::before { border-style: solid; }

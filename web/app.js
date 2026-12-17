@@ -103,7 +103,8 @@ const neoNodeSwatches = [
 const neoFills = neoNodeSwatches.map(([, color]) => color);
 Object.assign(themes, {
   brutalist: {
-    ...themes.brutalist, menuIcon: 'tiles', paper: '#eeede7', surface: neo.paper, text: neo.ink,
+    ...themes.brutalist, menuIcon: 'tiles', paper: '#fcfaf5', grid: 'dots', texture: '#e6ddcf',
+    surface: neo.paper, text: neo.ink,
     ink: neoFills.map(() => neo.ink), fill: neoFills,
     selection: neo.pink, outline: 2, shadow: 4, fillOpacity: 1, width: 3,
     font: 'Inter, "Helvetica Neue", Arial, "Noto Sans CJK SC", sans-serif',
