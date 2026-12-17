@@ -34,6 +34,7 @@ const icons = {
   lasso: '<path d="M10 18c-5 0-7-3-7-7 0-5 5-8 11-8 4 0 7 3 7 7 0 4-4 7-9 7-3 0-5 1-5 3 0 1 1 2 2 2s2-1 2-2-1-2-3-2"/>',
   pen: '<path d="m16 4 4 4-9 9-5 1 1-5zm-3 3 4 4M5 21h14"/>',
   finePen: '<path d="M7 17 5 20l3-2L20 6l-2-2ZM16 6l2 2"/>',
+  nib: '<path d="m3 21 4-13 9-3 3 3-3 9-13 4Zm0 0 7-7M14 3l7 7"/><circle cx="11.5" cy="12.5" r="2"/>',
   paintBrush: '<path d="M9 13 18 4a1.4 1.4 0 0 1 2 2l-9 9m0 0c1 2 0 5-7 5 1.4-1 1.4-3.3 2-4.5 1-2 3.5-2.6 5-.5Z"/>',
   arrow: '<path d="M3 12h17m-6-6 6 6-6 6"/>',
   flatBrush: '<path transform="rotate(222 12 12)" d="M5 4h14v8H5zM5 9h14M9 4v3m3-3v3m3-3v3M10.5 12v8a1.5 1.5 0 0 0 3 0v-8"/>',
@@ -173,10 +174,12 @@ const keys = {
 const uid = () => crypto.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 const strokePaths = new WeakMap();
 const dashedArrowPaths = new WeakMap();
+const nibSettings = { axis: 'auto', angle: null, length: null };
 const penKinds = {
   pen: { label: '细笔', icon: 'finePen', min: 2, max: 11, step: 1, defaultWidth: 4, opacity: 1 },
   brush: { label: '画刷', icon: 'paintBrush', min: 4, max: 22, step: 2, defaultWidth: 8, opacity: .82 },
   marker: { label: '荧光笔', icon: 'highlighter', min: 8, max: 32, step: 2, defaultWidth: 14, opacity: .32 },
+  nib: { label: '钢笔', icon: 'nib', min: 1, max: 16, step: 1, defaultWidth: 3, opacity: 1 },
   flat: { label: '油漆刷', icon: 'flatBrush', min: 4, max: 32, step: 2, defaultWidth: 12, opacity: .73 },
 };
 const arrowStyles = {
@@ -2563,7 +2566,7 @@ function draw() {
     updateNodeScale(item, nodeCanLift(item.node, nodePaint(item.node).shape, theme), theme, now);
   }
   updateBranchColumns();
-  if (liveStroke) drawStroke(liveStroke.stroke);
+  if (liveStroke && liveStroke.stroke.kind !== 'nib') drawStroke(liveStroke.stroke, liveStroke.stroke.color, false, true);
   for (const edge of map.edges) {
     const geometry = edgeGeometry(edge);
     if (geometry) {
@@ -2614,6 +2617,7 @@ function draw() {
     if (y === b) drawAlignmentGuide(Math.min(x, a) - pad, y, Math.max(x, a) + pad, y, theme);
     else if (x === a) drawAlignmentGuide(x, Math.min(y, b) - pad, x, Math.max(y, b) + pad, theme);
   }
+  if (liveStroke?.stroke.kind === 'nib' && liveStroke.project === map) drawNib(theme);
   const selectionOutline = drag?.box ?? drag?.points;
   if (selectionOutline?.length > 1) {
     ctx.beginPath();
@@ -4720,7 +4724,7 @@ function activeWorkbenchMode() {
 
 function setWorkbenchMode(mode) {
   if (drag?.textBox) endDrag({ pointerId: drag.id }, true);
-  if (liveStroke) endStroke(null, true);
+  if (liveStroke) endStroke(null, liveStroke.stroke.kind !== 'nib');
   if (shapeDrag) finishShapeDrag();
   if (branchLink?.workbench) cancelBranchLink();
   workbenchMode = mode;
@@ -4788,7 +4792,13 @@ function chooseWorkbenchValue(value) {
     const changed = !branchLink && styleWorkbenchSelection(value);
     if (!changed && workbenchChoices[workbenchMode] === value) value = null;
   }
-  if (workbenchMode === 'pen') defaultPen = false;
+  if (workbenchMode === 'pen') {
+    defaultPen = false;
+    if (liveStroke?.stroke.kind === 'nib') {
+      liveStroke.stroke.color = value;
+      draw();
+    }
+  }
   workbenchChoices[workbenchMode] = value;
   if (workbenchMode === 'arrow') rememberWorkbenchArrow();
   if (workbenchMode === 'arrow' && branchLink?.workbench) {
@@ -4870,6 +4880,10 @@ function renderStrokeWidth(mode) {
     const width = clamp((arrow ? arrowWidth : penWidths[penKind]) + delta, min, max);
     if (arrow) arrowWidth = width;
     else penWidths[penKind] = width;
+    if (!arrow && delta && liveStroke?.stroke.kind === 'nib') {
+      liveStroke.stroke.width = width;
+      draw();
+    }
     if (arrow && delta) {
       rememberWorkbenchArrow();
       const node = byId(selected);
@@ -4889,6 +4903,59 @@ function renderStrokeWidth(mode) {
   update();
 }
 
+function renderNibSettings() {
+  const axes = workbenchGroup('钢笔对齐', 'nib-axes');
+  for (const [value, label] of [['auto', '自动'], ['x', '水平'], ['y', '垂直']]) {
+    axes.append(workbenchButton(label, value, nibSettings.angle === null ? nibSettings.axis : null, axis => {
+      nibSettings.axis = axis;
+      nibSettings.angle = null;
+    }));
+  }
+  const fields = workbenchGroup('钢笔尺寸', 'nib-fields');
+  for (const [key, label, unit, min, max] of [
+    ['angle', '转角', '°', -360, 360], ['length', '段长', 'px', 0.1, 1000000],
+  ]) {
+    const field = document.createElement('label');
+    const input = document.createElement('input');
+    Object.assign(input, { type: 'number', min, max, step: 'any', placeholder: '自由',
+      value: nibSettings[key] ?? '' });
+    input.setAttribute('aria-label', label);
+    field.title = key === 'angle' ? '首段向右为 0°，后续相对上一段转向，正值顺时针，负值逆时针' :
+      '画布长度，不随视图缩放改变。留空跟随指针';
+    input.oninput = () => {
+      nibSettings[key] = input.validity.valid && input.value ? input.valueAsNumber : null;
+      if (key === 'angle') {
+        nibSettings.axis = 'auto';
+        for (const button of axes.children) button.setAttribute('aria-pressed', String(nibSettings.angle === null && button === axes.firstChild));
+      }
+    };
+    input.onchange = () => { input.value = nibSettings[key] ?? ''; };
+    input.onkeydown = event => {
+      event.stopPropagation();
+      if (event.key === 'Enter' || event.key === 'Escape') focusBoard();
+    };
+    field.append(label, input, unit);
+    fields.append(field);
+  }
+  const hint = document.createElement('div');
+  hint.className = 'nib-hint';
+  hint.textContent = '拖动画直线，逐点点击画折线。首段向右为 0°，之后相对上一段顺时针转向，负值逆时针。';
+  workbenchPanel.append(hint);
+  const actions = workbenchGroup('折线操作', 'nib-actions');
+  actions.append(actionButton('退一点', undoNibPoint), actionButton('完成', () => endStroke(null)));
+  syncNibActions();
+}
+
+function syncNibActions() {
+  const actions = workbenchPanel.querySelector('.nib-actions');
+  if (!actions) return;
+  const count = liveStroke?.stroke.kind === 'nib' ? liveStroke.stroke.points.length : 0;
+  actions.firstChild.disabled = !count;
+  actions.lastChild.disabled = count < 2;
+  actions.firstChild.title = '撤回上一个点 (Backspace)';
+  actions.lastChild.title = '完成折线 (Enter 或右键)，Esc 取消';
+}
+
 function renderWorkbenchPanel() {
   const mode = workbenchMode;
   const active = activeWorkbenchMode();
@@ -4901,7 +4968,7 @@ function renderWorkbenchPanel() {
     const kinds = workbenchGroup('笔型', 'workbench-pen-kinds');
     for (const [kind, { label, icon: glyph }] of Object.entries(penKinds)) {
       const option = workbenchButton('', kind, penActive ? penKind : null, value => {
-        if (liveStroke) endStroke(null, true);
+        if (liveStroke) endStroke(null, liveStroke.stroke.kind !== 'nib');
         penActive = !penActive || penKind !== value;
         penKind = value;
       });
@@ -4911,6 +4978,7 @@ function renderWorkbenchPanel() {
       if (kind === 'flat') option.classList.add('workbench-flat-brush');
       kinds.append(option);
     }
+    if (penActive && penKind === 'nib') renderNibSettings();
     renderStrokeWidth(mode);
     workbenchPalette(mode);
   } else if (mode === 'arrow') {
@@ -5385,10 +5453,10 @@ function strokeGeometry(stroke, preview = false) {
   let previous;
   for (const [index, point] of points.entries()) {
     const before = points[index - 1] ?? point, after = points[index + 1] ?? point;
-    const [x, y, pressure] = index && index < points.length - 1
+    const [x, y, pressure] = kind !== 'nib' && index && index < points.length - 1
       ? point.map((value, axis) => value * .6 + (before[axis] + after[axis]) * .2)
       : point;
-    const radius = width / 2 * (kind === 'marker' ? 1 : kind === 'flat' ? .84 + pressure * .24 :
+    const radius = width / 2 * (kind === 'nib' || kind === 'marker' ? 1 : kind === 'flat' ? .84 + pressure * .24 :
       kind === 'brush' ? .28 + pressure * 1.05 : .65 + pressure * .55);
     if (previous) {
       const length = Math.hypot(x - previous.x, y - previous.y);
@@ -5417,8 +5485,8 @@ function strokeGeometry(stroke, preview = false) {
   return geometry;
 }
 
-function drawStroke(stroke, color = stroke.color, selectedArrow = false) {
-  const { path, bristles } = strokeGeometry(stroke, stroke === liveStroke?.stroke);
+function drawStroke(stroke, color = stroke.color, selectedArrow = false, preview = false) {
+  const { path, bristles } = strokeGeometry(stroke, preview);
   ctx.save();
   ctx.globalAlpha = stroke.kind === 'arrow' ? 1 : penOpacity(stroke.kind, color);
   ctx.fillStyle = color;
@@ -5578,19 +5646,111 @@ function addStrokePoint(event, last = false) {
   points.push([x, y, pressure]);
 }
 
+// Keep the floating endpoint out of the saved path and undo history.
+function nibEndpoint(event) {
+  const points = liveStroke.stroke.points;
+  const [x, y] = points.at(-1);
+  const point = worldPoint(event);
+  let dx = point.x - x, dy = point.y - y;
+  const previous = points.at(-2);
+  const base = previous ? Math.atan2(y - previous[1], x - previous[0]) : 0;
+  const { axis, angle, length } = nibSettings;
+  const snap45 = event.shiftKey && axis === 'auto';
+  if (angle === null && !snap45) {
+    if (axis === 'x') dy = 0;
+    else if (axis === 'y') dx = 0;
+    else if (Math.min(Math.abs(dx), Math.abs(dy)) * view.scale <= alignmentTolerance) {
+      if (Math.abs(dx) >= Math.abs(dy)) dy = 0;
+      else dx = 0;
+    }
+  }
+  const distance = length ?? Math.hypot(dx, dy);
+  let heading = Math.atan2(dy, dx);
+  if (angle !== null) heading = base + angle * Math.PI / 180;
+  else if (snap45) heading = Math.round(heading / (Math.PI / 4)) * Math.PI / 4;
+  const cos = Math.cos(heading), sin = Math.sin(heading);
+  const turn = Math.atan2(Math.sin(heading - base), Math.cos(heading - base));
+  return { point: [x + (Math.abs(cos) < 1e-12 ? 0 : cos * distance),
+    y + (Math.abs(sin) < 1e-12 ? 0 : sin * distance), .5], distance, turn: turn * 180 / Math.PI };
+}
+
+function drawNib(theme) {
+  const { stroke, tip } = liveStroke;
+  const [x, y] = stroke.points.at(-1);
+  const [a, b] = tip?.point ?? [x, y];
+  const pad = 48 / view.scale;
+  if (tip && y === b) drawAlignmentGuide(Math.min(x, a) - pad, y, Math.max(x, a) + pad, y, theme);
+  else if (tip && x === a) drawAlignmentGuide(x, Math.min(y, b) - pad, x, Math.max(y, b) + pad, theme);
+  drawStroke(tip ? { ...stroke, points: [...stroke.points, tip.point] } : stroke, stroke.color, false, true);
+  ctx.save();
+  ctx.translate(a, b);
+  ctx.scale(1 / view.scale, 1 / view.scale);
+  ctx.fillStyle = '#fff';
+  ctx.strokeStyle = stroke.color;
+  ctx.lineWidth = 2;
+  ctx.fillRect(-4, -4, 8, 8);
+  ctx.strokeRect(-4, -4, 8, 8);
+  if (tip) {
+    const text = +tip.distance.toFixed(2) + ' px   ' + +tip.turn.toFixed(2) + '°';
+    ctx.font = '12px monospace';
+    const width = ctx.measureText(text).width + 16;
+    const left = a * view.scale + view.x + width + 14 > viewport.width ? -width - 14 : 14;
+    const top = b * view.scale + view.y < 40 ? 14 : -36;
+    ctx.fillStyle = '#202024';
+    ctx.fillRect(left, top, width, 24);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(text, left + 8, top + 16);
+  }
+  ctx.restore();
+}
+
+function undoNibPoint() {
+  if (liveStroke?.stroke.kind !== 'nib') return;
+  liveStroke.tip = null;
+  if (liveStroke.stroke.points.length <= 1) endStroke(null, true);
+  else {
+    liveStroke.stroke.points.pop();
+    syncNibActions();
+    draw();
+  }
+  focusBoard();
+}
+
 function startStroke(event) {
   cameraMotion = null;
   strokeBlocksClick = true;
   liveStroke = { pointer: event.pointerId, project: map,
     stroke: { kind: penKind, width: penWidths[penKind], color: workbenchChoices.pen, points: [] } };
-  addStrokePoint(event);
+  if (penKind === 'nib') {
+    const { x, y } = worldPoint(event);
+    liveStroke.stroke.points.push([x, y, .5]);
+    liveStroke.firstPress = true;
+  } else addStrokePoint(event);
   board.setPointerCapture(event.pointerId);
   draw();
 }
 
 function endStroke(event, cancel = false) {
   if (!liveStroke || (event && event.pointerId !== liveStroke.pointer)) return;
-  if (!cancel) addStrokePoint(event, true);
+  if (liveStroke.stroke.kind === 'nib') {
+    const { stroke, firstPress } = liveStroke;
+    if (event && !cancel) {
+      const tip = nibEndpoint(event);
+      const [x, y] = stroke.points[0];
+      const cursor = worldPoint(event);
+      const dragged = firstPress && Math.hypot(cursor.x - x, cursor.y - y) * view.scale >= 4;
+      if ((!firstPress || dragged) && tip.distance > 0) stroke.points.push(tip.point);
+      if (!dragged && stroke.points.length < 16000) {
+        liveStroke.pointer = null;
+        liveStroke.firstPress = false;
+        liveStroke.tip = null;
+        syncNibActions();
+        draw();
+        return;
+      }
+    }
+    if (stroke.points.length < 2) cancel = true;
+  } else if (!cancel) addStrokePoint(event, true);
   const { project, stroke, pointer, original, moved } = liveStroke;
   if (stroke.kind === 'arrow') {
     const [[x, y], [a, b]] = stroke.points;
@@ -5600,9 +5760,10 @@ function endStroke(event, cancel = false) {
     if (!moved || Math.hypot(a - x, b - y) * view.scale < 4) cancel = true;
   }
   liveStroke = null;
+  if (stroke.kind === 'nib') syncNibActions();
   if (strokeFrame) cancelAnimationFrame(strokeFrame);
   strokeFrame = 0;
-  if (board.hasPointerCapture(pointer)) board.releasePointerCapture(pointer);
+  if (pointer !== null && board.hasPointerCapture(pointer)) board.releasePointerCapture(pointer);
   if (!cancel && project === map) {
     const node = inkNodeFromStroke(stroke);
     if (original) {
@@ -5627,9 +5788,14 @@ function endStroke(event, cancel = false) {
 }
 
 board.addEventListener('pointermove', event => {
-  if (event.pointerId !== liveStroke?.pointer) return;
-  const samples = event.getCoalescedEvents?.() ?? [];
-  for (const sample of samples.length ? samples : [event]) addStrokePoint(sample);
+  if (liveStroke?.stroke.kind === 'nib') {
+    if (liveStroke.pointer !== null && liveStroke.pointer !== event.pointerId) return;
+    liveStroke.tip = event.target.closest(controls) ? null : nibEndpoint(event);
+  } else {
+    if (event.pointerId !== liveStroke?.pointer) return;
+    const samples = event.getCoalescedEvents?.() ?? [];
+    for (const sample of samples.length ? samples : [event]) addStrokePoint(sample);
+  }
   if (!strokeFrame) strokeFrame = requestAnimationFrame(() => { strokeFrame = 0; draw(); });
 });
 window.addEventListener('pointerup', event => endStroke(event));
@@ -5821,6 +5987,12 @@ document.addEventListener('contextmenu', event => {
     event.stopPropagation();
     if (edit?.draft) finishEdit(true);
     focusBoard();
+    return;
+  }
+  if (liveStroke?.stroke.kind === 'nib') {
+    event.preventDefault();
+    event.stopPropagation();
+    endStroke(null);
     return;
   }
   if (workbenchToggle.getAttribute('aria-expanded') !== 'true') return;
@@ -6051,6 +6223,16 @@ board.addEventListener('pointerdown', event => {
   if (!liveStroke) strokeBlocksClick = false;
   if (event.pointerType !== 'touch') pastePointer = { clientX: event.clientX, clientY: event.clientY };
   if (event.button !== 0 && event.button !== 1) return;
+  if (liveStroke?.stroke.kind === 'nib' && liveStroke.pointer === null && event.button === 0 &&
+      !event.target.closest(controls)) {
+    event.preventDefault();
+    focusBoard();
+    liveStroke.pointer = event.pointerId;
+    liveStroke.tip = nibEndpoint(event);
+    board.setPointerCapture(event.pointerId);
+    draw();
+    return;
+  }
   if (branchLink || drag || edgeDrag || liveStroke) return;
   const mode = activeWorkbenchMode();
   if (edit?.type === 'box' && event.target === nodes.get(edit.id)?.element) {
@@ -6810,6 +6992,19 @@ const actions = {
 };
 
 document.addEventListener('keydown', event => {
+  if (liveStroke?.stroke.kind === 'nib' && !event.isComposing &&
+      !event.target.closest('input, textarea, [contenteditable], dialog')) {
+    if (event.key === 'Backspace' || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z')) {
+      event.preventDefault();
+      undoNibPoint();
+      return;
+    }
+    if (event.key === 'Enter' || event.key === 'Escape') {
+      event.preventDefault();
+      endStroke(null, event.key === 'Escape');
+      return;
+    }
+  }
   if (drag?.textBox || drag?.resize) {
     if (event.key === 'Escape') {
       if (drag.textBox) setWorkbenchOpen(false);
