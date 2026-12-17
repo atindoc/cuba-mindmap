@@ -4299,9 +4299,16 @@ function positionTextFormat() {
     textFormat.hidden = true;
     return;
   }
-  const top = y - h - textFormat.offsetHeight - 18;
-  textFormat.style.left = clamp(x - textFormat.offsetWidth / 2, 6, viewport.width - textFormat.offsetWidth - 6) + 'px';
-  textFormat.style.top = clamp(top >= 6 ? top : y + h + 16, 6, viewport.height - textFormat.offsetHeight - 6) + 'px';
+  // Match the box zoom until the toolbar reaches the viewport edges.
+  const baseWidth = textFormat.offsetWidth, baseHeight = textFormat.offsetHeight;
+  const scale = Math.min(view.scale, Math.max(1, viewport.width - 12) / baseWidth,
+    Math.max(1, viewport.height - 12) / baseHeight);
+  const barWidth = baseWidth * scale, barHeight = baseHeight * scale;
+  const top = y - h - barHeight - 18 * scale;
+  textFormat.style.transformOrigin = 'top left';
+  textFormat.style.transform = 'scale(' + scale + ')';
+  textFormat.style.left = clamp(x - barWidth / 2, 6, viewport.width - barWidth - 6) + 'px';
+  textFormat.style.top = clamp(top >= 6 ? top : y + h + 16 * scale, 6, viewport.height - barHeight - 6) + 'px';
 }
 
 document.addEventListener('selectionchange', () => {
