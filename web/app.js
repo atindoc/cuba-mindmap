@@ -3,8 +3,6 @@
    不要改 dist/、desktop.py 等本地版文件。build-web.py 只同步 icon.svg、
    theme/ 和 vendor/ 这些共享静态资源，不会覆盖本文件。 */
 const icons = {
-  collapseBox: '<path d="M5 15.5 12 8.5 19 15.5"/>',
-  expandBox: '<path d="M5 8.5 12 15.5 19 8.5"/>',
   bullets: '<path d="M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1"/>',
   numbers: '<path d="M10 7h11M10 17h11M3 5l2-1v6M3 15c0-2 4-2 4 0l-4 5h4"/>',
   textBox: '<path d="M5 7V4h14v3M12 4v16m-4 0h8"/>',
@@ -424,10 +422,7 @@ function isTextCard(node) {
 function isFreeArrow(node) { return node?.content?.ink?.kind === 'arrow'; }
 function isInkNode(node) { return Boolean(node?.content?.ink); }
 function isTextBox(node) { return isTextCard(node) && Boolean(node.content.textBox); }
-function boxCollapsed(node) { return isTextBox(node) && node.content.textBox.collapsed === true; }
-
-function behindNodes(node) { return isTextBox(node) && !node.content.textBox.collapsed; }
-function isTextFrame(node) { return behindNodes(node) && Boolean(node.frameSize?.width); }
+function isTextFrame(node) { return isTextBox(node) && Boolean(node.frameSize?.width); }
 
 function normalizeSavedNode(node) {
   normalizeVideoNode(node);
@@ -2085,7 +2080,7 @@ function outlineNode(shape, x, y, width, height, extra = 0, pen = ctx) {
 }
 
 function drawNodeContact({ node, width, height }, scale, paint, theme) {
-  if (behindNodes(node) || theme === themes.brutalist || theme === themes.macintosh || theme?.sketch || node.draft || isInkNode(node) || node.media?.kind === 'image' || theme?.glow || theme?.pipe) return;
+  if (isTextBox(node) || theme === themes.brutalist || theme === themes.macintosh || theme?.sketch || node.draft || isInkNode(node) || node.media?.kind === 'image' || theme?.glow || theme?.pipe) return;
   const attachment = !isShapeableNode(node);
   const shape = attachment ? 'round' : paint.shape;
   if (shape === 'underline' || shape === 'plain') return;
@@ -2794,8 +2789,8 @@ function branchTarget(point) {
     // Prefer a card actually under the pointer, then retain an already-snapped card across its halo.
     const rank = (distance ? 10 + distance : 0) - (id === previous ? 8 : 0) +
       Math.min(1, Math.hypot(dx / item.width, dy / item.height));
-    if (best && behindNodes(best.node) !== behindNodes(item.node)) {
-      if (behindNodes(item.node)) continue;
+    if (best && isTextBox(best.node) !== isTextBox(item.node)) {
+      if (isTextBox(item.node)) continue;
     } else if (rank >= score) continue;
     best = item;
     score = rank;
@@ -3128,8 +3123,8 @@ function layoutPhotos() {
     const open = collected && !code && pulledPhoto === item.node.id;
     const previewed = collected && code && pulledPhoto === item.node.id;
     if (previewed) preview = item.node;
-    // Keep expanded text below both canvas surfaces and collected attachments.
-    const destination = behindNodes(item.node) ? boxLayer : collected && !open && !previewed ? photoLayer : layer;
+    // Keep text boxes below both canvas surfaces and collected attachments.
+    const destination = isTextBox(item.node) ? boxLayer : collected && !open && !previewed ? photoLayer : layer;
     if (item.element.parentNode !== destination) {
       // Preserve the slide transition when switching between stacking layers.
       if (destination.moveBefore && item.element.isConnected) destination.moveBefore(item.element, null);
@@ -3419,7 +3414,7 @@ function render() {
     element.setAttribute('aria-pressed', String(node.id === selected || multiple.has(node.id)));
     element.setAttribute('aria-label', labelOf(node));
     if (edit?.id !== node.id) {
-      if (isTextBox(node)) renderTextBox(item);
+      if (isTextBox(node)) renderBoxContent(title, node.content.note, node.content.textBox.parts);
       else title.textContent = node.draft ? draftText(node) : labelOf(node);
       if (node.media) renderMedia(item);
       else if (node.content?.web) renderWebCard(item);
@@ -3962,13 +3957,6 @@ function textOptions(node) {
 // Measure the same wrapped lines in map units for the label, editor and edge routing.
 function measureTextBox(node, text) {
   const options = textOptions(node);
-  if (options.collapsed) {
-    const [heading, ...body] = text.trim().split(/\n\s*/);
-    const excerpt = body.join(' ');
-    const width = options.summarySize?.width ?? clamp(node.frameSize?.width ?? 300, 180, 480);
-    const height = options.summarySize?.height ?? (excerpt ? 74 : 46);
-    return { width, height, textWidth: width - 60, heading, excerpt };
-  }
   const size = clamp(Number(options.size) || 20, 12, 72);
   const family = selectedTheme()?.font ?? 'Inter, Arial, sans-serif';
   const font = (options.italic ? 'italic ' : '') + (options.bold ? '700 ' : '400 ') + size + 'px/1.5 ' + family;
@@ -3992,59 +3980,6 @@ function measureTextBox(node, text) {
   return { width: textWidth + 32, height: Math.max(node.frameSize?.height || 0, textHeight + 28), textWidth, textHeight, font, multiline: textHeight > size * 2 };
 }
 
-// Collapse the text only. Branch visibility and the expanded frame stay independent.
-function toggleTextBox(item) {
-  const { node, width, height } = item;
-  if (boxCollapsed(node)) delete node.content.textBox.collapsed;
-  else node.content.textBox.collapsed = true;
-  const next = measure(node);
-  node.x += (next.width - width) / 2;
-  node.y += (next.height - height) / 2;
-  render();
-  persist();
-}
-
-function renderTextBox(item) {
-  const { element, node, title } = item;
-  const collapsed = boxCollapsed(node);
-  if (collapsed) {
-    const { heading, excerpt } = measure(node);
-    const first = document.createElement('strong');
-    first.textContent = heading || '文本框';
-    title.replaceChildren(first);
-    if (excerpt) {
-      const line = document.createElement('small');
-      line.textContent = excerpt;
-      title.append(line);
-    }
-  } else renderBoxContent(title, node.content.note, node.content.textBox.parts);
-  if (!item.boxToggle) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'box-toggle';
-    button.addEventListener('click', event => {
-      event.stopPropagation();
-      clearMultiple();
-      selected = node.id;
-      activeEdge = clickAnchor = null;
-      toggleTextBox(item);
-      focusBoard();
-    });
-    item.boxToggle = button;
-  }
-  const button = item.boxToggle;
-  button.hidden = !node.content.note.trim();
-  const glyph = collapsed ? 'expandBox' : 'collapseBox';
-  if (button.dataset.icon !== glyph) {
-    button.dataset.icon = glyph;
-    button.innerHTML = icon(glyph);
-  }
-  button.title = collapsed ? '展开文本框' : '折叠文本框';
-  button.setAttribute('aria-label', button.title);
-  button.setAttribute('aria-expanded', String(!collapsed));
-  if (title.parentNode !== element || button.parentNode !== element) element.replaceChildren(title, button);
-}
-
 const boxBorders = {
   none: { icon: 'boxNone', label: '无边框', next: 'dashed' },
   dashed: { icon: 'boxBorder', label: '虚线边框', next: 'solid' },
@@ -4064,16 +3999,9 @@ function boxFilled(options) {
 
 function styleTextBox(element, node, size) {
   const options = textOptions(node);
-  const collapsed = boxCollapsed(node);
-  element.classList.toggle('box-summary', collapsed);
-  if (collapsed) {
-    const lines = Math.max(0, Math.floor((size.height - 46) / 20));
-    element.style.setProperty('--summary-lines', lines);
-    element.classList.toggle('summary-compact', !lines);
-  }
-  element.style.font = collapsed ? '' : size.font;
-  element.style.textAlign = collapsed ? 'left' : options.align || 'left';
-  element.style.setProperty('--box-lines', collapsed ? 'auto' : size.textHeight + 'px');
+  element.style.font = size.font;
+  element.style.textAlign = options.align || 'left';
+  element.style.setProperty('--box-lines', size.textHeight + 'px');
   const brutalist = selectedTheme() === themes.brutalist;
   element.style.setProperty('--box-border', cssInk(options.stroke) || (brutalist ? '#6200cc' : 'var(--theme-accent)'));
   if (brutalist) {
@@ -4084,9 +4012,9 @@ function styleTextBox(element, node, size) {
     element.style.removeProperty('--box-accent');
     element.style.removeProperty('--box-stripe');
   }
-  element.classList.toggle('box-paragraph', brutalist && !collapsed && size.multiline);
+  element.classList.toggle('box-paragraph', brutalist && size.multiline);
   const filled = boxFilled(options);
-  const customFill = filled && !collapsed ? cssInk(options.fillColor) : '';
+  const customFill = filled ? cssInk(options.fillColor) : '';
   let ink = 'var(--theme-ink)';
   if (brutalist) ink = customFill ? (darkFill(customFill) ? neo.paper : neo.ink) : '#302052';
   element.style.setProperty('--box-ink', cssInk(options.ink) || ink);
@@ -4094,7 +4022,7 @@ function styleTextBox(element, node, size) {
   element.classList.toggle('solid-border', boxBorder(options) === 'solid');
   element.classList.toggle('unfilled', !filled);
   element.style.backgroundColor = customFill;
-  element.classList.toggle('question', !collapsed && Boolean(options.question));
+  element.classList.toggle('question', Boolean(options.question));
 }
 
 function startTextDrag(event) {
@@ -4301,7 +4229,6 @@ function boxEditingKey(event) {
 
 function editTextBox(node, freshBox = false, pointer = null) {
   const item = nodes.get(node.id);
-  if (boxCollapsed(node)) toggleTextBox(item);
   const input = document.createElement('div');
   input.className = 'inline-source';
   input.contentEditable = 'true';
@@ -5084,7 +5011,6 @@ function boxWordAt(title, x, y) {
 
 function dyeTextBox(item, event, color) {
   const { node, title, element } = item;
-  if (boxCollapsed(node)) return false;
   const options = node.content.textBox;
   const { clientX: x, clientY: y } = event;
   const bounds = element.getBoundingClientRect();
@@ -5705,10 +5631,10 @@ board.addEventListener('click', event => {
     } else if ((selectionMode && !event.shiftKey) || event.ctrlKey || event.metaKey) toggleSelection(id);
     else if (!event.shiftKey) {
       clickAnchor = null;
-      if (!multiple.size && !selectionMode && !edit && behindNodes(node)) {
+      if (!multiple.size && !selectionMode && !edit && isTextBox(node)) {
         const item = nodes.get(id);
         const previous = nodes.get(selected);
-        const movingOut = previous && behindNodes(previous.node) && containsTextBox(item, previous);
+        const movingOut = previous && isTextBox(previous.node) && containsTextBox(item, previous);
         if (selected === id || item.boxDepth || movingOut) {
           if (selected !== id) selectPointerNode(id);
           editTextBox(node, false, event);
@@ -5856,7 +5782,7 @@ function hitNode(x, y, ignore, textOnly = false) {
     isVisible(item.node.id) && !ignore.has(item.node.id) && (!textOnly || !item.node.media) && !photoOwner(item.node) &&
     Math.max(Math.abs(x - item.node.x) / item.width, Math.abs(y - item.node.y) / item.height) <=
       (nodeFeedback.get(item)?.current ?? 1) / 2);
-  const foreground = hits.find(item => !behindNodes(item.node));
+  const foreground = hits.find(item => !isTextBox(item.node));
   if (foreground) return foreground.node.id;
   return hits.reduce((best, item) => !best || item.boxDepth > best.boxDepth ? item : best, null)?.node.id;
 }
@@ -5884,7 +5810,6 @@ function drawResizeFrame() {
   const grip = resize && resize.item === item ? resize : resizeHover;
   resizeFrame.classList.toggle('ink-resize', isInkNode(item?.node));
   resizeFrame.classList.toggle('text-resize', isTextBox(item?.node));
-  resizeFrame.classList.toggle('summary-resize', boxCollapsed(item?.node));
   const visible = item && !item.element.hidden && !item.element.dataset.imagePending &&
     !(edit || multiple.size || selectionMode || branchLink || cropEdit || (drag?.moved && !resize));
   const attachment = item?.photoBounds;
@@ -5992,13 +5917,6 @@ function resizeFromBorder(state, dx, dy) {
     const run = horizontal * width, rise = vertical * height;
     const factor = 1 + (run * dx + rise * dy) / (run * run + rise * rise);
     node.frameSize = { scale: clamp(inkScale({ frameSize: state.previous }) * factor, .15, 12) };
-  } else if (boxCollapsed(node)) {
-    // The glass preview has its own bounds. Leave the editor's frame and font intact.
-    const summarySize = {
-      width: Math.max(120, width + horizontal * dx),
-      height: Math.max(46, height + vertical * dy),
-    };
-    node.content.textBox = { ...state.textStyle, summarySize };
   } else if (isTextBox(node)) {
     node.frameSize = { ...state.previous };
     if (horizontal && vertical) {
@@ -8699,7 +8617,7 @@ function focusClickedTextBox(node) {
   if (!item) return;
   const fitScale = 0.75 * Math.min(viewport.width / item.width, viewport.height / item.height);
   // Ease off as the view approaches 100% or the text reaches 20 screen pixels.
-  const size = boxCollapsed(node) ? 20 : clamp(Number(textOptions(node).size) || 20, 12, 72);
+  const size = clamp(Number(textOptions(node).size) || 20, 12, 72);
   const readingScale = Math.min(1, 20 / size);
   const gap = readingScale - view.scale;
   if (gap <= 0) return;
