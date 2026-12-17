@@ -870,6 +870,11 @@ function cardOutlineWidth(node, theme) {
 
 function port(item, nx, ny, toward, arrow = false, offset) {
   const { node, width, height } = item;
+  if (nx < 0 && item.hasBoxStripe) {
+    // The stripe starts 10px left of the 3px border's inner edge. Keep 6px clear.
+    const gap = (10 - 3 + 6) * (item.outlineScale ?? 1) + (item.tipRadius ?? 0);
+    return { x: node.x - width / 2 - gap, y: node.y + (offset ?? 0) * (height / 2 - 4), nx, ny, offset };
+  }
   if (!arrow && isTextBox(node)) {
     // Browsers round fractional CSS outlines to device pixels.
     const gap = item.tipRadius ?? 0;
@@ -3111,7 +3116,8 @@ function positionNode(item, text) {
     const offset = Math.max(2, height / 2 - nodeOutlineInsetY) / 3;
     element.style.setProperty('--triangle-label-offset', (paint.shape === 'triangle' ? offset : -offset) + 'px');
   } else element.style.removeProperty('--triangle-label-offset');
-  const routeKey = [node.x, node.y, width, height, paint.shape, node.appearance?.shape, Boolean(node.media)].join('/');
+  item.hasBoxStripe = isTextBox(node) && element.matches('.borderless.unfilled.box-paragraph');
+  const routeKey = [node.x, node.y, width, height, item.hasBoxStripe, paint.shape, node.appearance?.shape, Boolean(node.media)].join('/');
   item.routeKey = routeKey;
   if (!photoOwner(node) || (drag?.moved && drag.node === node && !drag.groupMove)) {
     element.style.left = node.x - width / 2 + 'px';
