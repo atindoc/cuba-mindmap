@@ -9237,7 +9237,7 @@ function focusClickedTextBox(node) {
   const y = view.y + node.y * view.scale;
   dismissCodePreview();
   moveCamera(x + (viewport.width / 2 - x) * pull - node.x * scale,
-    y + (viewport.height / 2 - y) * pull - node.y * scale, 260, scale, 240, node.id);
+    y + (viewport.height / 2 - y) * pull - node.y * scale, 320, scale, 240, node.id);
 }
 
 function centerNode(node, scale = view.scale, delay = 0) {
