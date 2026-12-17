@@ -1272,7 +1272,7 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
   width: 32px; height: 26px; padding: 0; border: 0; background: transparent;
   color: inherit; font: inherit; text-align: center; font-variant-numeric: tabular-nums;
 }
-#text-size:focus { outline: 1px solid currentColor; }
+#text-size:focus { outline: none; }
 
 #board .text-box [contenteditable] { cursor: text; user-select: text; }
 #board .text-box [contenteditable] * { user-select: text; }
