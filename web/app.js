@@ -179,6 +179,7 @@ const penKinds = {
 const arrowStyles = {
   line: { label: '无头箭头', spacing: 0, noHead: true },
   solid: { label: '实线箭头', dots: [], spacing: 0 },
+  elbow: { label: '直角箭头', spacing: 0 },
   dotted: { label: '密点箭头', dots: [4, 8, 12, 16], spacing: 2, headSteps: 2 },
   sparse: { label: '疏点箭头', dots: [4, 13], spacing: 3.5, headSteps: 1 },
 };
@@ -1236,6 +1237,23 @@ function metroTrack(points) {
     arrival: { tx, ty, length } };
 }
 
+// Prefer a vertical departure and a horizontal arrival. If the cards
+// overlap along an axis, use a facing side to keep the bend outside them.
+function elbowRoute(from, point, to, edge) {
+  const dx = point.x - from.node.x, dy = point.y - from.node.y;
+  const sx = Math.sign(dx) || 1, sy = Math.sign(dy) || 1;
+  const across = Math.abs(dx) > (to?.width ?? 0) / 2 + 6;
+  const down = Math.abs(dy) > from.height / 2 + 6;
+  const verticalStart = down && (across || Math.abs(dx) <= from.width / 2 + 6);
+  const horizontalEnd = across && (down || Math.abs(dy) <= (to?.height ?? 0) / 2 + 6);
+  const startOffset = Boolean(edge.startPort?.[1]) === verticalStart ? edge.startOffset : 0;
+  const endOffset = Boolean(edge.endPort?.[0]) === horizontalEnd ? edge.endOffset : 0;
+  const a = port(from, verticalStart ? 0 : sx, verticalStart ? sy : 0, point, false, startOffset ?? 0);
+  const b = to ? port(to, horizontalEnd ? -sx : 0, horizontalEnd ? 0 : -sy, from.node, true, endOffset ?? 0) : point;
+  const bend = verticalStart ? { x: a.x, y: b.y } : { x: b.x, y: a.y };
+  return metroTrack(a.x === b.x || a.y === b.y ? [a, b] : [a, bend, b]);
+}
+
 function metroDirect(a, b, boxes) {
   const delta = { x: b.x - a.x, y: b.y - a.y };
   const span = Math.hypot(delta.x, delta.y);
@@ -1436,7 +1454,7 @@ function chooseRoute(edge, from, to) {
 }
 
 function planConnectionGuide(edge, checkExisting = false) {
-  if (selectedTheme()?.routing === 'metro') return;
+  if (edge.appearance?.arrowStyle === 'elbow' || selectedTheme()?.routing === 'metro') return;
   const from = nodes.get(edge.from), to = nodes.get(edge.to);
   if (!from || !to || photoOwner(from.node) || photoOwner(to.node)) return;
   // Recheck saved detours against the resting layout, independent of selection and hover.
@@ -1554,7 +1572,8 @@ function edgeGeometry(edge, preview = false) {
   const paint = linePaint(edge);
   const tipRadius = paint.noHead || paint.headSteps ? 0 : paint.width / 2;
   const source = sourceFrame(from, fromScale, paint), target = routingFrame(to, toScale, tipRadius);
-  let route = outlineRoute(edge, source, target) ??
+  let route = edge.appearance?.arrowStyle === 'elbow' ? elbowRoute(source, target.node, target, edge) :
+    outlineRoute(edge, source, target) ??
     (edge.routeGuide?.points?.length ? null : branchRoute(source, target, column)) ?? chooseRoute(edge, source, target);
   // Never let a degenerate path interrupt the frame before cards are drawn.
   if (route && route.samples.length < 2) route = chooseRoute({}, source, target);
@@ -2473,6 +2492,20 @@ function updateNodeScale(item, liftable, theme, now) {
   if (t === 1 && target === 1) nodeFeedback.delete(item);
 }
 
+const alignmentTolerance = 6;
+
+function drawAlignmentGuide(x1, y1, x2, y2, theme) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.lineWidth = 1.5 / view.scale;
+  ctx.strokeStyle = theme?.selection ?? theme?.ink[0] ?? '#725984';
+  ctx.setLineDash([6 / view.scale, 5 / view.scale]);
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function draw() {
   branchColorMemo.clear();
   const { width, height, ratio } = viewport;
@@ -2539,21 +2572,16 @@ function draw() {
     const { horizontal, vertical } = drag.guides;
     const box = routingBox(nodes.get(drag.node.id));
     const pad = 10 / view.scale;
-    ctx.save();
-    ctx.beginPath();
-    ctx.lineWidth = 1.5 / view.scale;
-    ctx.strokeStyle = theme?.selection ?? theme?.ink[0] ?? '#725984';
-    ctx.setLineDash([6 / view.scale, 5 / view.scale]);
-    if (horizontal) {
-      ctx.moveTo(Math.min(box.left, horizontal.left) - pad, box.top);
-      ctx.lineTo(Math.max(box.right, horizontal.right) + pad, box.top);
-    }
-    if (vertical) {
-      ctx.moveTo(box.left, Math.min(box.top, vertical.top) - pad);
-      ctx.lineTo(box.left, Math.max(box.bottom, vertical.bottom) + pad);
-    }
-    ctx.stroke();
-    ctx.restore();
+    if (horizontal) drawAlignmentGuide(Math.min(box.left, horizontal.left) - pad, box.top,
+      Math.max(box.right, horizontal.right) + pad, box.top, theme);
+    if (vertical) drawAlignmentGuide(box.left, Math.min(box.top, vertical.top) - pad,
+      box.left, Math.max(box.bottom, vertical.bottom) + pad, theme);
+  }
+  if (liveStroke?.moved && liveStroke.stroke.kind === 'arrow') {
+    const [[x, y], [a, b]] = liveStroke.stroke.points;
+    const pad = 48 / view.scale;
+    if (y === b) drawAlignmentGuide(Math.min(x, a) - pad, y, Math.max(x, a) + pad, y, theme);
+    else if (x === a) drawAlignmentGuide(x, Math.min(y, b) - pad, x, Math.max(y, b) + pad, theme);
   }
   const selectionOutline = drag?.box ?? drag?.points;
   if (selectionOutline?.length > 1) {
@@ -2906,10 +2934,11 @@ function drawBranchGuide(link, start) {
     port(source, side, 0, point, false, link.edge.startOffset ?? 0);
   const metro = selectedTheme()?.routing === 'metro';
   const b = { ...point, nx: 0, ny: 0 };
-  const route = metro ? metroDirect(a, b, []) : freeBranchRoute(a, b, side);
+  const route = link.edge.appearance?.arrowStyle === 'elbow' ? elbowRoute(source, b, null, link.edge) :
+    metro ? metroDirect(a, b, []) : freeBranchRoute(a, b, side);
   if (!route) return;
   const { samples, commands, arrival } = route;
-  drawEdge(link.edge, { x: a.x, y: a.y, samples, commands });
+  drawEdge(link.edge, { x: route.a.x, y: route.a.y, samples, commands });
   drawArrow(link.edge, { endX: b.x, endY: b.y, tx: arrival.tx, ty: arrival.ty,
     endLead: Math.min(arrival.length, 12 / view.scale) });
 }
@@ -4760,6 +4789,7 @@ function renderWorkbenchPanel() {
     for (const [style, { label, dots, headSteps, noHead }] of Object.entries(arrowStyles)) {
       const option = workbenchButton('', style, workbenchChoices.arrow, chooseWorkbenchValue);
       let glyph = noHead ? '<path d="M4 9h22"/>' : '<path d="M4 9h22m-4-4 4 4-4 4"/>';
+      if (style === 'elbow') glyph = '<path d="M4 2v11h22m-4-4 4 4-4 4"/>';
       if (headSteps) {
         const points = [...dots.map(x => [x, 9]), [26, 9]];
         for (let step = 1; step <= headSteps; step++) {
@@ -5047,7 +5077,17 @@ function inkScale(node) {
 
 function arrowGeometry({ points, width, style }) {
   const path = new Path2D();
-  const [[x, y], [endX, endY] = points] = points;
+  const [[x, y], [endX, endY]] = points;
+  if (style === 'elbow' && x !== endX && y !== endY) {
+    // Keep only the two editable endpoints in the saved stroke.
+    const tail = arrowGeometry({ points: [[x, endY], points[1]], width, style: 'solid' });
+    const radius = width / 2;
+    tail.path.rect(x - radius, Math.min(y, endY) - radius, width, Math.abs(y - endY) + width);
+    tail.samples.unshift({ x, y, radius });
+    tail.bounds.top = Math.min(tail.bounds.top, y - radius);
+    tail.bounds.bottom = Math.max(tail.bounds.bottom, y + radius);
+    return tail;
+  }
   const length = Math.hypot(endX - x, endY - y);
   const ux = length ? (endX - x) / length : 1, uy = length ? (endY - y) / length : 0;
   const radius = width / 2;
@@ -5309,12 +5349,17 @@ function addStrokePoint(event, last = false) {
     const point = worldPoint(event);
     if (!liveStroke.moved && pointDistance(start, point) * view.scale < 4) return;
     liveStroke.moved = true;
+    const [x, y] = points[1 - endpoint];
     if (event.shiftKey) {
-      const [x, y] = points[1 - endpoint];
       const angle = Math.round(Math.atan2(point.y - y, point.x - x) / (Math.PI / 4)) * Math.PI / 4;
       const length = Math.hypot(point.x - x, point.y - y);
       point.x = x + Math.cos(angle) * length;
       point.y = y + Math.sin(angle) * length;
+    }
+    const dx = Math.abs(point.x - x), dy = Math.abs(point.y - y);
+    if (Math.min(dx, dy) * view.scale <= alignmentTolerance) {
+      if (dy <= dx) point.y = y;
+      else point.x = x;
     }
     points[endpoint] = [point.x, point.y, .5];
     return;
@@ -5926,7 +5971,7 @@ function moveEdgePort(state, point) {
 function alignTextBox(item) {
   // Each move starts at the unsnapped pointer position, even at low zoom.
   const box = routingBox(item);
-  const tolerance = 6 / view.scale;
+  const tolerance = alignmentTolerance / view.scale;
   let horizontal, vertical;
   let dx = tolerance, dy = tolerance;
   for (const other of nodes.values()) {
