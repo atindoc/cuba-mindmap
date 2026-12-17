@@ -1302,13 +1302,21 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
     &:not(.unfilled) {
       background: color-mix(in srgb, var(--box-accent) 26%, white);
     }
+    &:not(.borderless, .solid-border) {
+      background-image: linear-gradient(var(--box-stripe) 0 0), linear-gradient(var(--box-border) 0 0);
+      background-repeat: no-repeat;
+      background-origin: border-box;
+      background-position: left top, 2px 2px;
+      background-size: 6px calc(100% - 2px);
+    }
     &:not(.borderless, .solid-border)::before {
+      clip-path: inset(0 0 0 8px);
       border: none;
       background: var(--box-border);
       mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100%25' height='100%25'%3E%3Crect x='1.5' y='1.5' style='width:calc(100%25 - 3px);height:calc(100%25 - 3px)' fill='none' stroke='black' stroke-width='3' stroke-dasharray='18 14'/%3E%3C/svg%3E") center/100% 100% no-repeat;
     }
-    &.borderless.unfilled.box-paragraph:not(.editing, [aria-pressed="true"])::before {
-      content: ""; position: absolute; left: 0; top: 12px; bottom: 12px;
+    &.borderless.unfilled.box-paragraph::before {
+      content: ""; position: absolute; left: 2px; top: 12px; bottom: 12px;
       width: 6px; background: var(--box-stripe); box-shadow: 2px 2px 0 var(--box-border);
       pointer-events: none;
     }

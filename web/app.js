@@ -4033,7 +4033,7 @@ function styleTextBox(element, node, size) {
   if (brutalist) {
     const seed = Math.round((roughness(node.id) + 1) * 50);
     element.style.setProperty('--box-accent', neoFills[seed % neoFills.length]);
-    element.style.setProperty('--box-stripe', seed % 2 ? neo.cyan : '#b395ff');
+    element.style.setProperty('--box-stripe', seed % 2 ? neo.cyan : neo.orange);
   } else {
     element.style.removeProperty('--box-accent');
     element.style.removeProperty('--box-stripe');
