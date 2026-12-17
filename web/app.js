@@ -734,6 +734,7 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
       (!fitShape && shape === 'ellipse' ? textWidth * .05 : 0))),
     textWidth,
   };
+  if (shape === 'sector') size.height = (size.width - 4) * sectorRatio + 2 * nodeOutlineInsetY;
   size.labelScale = fitShape ? shapeLabelScale(shape, size, textHeight) : 1;
   size.contentScale = contentScale;
   labelSizes.set(node, { key, size });
@@ -1633,7 +1634,14 @@ const starPoints = Array.from({ length: 10 }, (_, index) => {
   const radius = index % 2 ? .49 : 1;
   return [Math.sin(t) * radius, -Math.cos(t) * radius];
 });
+const sectorHalfAngle = Math.PI / 12;
+const sectorRatio = 2 * Math.sin(sectorHalfAngle);
 const shapePolygons = {
+  // Sample the arc for label fitting, edge attachment and routing.
+  sector: [[-1, 0], ...Array.from({ length: 17 }, (_, i) => {
+    const angle = (i / 8 - 1) * sectorHalfAngle;
+    return [2 * Math.cos(angle) - 1, 2 * Math.sin(angle) / sectorRatio];
+  })],
   diamond: [[0, -1], [1, 0], [0, 1], [-1, 0]],
   triangle: [[0, -1], [1, 1], [-1, 1]],
   invertedTriangle: [[-1, -1], [1, -1], [0, 1]],
@@ -1650,7 +1658,7 @@ const workbenchShapes = {
   rect: '矩形', round: '圆角', capsule: '胶囊', ellipse: '椭圆', diamond: '菱形',
   triangle: '三角形', invertedTriangle: '倒三角', pentagon: '五边形', hexagon: '六边形',
   octagon: '八边形', heart: '心形', star: '五角星', parallelogram: '平行四边形',
-  trapezoid: '梯形',
+  trapezoid: '梯形', sector: '扇形',
 };
 const shapeKinds = new Set([...Object.keys(workbenchShapes), 'underline', 'plain']);
 const savedNodeFonts = {
@@ -1693,7 +1701,7 @@ try {
 let penKind = 'pen', penActive = true;
 let workbenchMode = '', liveStroke = null, strokeFrame = 0, strokeBlocksClick = false;
 let shapeDrag = null;
-const shapePadding = { ellipse: 1.48, diamond: 2, triangle: 2.5, invertedTriangle: 2.5,
+const shapePadding = { sector: 2, ellipse: 1.48, diamond: 2, triangle: 2.5, invertedTriangle: 2.5,
   heart: 1.75, star: 2.9, pentagon: 1.55, hexagon: 1.35, octagon: 1.25,
   parallelogram: 1.35, trapezoid: 1.35, capsule: 1.25 };
 
@@ -2098,7 +2106,11 @@ function outlineNode(shape, x, y, width, height, extra = 0, pen = ctx) {
   const h = Math.max(2, height / 2 - nodeOutlineInsetY + extra);
   pen.beginPath();
   if (shape === 'ellipse') pen.ellipse(x, y, w, h, 0, 0, 2 * Math.PI);
-  else if (Object.hasOwn(shapePolygons, shape)) {
+  else if (shape === 'sector') {
+    pen.moveTo(x - w, y);
+    pen.arc(x - w, y, 2 * w, -sectorHalfAngle, sectorHalfAngle);
+    pen.closePath();
+  } else if (Object.hasOwn(shapePolygons, shape)) {
     const [[sx, sy], ...points] = shapePolygons[shape];
     pen.moveTo(x + sx * w, y + sy * h);
     for (const [px, py] of points) pen.lineTo(x + px * w, y + py * h);
@@ -4969,7 +4981,8 @@ function renderWorkbenchPanel() {
       pen.lineJoin = 'round';
       outlineNode(shape, 24, 19, 43, 35, 0, pen);
       pen.stroke();
-      option.prepend(sample);
+      option.setAttribute('aria-label', label);
+      option.replaceChildren(sample);
       group.append(option);
     }
   }
@@ -6337,6 +6350,13 @@ function resizeFromBorder(state, dx, dy) {
       if (state.previous?.height) node.frameSize.height = (height - 28) * size / before + 28;
     } else if (horizontal) node.frameSize.width = Math.max(80, width + horizontal * dx);
     else node.frameSize.height = Math.max(48, height + vertical * dy);
+  } else if (node.appearance?.shape === 'sector') {
+    // Project the drag onto the fixed 30° sector's resize direction.
+    const rise = vertical * sectorRatio;
+    const delta = (horizontal * dx + rise * dy) / (horizontal * horizontal + rise * rise);
+    const next = clamp(width + delta, 80, 2400);
+    node.frameSize = { ...state.previous, width: next, height: (next - 4) * sectorRatio + 2 * nodeOutlineInsetY,
+      scale: clamp((state.previous?.scale ?? 1) * next / width, .4, 8) };
   } else if (node.media) {
     const round = node.media.kind === 'image' && node.media.shape === 'circle';
     const ratio = round ? 1 : (height - videoDetailsHeight(node.media.info)) / width;
