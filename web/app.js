@@ -5733,22 +5733,41 @@ board.addEventListener('click', event => {
 
 const imageViewer = $('image-viewer');
 const viewerImage = imageViewer.querySelector('img');
+let viewerItems = [];
+let viewerIndex = 0;
 
-function openImageViewer(id) {
-  const item = nodes.get(id);
-  if (!item?.player?.naturalWidth) return;
-  const { player, node } = item;
+function showViewerImage(step) {
+  viewerIndex = (viewerIndex + step + viewerItems.length) % viewerItems.length;
+  const { player, node } = viewerItems[viewerIndex];
   viewerImage.style.setProperty('--ratio', player.naturalWidth / player.naturalHeight);
   viewerImage.alt = labelOf(node) || '图片';
   viewerImage.src = player.currentSrc || player.src;
+}
+
+function openImageViewer(id) {
+  viewerItems = Array.from(nodes.values()).filter(item =>
+    item.node.media?.kind === 'image' && !item.element.hidden && item.player?.naturalWidth);
+  viewerIndex = viewerItems.findIndex(item => item.node.id === id);
+  if (viewerIndex < 0) return;
+  for (const button of imageViewer.querySelectorAll('[data-step]')) button.hidden = viewerItems.length < 2;
+  showViewerImage(0);
   imageViewer.showModal();
 }
 
 imageViewer.addEventListener('click', event => {
-  if (event.target === imageViewer) imageViewer.close();
+  const button = event.target.closest('button');
+  if (button?.dataset.step) showViewerImage(Number(button.dataset.step));
+  else if (button || event.target === imageViewer) imageViewer.close();
+});
+imageViewer.addEventListener('keydown', event => {
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    event.preventDefault();
+    showViewerImage(event.key === 'ArrowLeft' ? -1 : 1);
+  }
 });
 imageViewer.addEventListener('close', () => {
   viewerImage.removeAttribute('src');
+  viewerItems = [];
   focusBoard();
 });
 
