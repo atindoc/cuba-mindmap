@@ -1266,11 +1266,11 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
 #text-format {
   position: absolute; z-index: 7; display: flex; align-items: center; gap: 2px; flex-wrap: wrap; width: max-content; max-width: calc(100vw - 12px);
   background: white; border: 1px solid #dedfe2; border-radius: 10px; padding: 4px;
-  font: 500 17px/1 Arial, sans-serif; color: #25262b; box-shadow: 0 3px 14px #20252c20;
+  font: 500 20px/1 Arial, sans-serif; color: #25262b; box-shadow: 0 3px 14px #20252c20;
 }
 #text-format button {
-  width: min(36px, 12vw); height: 36px; border-radius: 5px; padding: 0;
-  display: grid; place-items: center; color: inherit; font-size: 20px;
+  width: min(44px, 12vw); height: 44px; border-radius: 5px; padding: 0;
+  display: grid; place-items: center; color: inherit; font-size: 24px;
 }
 #board[data-workbench="color"] .text-box > span {
   pointer-events: auto; user-select: text; cursor: text;
@@ -1279,13 +1279,13 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
 #text-format button[aria-pressed="true"] { background: #e2f1ff; color: #006dc9; }
 #text-format [data-format="question"] { color: #ed5618; font-weight: bold; }
 #text-size {
-  width: 36px; height: 36px; padding: 0; border: 0; background: transparent;
+  width: 44px; height: 44px; padding: 0; border: 0; background: transparent;
   color: inherit; font: inherit; text-align: center; font-variant-numeric: tabular-nums;
 }
-#text-format svg { width: 22px; height: 22px; }
-@media (max-width: 553px) {
+#text-format svg { width: 26px; height: 26px; }
+@media (max-width: 665px) {
   #text-format { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
-  #text-format :is(button, input) { width: min(36px, 12vw); }
+  #text-format :is(button, input) { width: min(44px, 12vw); }
 }
 #text-size:focus { outline: none; }
 
