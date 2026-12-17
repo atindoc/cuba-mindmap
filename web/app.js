@@ -8611,23 +8611,14 @@ function focusClickedTextBox(node) {
   if (!item) return;
   // Only leave the overview when the text is still too small to read.
   const size = clamp(Number(textOptions(node).size) || 20, 12, 72);
+  if (view.scale >= 0.55 || size * view.scale >= 11) return;
   const fitScale = 0.75 * Math.min(viewport.width / item.width, viewport.height / item.height);
   const readingScale = Math.min(1, 20 / size);
   const gap = Math.max(0, readingScale - view.scale);
   const target = view.scale + gap * Math.min(1, gap / (0.6 * readingScale));
   const scale = zoomScale(Math.min(target, fitScale, view.scale * 3));
   const gain = scale / view.scale - 1;
-  if (view.scale >= 0.55 || size * view.scale >= 11 || gain < 0.1) {
-    // Expand just the selection ring, keeping glyphs and pointer targets fixed.
-    if (!reducedMotion.matches) {
-      item.element.animate([
-        { outlineOffset: '1px' },
-        { outline: '1px solid var(--text-focus, #1687ee)', outlineOffset: 1 + 4 / view.scale + 'px', offset: 0.4 },
-        { outlineOffset: '1px' }
-      ], { duration: 240, easing: 'ease-out' });
-    }
-    return;
-  }
+  if (gain < 0.1) return;
 
   // Keep small adjustments near the clicked box. Only a large zoom fully recenters it.
   const pull = Math.min(1, gain);
