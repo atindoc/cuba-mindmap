@@ -5631,15 +5631,9 @@ board.addEventListener('click', event => {
     } else if ((selectionMode && !event.shiftKey) || event.ctrlKey || event.metaKey) toggleSelection(id);
     else if (!event.shiftKey) {
       clickAnchor = null;
-      if (!multiple.size && !selectionMode && !edit && isTextBox(node)) {
-        const item = nodes.get(id);
-        const previous = nodes.get(selected);
-        const movingOut = previous && isTextBox(previous.node) && containsTextBox(item, previous);
-        if (selected === id || item.boxDepth || movingOut) {
-          if (selected !== id) selectPointerNode(id);
-          editTextBox(node, false, event);
-          return;
-        }
+      if (selected === id && !multiple.size && !selectionMode && !edit && isTextBox(node)) {
+        editTextBox(node, false, event);
+        return;
       }
       selectPointerNode(id);
       if (event.detail === 1 && !event.altKey && isTextBox(node)) {
