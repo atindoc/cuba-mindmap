@@ -3917,7 +3917,7 @@ function measureTextBox(node, text) {
   const family = selectedTheme()?.font ?? 'Inter, Arial, sans-serif';
   const font = (options.italic ? 'italic ' : '') + (options.bold ? '700 ' : '400 ') + size + 'px/1.5 ' + family;
   // A click creates point text. Only a horizontal resize gives it a wrap width.
-  const width = Number.isFinite(node.frameSize?.width) ? clamp(node.frameSize.width, 80, 2400) : null;
+  const width = Number.isFinite(node.frameSize?.width) ? Math.max(80, node.frameSize.width) : null;
   let cached = boxSizes.get(node);
   if (!cached || cached.font !== font || cached.width !== width || cached.text !== text || cached.parts !== options.parts) {
     boxProbe.style.font = font;
@@ -4041,8 +4041,8 @@ function previewTextDrag(event) {
   drag.moved = Math.hypot(dx, dy) * view.scale >= 4;
   boxPreview.hidden = !drag.moved;
   if (!drag.moved) return null;
-  const width = clamp(Math.abs(dx), 80, 2400);
-  const height = clamp(Math.abs(dy), 58, 2400);
+  const width = Math.max(80, Math.abs(dx));
+  const height = Math.max(58, Math.abs(dy));
   const left = start.x - (dx < 0 ? width : 0);
   const top = start.y - (dy < 0 ? height : 0);
   Object.assign(boxPreview.style, {
@@ -5908,8 +5908,8 @@ function resizeFromBorder(state, dx, dy) {
   } else if (boxCollapsed(node)) {
     // The glass preview has its own bounds. Leave the editor's frame and font intact.
     const summarySize = {
-      width: clamp(width + horizontal * dx, 120, 2400),
-      height: clamp(height + vertical * dy, 46, 2400),
+      width: Math.max(120, width + horizontal * dx),
+      height: Math.max(46, height + vertical * dy),
     };
     node.content.textBox = { ...state.textStyle, summarySize };
   } else if (isTextBox(node)) {
@@ -5919,10 +5919,10 @@ function resizeFromBorder(state, dx, dy) {
       const before = state.textStyle.size || 20;
       const size = clamp(Math.round(before * factor), 12, 72);
       node.content.textBox = { ...state.textStyle, size };
-      if (state.previous?.width) node.frameSize.width = clamp((width - 32) * size / before + 32, 80, 2400);
+      if (state.previous?.width) node.frameSize.width = Math.max(80, (width - 32) * size / before + 32);
       if (state.previous?.height) node.frameSize.height = (height - 28) * size / before + 28;
-    } else if (horizontal) node.frameSize.width = clamp(width + horizontal * dx, 80, 2400);
-    else node.frameSize.height = clamp(height + vertical * dy, 48, 2400);
+    } else if (horizontal) node.frameSize.width = Math.max(80, width + horizontal * dx);
+    else node.frameSize.height = Math.max(48, height + vertical * dy);
   } else if (node.media) {
     const round = node.media.kind === 'image' && node.media.shape === 'circle';
     const ratio = round ? 1 : (height - videoDetailsHeight(node.media.info)) / width;
