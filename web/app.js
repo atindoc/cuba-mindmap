@@ -4020,6 +4020,20 @@ function previewTextDrag(event) {
   return { x: left + width / 2, y: top + height / 2, frameSize: { width, height } };
 }
 
+const TEXT_BOX_FORMAT = 'cuba.textBox.format';
+function boxFormat(options) {
+  const format = { border: options.border !== false, bold: !!options.bold, italic: !!options.italic };
+  if (Number.isFinite(options.size)) format.size = clamp(options.size, 12, 72);
+  if (['left', 'center', 'right'].includes(options.align)) format.align = options.align;
+  return format;
+}
+
+let lastBoxFormat;
+try {
+  const saved = JSON.parse(localStorage.getItem(TEXT_BOX_FORMAT));
+  if (typeof saved?.border === 'boolean') lastBoxFormat = boxFormat(saved);
+} catch { /* Use the original click and drag defaults. */ }
+
 function finishTextDrag(event, cancel) {
   const start = drag.textBox;
   const frame = !cancel && previewTextDrag(event);
@@ -4030,7 +4044,8 @@ function finishTextDrag(event, cancel) {
   if (cancel) return;
   setWorkbenchMode('');
   clearMultiple();
-  const node = { id: uid(), ...frame, title: '', color: 0, content: { note: '', textBox: frame ? {} : { border: false } } };
+  const textBox = { border: Boolean(frame), ...lastBoxFormat };
+  const node = { id: uid(), ...frame, title: '', color: 0, content: { note: '', textBox } };
   if (!frame) {
     const size = measure(node);
     node.x = start.x + size.width / 2 - 16;
@@ -4237,6 +4252,15 @@ function finishTextBox(node, { text, freshBox, options, originalX, originalY }, 
   if (freshBox && cancel) removeNode(node.id);
   else if (cancel) Object.assign(node, { x: originalX, y: originalY });
   else {
+    const format = boxFormat(options);
+    const previous = boxFormat(node.content.textBox);
+    const changed = Object.keys(format).filter(key => format[key] !== previous[key]);
+    if (freshBox || changed.length) {
+      if (freshBox || !lastBoxFormat) lastBoxFormat = format;
+      else for (const key of changed) lastBoxFormat[key] = format[key];
+      try { localStorage.setItem(TEXT_BOX_FORMAT, JSON.stringify(lastBoxFormat)); }
+      catch { /* Keep the format in memory if storage is unavailable. */ }
+    }
     node.content.note = text;
     node.content.textBox = options;
     node.title = text.trimStart().split('\n', 1)[0].slice(0, 46) || '文本框';
