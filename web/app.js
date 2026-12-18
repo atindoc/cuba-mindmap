@@ -3550,9 +3550,9 @@ function keepDraftInView(node) {
     const target = Math.min(span / 2, Math.max(margin, span * inset));
     return clamp(center, target, span - target) - center;
   }
-  const dx = shift(origin.x + node.x * view.scale, viewport.width, item.width * view.scale / 2 + 20, .35, .41);
-  const dy = shift(origin.y + node.y * view.scale, viewport.height, item.height * view.scale / 2 + 40, .32, .45);
-  if (Math.hypot(dx, dy) > 1) moveCamera(origin.x + dx, origin.y + dy, 300);
+  const dx = shift(origin.x + node.x * origin.scale, viewport.width, item.width * origin.scale / 2 + 20, .35, .41);
+  const dy = shift(origin.y + node.y * origin.scale, viewport.height, item.height * origin.scale / 2 + 40, .32, .45);
+  if (Math.hypot(dx, dy) > 1) moveCamera(origin.x + dx, origin.y + dy, 300, origin.scale);
 }
 
 function ensureVisible(node, track = false) {
@@ -4569,7 +4569,10 @@ function startTitle(node, draft = false, renameOnly = false, returnId) {
   input.value = node.title;
   input.spellcheck = false;
   edit = { id: node.id, type: 'node', input, draft, renameOnly, returnId };
-  if (draft) cameraMotion = null;
+  if (draft) {
+    cameraMotion = null;
+    focusNewNode(item);
+  }
   item.element.classList.add('editing');
   item.element.replaceChildren(input);
   const resize = () => {
@@ -9211,40 +9214,49 @@ function moveCamera(x, y, duration, scale = view.scale, delay = 0, boxId = null)
   else begin();
 }
 
+// Use the same destination from every overview zoom. A draft title needs
+// a readable editing scale without stretching an empty card across the board.
+const editingScale = 1.08;
+const focusDuration = 320;
+
+function frameFocusScale(item, widthFraction = 0.78) {
+  return zoomScale(Math.min(widthFraction * viewport.width / item.width,
+    0.78 * viewport.height / item.height));
+}
+
+function largeTextFrame(item) {
+  return isTextFrame(item.node) && item.width >= viewport.width * 0.5 &&
+    item.height >= viewport.height * 0.25;
+}
+
+function focusNewNode(item) {
+  let frame;
+  for (const { item: box } of boxLayout) {
+    if (largeTextFrame(box) && containsTextBox(box, item) &&
+        (!frame || box.boxDepth > frame.boxDepth)) frame = box;
+  }
+  const scale = frame ? frameFocusScale(frame) : Math.min(editingScale, frameFocusScale(item));
+  if (scale > view.scale) centerNode(item.node, { scale, duration: focusDuration });
+}
+
 function focusClickedTextBox(node) {
   const item = nodes.get(node.id);
   if (!item) return;
-  // Only leave the overview when the text is still too small to read.
   const size = clamp(Number(textOptions(node).size) || 20, 12, 72);
-  const largeFrame = isTextFrame(node) && item.width * view.scale >= viewport.width * 0.3 &&
-    item.height * view.scale >= viewport.height * 0.15;
-  if (largeFrame ? view.scale > 0.6 || size * view.scale >= 13
-    : view.scale >= 0.4 || size * view.scale >= 11) return;
-  // Leave room for nearby nodes around shallow frames up to two lines high.
+  const large = largeTextFrame(item);
+  if (!large && (view.scale >= 0.4 || size * view.scale >= 11)) return;
   const compact = isTextFrame(node) && item.height <= 28 + 3 * size && item.width <= viewport.width * 0.35;
-  const fitScale = Math.min((compact ? 0.225 : 0.78) * viewport.width / item.width,
-    0.78 * viewport.height / item.height);
-  const readingScale = Math.min(1, 20 / size);
-  const gap = Math.max(0, readingScale - view.scale);
-  const target = view.scale + gap * Math.min(1, gap / (0.6 * readingScale));
-  const scale = zoomScale(Math.min(target, fitScale, view.scale * 3));
-  const gain = scale / view.scale - 1;
-  if (gain < 0.1) return;
-
-  // Keep small adjustments near the clicked box. Only a large zoom fully recenters it.
-  const pull = Math.min(1, gain);
-  const x = view.x + node.x * view.scale;
-  const y = view.y + node.y * view.scale;
-  dismissCodePreview();
-  moveCamera(x + (viewport.width / 2 - x) * pull - node.x * scale,
-    y + (viewport.height / 2 - y) * pull - node.y * scale, 320, scale, 240, node.id);
+  const fit = frameFocusScale(item, compact ? 0.225 : 0.78);
+  const scale = large ? fit : Math.min(fit, editingScale, 20 / size);
+  if (scale <= view.scale) return;
+  centerNode(node, { scale, delay: 240, duration: focusDuration, boxId: node.id });
 }
 
-function centerNode(node, scale = view.scale, delay = 0) {
+function centerNode(node, { scale = view.scale, delay = 0, duration = 360, boxId = null } = {}) {
   dismissCodePreview();
   const x = viewport.width / 2 - (node.x ?? 0) * scale;
   const y = viewport.height / 2 - (node.y ?? 0) * scale;
-  moveCamera(x, y, 360, scale, delay);
+  moveCamera(x, y, duration, scale, delay, boxId);
 }
 
 function textEditor(parent, label, value, onChange) {
