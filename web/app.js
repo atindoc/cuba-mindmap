@@ -33,7 +33,7 @@ const icons = {
   tidy: '<path d="m5 20 12-12 3 3L8 23zm9-9 3 3m3-11v4m-2-2h4M6 3v5M3.5 5.5h5M3 12h3m-1.5-1.5v3"/>',
   lasso: '<path d="M10 18c-5 0-7-3-7-7 0-5 5-8 11-8 4 0 7 3 7 7 0 4-4 7-9 7-3 0-5 1-5 3 0 1 1 2 2 2s2-1 2-2-1-2-3-2"/>',
   pen: '<path d="m16 4 4 4-9 9-5 1 1-5zm-3 3 4 4M5 21h14"/>',
-  freePen: '<rect x="7" y="2" width="10" height="4" rx="1"/><path d="M8.5 6v2.5L4 11.5V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.5l-4.5-3V6"/><path fill="currentColor" stroke="none" d="M12 10c-1 1.5-3 3.6-3 5a3 3 0 0 0 6 0c0-1.4-2-3.5-3-5Z"/>',
+  freePen: '<path d="M2 18c3-6 6 6 10 1s6 2 10-2M10 14l1-4 8-8 3 3-8 8-4 1Zm7-10 3 3"/>',
   finePen: '<path d="M7 17 5 20l3-2L20 6l-2-2ZM16 6l2 2"/>',
   nib: '<path d="m3 21 4-13 9-3 3 3-3 9-13 4Zm0 0 7-7M14 3l7 7"/><circle cx="11.5" cy="12.5" r="2"/>',
   paintBrush: '<path d="M9 13 18 4a1.4 1.4 0 0 1 2 2l-9 9m0 0c1 2 0 5-7 5 1.4-1 1.4-3.3 2-4.5 1-2 3.5-2.6 5-.5Z"/>',
@@ -5805,7 +5805,7 @@ function undoNibPoint() {
 // Reuse normal pen input and geometry, but never add presentation strokes to the map.
 const freePenLayer = $('free-pen-layer');
 const temporaryInk = [];
-const inkHold = 680, inkFade = 800;
+const inkHold = 1200, inkFade = 800;
 let fadeFrame = 0, fadeTimer = 0;
 
 function setFreePenActive(active) {
