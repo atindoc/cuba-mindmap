@@ -4262,7 +4262,7 @@ function selectBoxText(input, end) {
 
 function followBoxCaret(input) {
   // Check the final viewport once the box has finished zooming.
-  if (cameraMotion?.focusId && cameraMotion.focusId === edit?.id) return;
+  if (cameraMotion?.zooming || (cameraMotion?.boxId && cameraMotion.boxId === edit?.id)) return;
   const selection = window.getSelection();
   if (!selection.isCollapsed || !selection.rangeCount || !input.contains(selection.anchorNode)) return;
   const rect = selection.getRangeAt(0).getBoundingClientRect();
@@ -4730,8 +4730,9 @@ function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
     if (wasSelected && !pointer) selected = returnTo?.id ?? null;
     if (!draft || session.shiftedColumn) persist();
     render();
-    if (draft) cameraMotion = null;
-    else if (wasSelected && returnTo && !pointer) ensureVisible(returnTo, true);
+    if (draft) {
+      if (!cameraMotion?.zooming) cameraMotion = null;
+    } else if (wasSelected && returnTo && !pointer) ensureVisible(returnTo, true);
     return false;
   }
   if (!cancel && value) {
@@ -6696,7 +6697,7 @@ board.addEventListener('pointerdown', event => {
   const attachmentHit = mode ? null : attachmentResizeHit(event);
   const side = attachmentHit?.side || handle?.dataset.side ||
     (!mode && !(event.shiftKey || event.ctrlKey || event.metaKey) && contourSide(event));
-  if (side && event.button === 0) {
+  if (side && event.button === 0 && !cameraMotion?.zooming) {
     const item = nodes.get(selected);
     if (!item) return;
     event.preventDefault();
@@ -6715,7 +6716,7 @@ board.addEventListener('pointerdown', event => {
   }
   const draftTitle = isEmptyDraft(id);
   if (event.target.closest(controls) && !(draftTitle && event.target === edit.input)) return;
-  if (!mode && !draftTitle && event.button === 0 && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+  if (!cameraMotion?.zooming && !mode && !draftTitle && event.button === 0 && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
     const edge = edgeById(event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event, id));
     const geometry = edge && edgeGeometry(edge);
     if (geometry) {
@@ -6741,11 +6742,12 @@ board.addEventListener('pointerdown', event => {
       }
     }
   }
-  const editingZoomTarget = id && cameraMotion?.focusId === id && selected === id &&
-    !mode && event.button === 0 && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey;
+  // Once zooming starts, even a click elsewhere should let it finish.
+  const keepZoom = cameraMotion?.zooming || (id && cameraMotion?.boxId === id && selected === id &&
+    !mode && event.button === 0 && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey);
   // Keep the click on the node even if it moves past the pointer before release.
-  if (editingZoomTarget) nodes.get(id).element.setPointerCapture(event.pointerId);
-  else cameraMotion = null;
+  if (!keepZoom) cameraMotion = null;
+  else if (id) nodes.get(id).element.setPointerCapture(event.pointerId);
   event.preventDefault();
   if (!draftTitle) {
     finishEdit(false, false, true);
@@ -6873,10 +6875,14 @@ function moveDrag(event) {
       drag = null;
       return;
     }
-    if (cameraMotion?.focusId && cameraMotion.focusId === drag.node?.id) {
-      cameraMotion = null;
-      drag.scale = view.scale;
+    if (cameraMotion?.zooming) {
+      // Finish before applying drag deltas in the destination coordinate system.
+      const { x, y, scale } = cameraMotion;
+      Object.assign(view, { x, y, scale });
     }
+    cameraMotion = null;
+    drag.scale = view.scale;
+    if (!drag.node) Object.assign(drag, { x: view.x, y: view.y });
     drag.moved = true;
     if (drag.node) dismissCodePreview();
     board.setPointerCapture(event.pointerId);
@@ -9323,17 +9329,17 @@ function blogTags(node, refresh) {
   return bar;
 }
 
-function moveCamera(x, y, duration, scale = view.scale, delay = 0, focusId = null) {
+function moveCamera(x, y, duration, scale = view.scale, delay = 0, boxId = null) {
   if (cameraMotion?.scale === scale && Math.hypot(cameraMotion.x - x, cameraMotion.y - y) < 1) return;
   const origin = { x: view.x, y: view.y, scale: view.scale };
-  const motion = { x, y, scale, focusId };
+  const motion = { x, y, scale, boxId };
   cameraMotion = motion;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const stationary = scale === origin.scale && Math.hypot(x - origin.x, y - origin.y) < 1;
   const start = performance.now() + delay;
   function finish() {
     cameraMotion = null;
-    if (focusId && edit?.type === 'box' && edit.id === focusId) followBoxCaret(edit.input);
+    if (boxId && edit?.type === 'box' && edit.id === boxId) followBoxCaret(edit.input);
   }
   function begin() {
     if (cameraMotion !== motion) return;
@@ -9341,7 +9347,10 @@ function moveCamera(x, y, duration, scale = view.scale, delay = 0, focusId = nul
       Object.assign(view, { x, y, scale });
       draw();
       finish();
-    } else requestAnimationFrame(tick);
+    } else {
+      motion.zooming = scale > origin.scale;
+      requestAnimationFrame(tick);
+    }
   }
   function tick(now) {
     if (cameraMotion !== motion) return;
@@ -9386,10 +9395,11 @@ function focusNewNode(item) {
         (!frame || box.boxDepth > frame.boxDepth)) frame = box;
   }
   const scale = frame ? frameFocusScale(frame) : Math.min(editingScale, frameFocusScale(item));
-  if (scale > view.scale) centerNode(item.node, { scale, duration: focusDuration, focusId: item.node.id });
+  if (scale > view.scale) centerNode(item.node, { scale, duration: focusDuration });
 }
 
 function focusClickedTextBox(node) {
+  if (cameraMotion?.zooming) return;
   const item = nodes.get(node.id);
   if (!item) return;
   const size = clamp(Number(textOptions(node).size) || 20, 12, 72);
@@ -9399,14 +9409,14 @@ function focusClickedTextBox(node) {
   const fit = frameFocusScale(item, compact ? 0.225 : 0.78);
   const scale = large ? fit : Math.min(fit, editingScale, 20 / size);
   if (scale <= view.scale) return;
-  centerNode(node, { scale, delay: 240, duration: focusDuration, focusId: node.id });
+  centerNode(node, { scale, delay: 240, duration: focusDuration, boxId: node.id });
 }
 
-function centerNode(node, { scale = view.scale, delay = 0, duration = 360, focusId = null } = {}) {
+function centerNode(node, { scale = view.scale, delay = 0, duration = 360, boxId = null } = {}) {
   dismissCodePreview();
   const x = viewport.width / 2 - (node.x ?? 0) * scale;
   const y = viewport.height / 2 - (node.y ?? 0) * scale;
-  moveCamera(x, y, duration, scale, delay, focusId);
+  moveCamera(x, y, duration, scale, delay, boxId);
 }
 
 function textEditor(parent, label, value, onChange) {
