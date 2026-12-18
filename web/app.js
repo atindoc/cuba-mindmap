@@ -4405,9 +4405,11 @@ function positionTextFormat(reserveSpace = false) {
     textFormat.hidden = true;
     return;
   }
-  // Keep one toolbar size across boxes and stop enlarging at the compact desktop width.
+  // Above the compact size, grow at a quarter of the canvas zoom rate.
   const baseWidth = textFormat.offsetWidth, baseHeight = textFormat.offsetHeight;
-  const scale = Math.min(view.scale, 1, Math.min(420, Math.max(1, viewport.width - 12)) / baseWidth,
+  const compact = Math.min(1, 420 / baseWidth);
+  const preferred = view.scale <= compact ? view.scale : compact + (view.scale - compact) / 4;
+  const scale = Math.min(preferred, 1.2, Math.max(1, viewport.width - 12) / baseWidth,
     Math.max(1, viewport.height - 12) / baseHeight);
   const barWidth = baseWidth * scale, barHeight = baseHeight * scale;
   let left = clamp(x - barWidth / 2, 6, viewport.width - barWidth - 6);
@@ -6633,7 +6635,9 @@ board.addEventListener('pointerdown', event => {
     focusBoard();
   }
   const groupMove = Boolean(event.button === 0 && id && multiple.has(id) && multiple.size > 1);
-  const node = id && event.button === 0 && (!selectionMode || groupMove) ? byId(id) : null;
+  const hit = id && event.button === 0 && (!selectionMode || groupMove) ? byId(id) : null;
+  // An unselected text box still receives clicks, but a drag pans from the camera origin.
+  const node = isTextBox(hit) && id !== selected && !multiple.has(id) ? null : hit;
   const areaSelection = event.button === 0 && !groupMove && (selectionMode || (!id && (event.ctrlKey || event.metaKey)));
   drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY, node, x: node?.x ?? view.x, y: node?.y ?? view.y,
     scale: view.scale, moved: false, target: null,
@@ -6741,9 +6745,8 @@ function moveDrag(event) {
     const mouseCard = event.pointerType === 'mouse' && isShapeableNode(drag.node);
     const threshold = drag.owner && drag.node?.content?.code ? 9 : mouseCard ? 3 : 5;
     if (Math.hypot(dx, dy) < threshold) return;
-    // Require a separate click before dragging a text box or free arrow.
-    if ((isTextBox(drag.node) || isFreeArrow(drag.node)) &&
-        drag.node.id !== selected && !multiple.has(drag.node.id)) {
+    // Require a separate click before dragging a free arrow.
+    if (isFreeArrow(drag.node) && drag.node.id !== selected && !multiple.has(drag.node.id)) {
       preventClick = true;
       drag = null;
       return;
