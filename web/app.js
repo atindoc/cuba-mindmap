@@ -8482,6 +8482,10 @@ function clickPlace(place, event) {
 
 function visitPlace(place) {
   selectPlace(place);
+  // A map visit is camera navigation, independent of the source selection.
+  clearMultiple();
+  selected = activeEdge = clickAnchor = shownComment = pulledPhoto = null;
+  render();
   // Leave the requested region unobstructed while keeping the map available.
   atlas.classList.add('visiting');
   fitAtlas();
