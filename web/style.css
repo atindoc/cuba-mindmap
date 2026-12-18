@@ -1410,7 +1410,10 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
   mask: none; background: none; border: 3px solid var(--box-border); border-radius: inherit;
 }
 #board[data-theme="graffiti"] .map-node.text-box.solid-border::before { border-width: 2px; }
-#board[data-theme="macintosh"] .map-node.text-box.solid-border::before { border-width: 1px; }
+#board[data-theme="macintosh"] .map-node.text-box.solid-border {
+  box-shadow: 3px 3px 0 var(--ink);
+  &::before { border-width: 2px; }
+}
 
 /* Graffiti — pencil on warm paper */
 @font-face {
