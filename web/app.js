@@ -4119,11 +4119,8 @@ function previewTextDrag(event) {
 
 const TEXT_BOX_FORMAT = 'cuba.textBox.format';
 function boxFormat(options) {
-  const format = { border: options.border === false ? false : boxBorder(options),
-    fill: boxFilled(options), bold: !!options.bold, italic: !!options.italic };
-  if (Number.isFinite(options.size)) format.size = clamp(options.size, 12, 72);
-  if (['left', 'center', 'right'].includes(options.align)) format.align = options.align;
-  return format;
+  // Only the border and fill carry over, including from older saved preferences.
+  return { border: options.border === false ? false : boxBorder(options), fill: boxFilled(options) };
 }
 
 let lastBoxFormat;
@@ -4144,7 +4141,7 @@ function finishTextDrag(event, cancel) {
   if (cancel) return;
   setWorkbenchMode('');
   clearMultiple();
-  const textBox = { border: Boolean(frame), ...lastBoxFormat };
+  const textBox = { size: 20, border: Boolean(frame), ...lastBoxFormat };
   const node = { id: uid(), ...frame, title: '', color: 0, content: { note: '', textBox } };
   if (!frame) {
     const size = measure(node);
