@@ -1505,7 +1505,7 @@ function planConnectionGuide(edge, checkExisting = false) {
   const { a, b } = route;
   const endpoints = [routingBox(from, 2), routingBox(to, 2)];
   const lane = Math.max(80, Math.min(220, pointDistance(a, b) * .25));
-  const local = [...nodes.values()].filter(item => item !== from && item !== to && !isTextFrame(item.node) &&
+  const local = [...nodes.values()].filter(item => item !== from && item !== to && !item.node.arrowLabel && !isTextFrame(item.node) &&
     isVisible(item.node.id) && !photoOwner(item.node) &&
     item.node.x + item.width / 2 > Math.min(a.x, b.x) - lane &&
     item.node.x - item.width / 2 < Math.max(a.x, b.x) + lane &&
@@ -2585,6 +2585,10 @@ function drawAlignmentGuide(x1, y1, x2, y2, theme) {
 }
 
 function draw() {
+  for (const item of arrowLabels) {
+    if (drag?.moved && !drag.groupMove && drag.node === item.node) continue;
+    positionArrowLabel(item, item.labelEdge);
+  }
   positionTextFormat(true);
   const { width, height, ratio } = viewport;
   globalThis.cubaAtlas?.draw($('world-art'), mapAppearance().theme, view, viewport);
@@ -3452,7 +3456,8 @@ function render() {
     item.element.remove();
     nodes.delete(id);
   }
-  const edgeIds = new Set(map.edges.map(edge => edge.id));
+  const edgesById = new Map(map.edges.map(edge => [edge.id, edge]));
+  arrowLabels.length = 0;
   branchNodes.clear();
   leafParents.clear();
   for (const edge of map.edges) {
@@ -3460,7 +3465,7 @@ function render() {
     if (!leafParents.has(edge.to)) leafParents.set(edge.to, byId(edge.from));
   }
   ensureNodeColors();
-  for (const id of routeCache.keys()) if (!edgeIds.has(id)) routeCache.delete(id);
+  for (const id of routeCache.keys()) if (!edgesById.has(id)) routeCache.delete(id);
   const instantAttachments = [];
   for (const node of map.nodes) {
     let item = nodes.get(node.id);
@@ -3484,6 +3489,15 @@ function render() {
     element.hidden = !visible;
     element.style.cursor = '';
     item.node = node;
+    if (node.arrowLabel && isTextBox(node)) {
+      item.labelEdge = edgesById.get(node.arrowLabel);
+      arrowLabels.push(item);
+    } else if (item.labelAngle != null) {
+      delete item.labelEdge;
+      delete item.labelAngle;
+      element.style.rotate = '';
+      title.style.overflow = '';
+    }
     element.classList.toggle('main', usesRootStyle(node));
     element.classList.toggle('draft', Boolean(node.draft) && !isTextCard(node));
     element.classList.toggle('note-card', isTextCard(node) && !isTextBox(node));
@@ -4038,6 +4052,135 @@ boxProbe.setAttribute('aria-hidden', 'true');
 board.append(boxProbe);
 let boxSizes = new WeakMap();
 
+function editArrowLabel() {
+  const owner = activeEdge || (isFreeArrow(byId(selected)) && selected);
+  if (!owner || multiple.size) return false;
+  const existing = map.nodes.find(node => node.arrowLabel === owner && isTextBox(node));
+  const node = existing ?? { id: uid(), arrowLabel: owner, x: 0, y: 0, title: '', color: 0,
+    content: { note: '', textBox: { size: 20, align: 'center', border: false, fill: false } } };
+  setWorkbenchMode('');
+  setSelectionMode(false);
+  clearMultiple();
+  if (!existing) map.nodes.push(node);
+  selectNode(node.id);
+  editTextBox(node, !existing);
+  return true;
+}
+
+const labelWidths = new WeakMap();
+const arrowLabels = [];
+
+// Locate the halfway point by distance, independent of the curve's sampling density.
+function labelTrack(points, elbow) {
+  if (elbow) {
+    let longest = 1;
+    for (let i = 2; i < points.length; i++) {
+      if (pointDistance(points[i - 1], points[i]) > pointDistance(points[longest - 1], points[longest])) longest = i;
+    }
+    points = points.slice(longest - 1, longest + 1);
+  }
+  const lengths = points.slice(1).map((p, i) => pointDistance(p, points[i]));
+  const length = lengths.reduce((sum, value) => sum + value, 0);
+  function at(distance) {
+    for (let i = 0; i < lengths.length; i++) {
+      const span = lengths[i];
+      if (span && distance <= span) {
+        const a = points[i], b = points[i + 1];
+        return { x: a.x + (b.x - a.x) * distance / span, y: a.y + (b.y - a.y) * distance / span };
+      }
+      distance -= span;
+    }
+    return points.at(-1);
+  }
+  const half = length / 2, step = Math.min(half, 12);
+  const a = at(half - step), b = at(half + step);
+  const reverse = b.x < a.x || (b.x === a.x && b.y > a.y);
+  const angle = reverse ? Math.atan2(a.y - b.y, a.x - b.x) : Math.atan2(b.y - a.y, b.x - a.x);
+  return { points: reverse ? points.slice().reverse() : points, length, mid: at(half), angle };
+}
+
+// A native editable box stays on the tangent. After editing, plain single-line
+// labels can use the actual curve while retaining the same clickable container.
+function curveLabel(item, track, offset) {
+  const { node, title, textWidth, multiline } = item;
+  const options = node.content.textBox;
+  if (edit?.id === node.id) return;
+  if (track.points.length < 3 || multiline || options.parts || options.border !== false ||
+      boxFilled(options) || textWidth > track.length * .85 || !node.content.note) {
+    if (title.firstElementChild?.localName === 'svg') renderBoxContent(title, node.content.note, options.parts);
+    title.style.overflow = '';
+    return;
+  }
+  if (title.firstElementChild?.labelTrack === track && title.firstElementChild.labelOffset === offset) return;
+  const { mid, angle } = track;
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  const d = track.points.map(({ x, y }, i) => {
+    const dx = x - mid.x, dy = y - mid.y;
+    return (i ? 'L' : 'M') + (dx * cos + dy * sin) + ' ' + (dy * cos - dx * sin);
+  }).join('');
+  let svg = title.firstElementChild;
+  if (svg?.localName !== 'svg') {
+    const create = name => document.createElementNS('http://www.w3.org/2000/svg', name);
+    svg = create('svg');
+    svg.style.cssText = 'display:block;width:100%;height:100%;overflow:visible;fill:currentColor;font:inherit';
+    const path = create('path'), text = create('text'), run = create('textPath');
+    path.id = 'label-' + uid();
+    path.setAttribute('fill', 'none');
+    run.setAttribute('href', '#' + path.id);
+    run.setAttribute('startOffset', '50%');
+    run.setAttribute('text-anchor', 'middle');
+    run.textContent = node.content.note;
+    text.append(run);
+    svg.append(path, text);
+    title.replaceChildren(svg);
+    title.style.overflow = 'visible';
+  }
+  svg.labelTrack = track;
+  svg.labelOffset = offset;
+  svg.setAttribute('viewBox', [-textWidth / 2, -item.textHeight / 2 - offset, textWidth, item.textHeight].join(' '));
+  svg.firstChild.setAttribute('d', d);
+  svg.lastChild.setAttribute('dy', (options.size || 20) * .35 - offset);
+}
+
+function positionArrowLabel(item, edge) {
+  const { node, element } = item;
+  const arrow = nodes.get(node.arrowLabel)?.node;
+  let points, width, elbow;
+  if (isFreeArrow(arrow) && isVisible(arrow.id)) {
+    const stroke = arrow.content.ink, scale = inkScale(arrow);
+    points = strokeGeometry(stroke).samples.map(p => ({ x: arrow.x + p.x * scale, y: arrow.y + p.y * scale }));
+    width = stroke.width * scale;
+    elbow = stroke.style === 'elbow';
+  } else if (edge) {
+    points = edgeGeometry(edge)?.samples;
+    width = linePaint(edge).width;
+    elbow = edge.appearance?.arrowStyle === 'elbow';
+  }
+  element.hidden = !points;
+  if (!points) return;
+  if (item.labelPoints !== points) {
+    item.labelPoints = points;
+    item.track = labelTrack(points, elbow);
+  }
+  const track = item.track;
+  const limit = Math.max(112, Math.floor(track.length - 16));
+  if (labelWidths.get(node) !== limit) {
+    labelWidths.set(node, limit);
+    positionNode(item, edit?.id === node.id ? edit.text : undefined);
+  }
+  const options = textOptions(node);
+  const bare = options.border === false && !boxFilled(options);
+  const offset = (bare ? item.textHeight : item.height) / 2 + width / 2 + 4;
+  const { mid, angle } = track;
+  node.x = mid.x + Math.sin(angle) * offset;
+  node.y = mid.y - Math.cos(angle) * offset;
+  item.labelAngle = angle;
+  element.style.rotate = angle + 'rad';
+  element.style.left = node.x - item.width / 2 + 'px';
+  element.style.top = node.y - item.height / 2 + 'px';
+  curveLabel(item, track, offset);
+}
+
 function textOptions(node) {
   return edit?.type === 'box' && edit.id === node.id ? edit.options : node.content.textBox;
 }
@@ -4050,17 +4193,19 @@ function measureTextBox(node, text) {
   const font = (options.italic ? 'italic ' : '') + (options.bold ? '700 ' : '400 ') + size + 'px/1.5 ' + family;
   // A click creates point text. Only a horizontal resize gives it a wrap width.
   const width = Number.isFinite(node.frameSize?.width) ? Math.max(80, node.frameSize.width) : null;
+  const limit = node.arrowLabel ? labelWidths.get(node) : undefined;
   let cached = boxSizes.get(node);
-  if (!cached || cached.font !== font || cached.width !== width || cached.text !== text || cached.parts !== options.parts) {
+  if (!cached || cached.limit !== limit || cached.font !== font || cached.width !== width || cached.text !== text || cached.parts !== options.parts) {
     boxProbe.style.font = font;
     boxProbe.style.width = width ? width - 32 + 'px' : 'max-content';
     renderBoxContent(boxProbe, text, options.parts);
     if (!options.parts && (!text || text.endsWith('\n'))) boxProbe.append('\u200b');
     // Allow at least one glyph plus list indentation, even in a very narrow box.
-    const textWidth = width ? Math.max(width - 32, boxProbe.scrollWidth) :
+    let textWidth = width ? Math.max(width - 32, boxProbe.scrollWidth) :
       Math.max(text ? size : size * 4, Math.ceil(boxProbe.getBoundingClientRect().width));
+    if (limit && !width) textWidth = Math.min(textWidth, limit - 32);
     boxProbe.style.width = textWidth + 'px';
-    cached = { width, font, text, textWidth, parts: options.parts,
+    cached = { limit, width, font, text, textWidth, parts: options.parts,
       height: Math.max(size * 1.5, Math.ceil(boxProbe.getBoundingClientRect().height)) };
     boxSizes.set(node, cached);
   }
@@ -4368,13 +4513,13 @@ function reflowTextBox(item) {
 }
 
 function finishTextBox(node, { text, freshBox, options, originalX, originalY }, cancel) {
-  if (freshBox && cancel) removeNode(node.id);
+  if (freshBox && (cancel || (node.arrowLabel && !text.trim()))) removeNode(node.id);
   else if (cancel) Object.assign(node, { x: originalX, y: originalY });
   else {
     const format = boxFormat(options);
     const previous = boxFormat(node.content.textBox);
     const changed = Object.keys(format).filter(key => format[key] !== previous[key]);
-    if (freshBox || changed.length) {
+    if (!node.arrowLabel && (freshBox || changed.length)) {
       if (freshBox || !lastBoxFormat) lastBoxFormat = format;
       else for (const key of changed) lastBoxFormat[key] = format[key];
       try { localStorage.setItem(TEXT_BOX_FORMAT, JSON.stringify(lastBoxFormat)); }
@@ -4422,7 +4567,9 @@ function positionTextFormat(reserveSpace = false) {
       ['left', 'center', 'right'].includes(key) ? key === (options.align || 'left') : Boolean(options[key])));
   }
   const x = view.x + node.x * view.scale, y = view.y + node.y * view.scale;
-  const w = width * view.scale / 2, h = height * view.scale / 2;
+  const cos = Math.abs(Math.cos(item.labelAngle || 0)), sin = Math.abs(Math.sin(item.labelAngle || 0));
+  const w = (width * cos + height * sin) * view.scale / 2;
+  const h = (height * cos + width * sin) * view.scale / 2;
   if (x + w < 0 || x - w > viewport.width || y + h < 0 || y - h > viewport.height) {
     textFormat.hidden = true;
     return;
@@ -4645,7 +4792,10 @@ function startTitle(node, draft = false, renameOnly = false, returnId) {
 function removeNode(id) {
   if (commentDraft?.node.id === id) finishComment(true);
   if (cropEdit?.item.node.id === id) finishCrop(false, false);
+  const removed = new Set([id]);
+  for (const edge of map.edges) if (edge.from === id || edge.to === id) removed.add(edge.id);
   map.nodes = map.nodes.filter(node => node.id !== id);
+  for (const label of map.nodes.filter(node => removed.has(node.arrowLabel))) removeNode(label.id);
   map.edges = map.edges.filter(edge => edge.from !== id && edge.to !== id);
   for (const photo of map.nodes.filter(node => node.media?.ownerId === id)) {
     delete photo.media.ownerId;
@@ -4662,6 +4812,8 @@ function removeNode(id) {
 }
 
 function removeEdge(id) {
+  const label = map.nodes.find(node => node.arrowLabel === id);
+  if (label) removeNode(label.id);
   map.edges = map.edges.filter(edge => edge.id !== id);
   if (activeEdge === id) activeEdge = null;
   persist();
@@ -6596,7 +6748,7 @@ function drawResizeFrame(paintAngles = false) {
   } else delete board.dataset.attachmentResizeSide;
   const nib = visible && isNib(item.node);
   positionNibDimensions(nib && !liveStroke ? item.node : null, paintAngles);
-  resizeFrame.hidden = !visible || isAttachment || isFreeArrow(item.node) || nib;
+  resizeFrame.hidden = !visible || Boolean(item?.node.arrowLabel) || isAttachment || isFreeArrow(item.node) || nib;
   if (resizeFrame.hidden) return;
   const { node } = item;
   const scale = nodeFeedback.get(item)?.current ?? 1;
@@ -7207,6 +7359,7 @@ function endDrag(event, cancel = false) {
       position.node.y = position.y;
     }
     if (!cancel) {
+      if (node.arrowLabel && !groupMove && !target) delete node.arrowLabel;
       if (draftTitle && edit?.id === node.id) edit.manuallyPlaced = true;
       const image = node.media?.kind === 'image' && !groupMove;
       const code = Boolean(node.content?.code) && !groupMove;
@@ -7414,6 +7567,8 @@ function nodeClipboardSnapshot(cut) {
   const edges = map.edges.filter(edge => cut
     ? ids.has(edge.from) || ids.has(edge.to)
     : ids.has(edge.from) && ids.has(edge.to));
+  const owners = new Set([...ids, ...edges.map(edge => edge.id)]);
+  for (const node of map.nodes) if (owners.has(node.arrowLabel) && !ids.has(node.id)) copies.push(node);
   return { nodes: structuredClone(copies), edges: structuredClone(edges), selectedIds: [...selectedIds],
     map: map.id, cut, token: uid(), text: selection.map(labelOf).join('\n') };
 }
@@ -7480,7 +7635,13 @@ function pasteNodes(point) {
     const from = ids.get(edge.from), to = ids.get(edge.to);
     if (!(from && to) && (!restoreExternal || !byId(from ?? edge.from) || !byId(to ?? edge.to) ||
         edgeBetween(from ?? edge.from, to ?? edge.to))) continue;
-    map.edges.push({ ...structuredClone(edge), id: uid(), from: from ?? edge.from, to: to ?? edge.to });
+    ids.set(edge.id, uid());
+    map.edges.push({ ...structuredClone(edge), id: ids.get(edge.id), from: from ?? edge.from, to: to ?? edge.to });
+  }
+  for (const node of nodes) {
+    if (!node.arrowLabel) continue;
+    if (ids.has(node.arrowLabel)) node.arrowLabel = ids.get(node.arrowLabel);
+    else delete node.arrowLabel;
   }
   clearMultiple();
   activeEdge = clickAnchor = null;
@@ -7565,6 +7726,7 @@ const actions = {
   },
   lasso: () => activateSelection('lasso', true),
   sticky() {
+    if (editArrowLabel()) return;
     if (!selectionToTextBoxes()) {
       const activate = workbenchMode !== 'text';
       const showTools = activate && !document.body.classList.contains('shortcut-mode');
