@@ -2665,7 +2665,9 @@ function draw() {
   if (item?.node.media?.kind === 'image') {
     const zoom = view.scale * (nodeFeedback.get(item)?.current ?? 1);
     const button = clamp(Math.max(item.width, item.height) * zoom * .05, 28, 40);
-    item.element.style.setProperty('--photo-tools-scale', button / (24 * zoom));
+    const toolZoom = button / 24;
+    item.element.style.setProperty('--photo-tools-scale', toolZoom / zoom);
+    item.element.style.setProperty('--photo-tools-zoom', toolZoom);
   }
   drawResizeFrame(true);
   if (isNib(item?.node) && !multiple.size && !item.element.hidden) drawInkSelection(item, true);

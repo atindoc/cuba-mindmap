@@ -1657,7 +1657,8 @@ button[aria-busy="true"]::before {
   --ui-face: #fff;
   --ui-border: 2px solid #000;
   --ui-shadow: 8px 8px 0 #000;
-  --ui-key-shadow: 4px 4px 0 #000;
+  --ui-key-offset: 4px;
+  --ui-key-shadow: var(--ui-key-offset) var(--ui-key-offset) 0 #000;
   --ui-active: var(--neo-lime);
   --ui-active-text: #000;
   --ui-weight: 700;
@@ -1695,6 +1696,11 @@ button[aria-busy="true"]::before {
       background: var(--neo-lime); color: #000;
     }
     &:not(:disabled):active { translate: 6px 6px; box-shadow: none; transition-duration: 0s; }
+  }
+  & #board .crop-inline-tools {
+    /* Keep the shadow aligned with Undo even as the crop buttons grow. */
+    --crop-offset: calc(var(--ui-key-offset) / var(--photo-tools-zoom, 1));
+    box-shadow: var(--crop-offset) var(--crop-offset) 0 #000;
   }
   & .toolbar #main-menu-trigger { background: var(--neo-pink); }
   & .toolbar #management-trigger { background: var(--neo-cyan); }
