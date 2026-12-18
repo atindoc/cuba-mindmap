@@ -4261,8 +4261,7 @@ function selectBoxText(input, end) {
 }
 
 function followBoxCaret(input) {
-  // Check the final viewport once the box has finished zooming.
-  if (cameraMotion?.zooming || (cameraMotion?.boxId && cameraMotion.boxId === edit?.id)) return;
+  if (cameraMotion?.zooming) return;
   const selection = window.getSelection();
   if (!selection.isCollapsed || !selection.rangeCount || !input.contains(selection.anchorNode)) return;
   const rect = selection.getRangeAt(0).getBoundingClientRect();
@@ -5967,9 +5966,6 @@ board.addEventListener('click', event => {
       }
       if (isNib(node)) pickNibSegment(node, event);
       selectPointerNode(id);
-      if (event.detail === 1 && !event.altKey && isTextBox(node)) {
-        focusClickedTextBox(node);
-      }
     } else {
       clearMultiple();
       if (event.detail < 2) {
@@ -6743,10 +6739,8 @@ board.addEventListener('pointerdown', event => {
     }
   }
   // Once zooming starts, even a click elsewhere should let it finish.
-  const keepZoom = cameraMotion?.zooming || (id && cameraMotion?.boxId === id && selected === id &&
-    !mode && event.button === 0 && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey);
   // Keep the click on the node even if it moves past the pointer before release.
-  if (!keepZoom) cameraMotion = null;
+  if (!cameraMotion?.zooming) cameraMotion = null;
   else if (id) nodes.get(id).element.setPointerCapture(event.pointerId);
   event.preventDefault();
   if (!draftTitle) {
@@ -9329,29 +9323,20 @@ function blogTags(node, refresh) {
   return bar;
 }
 
-function moveCamera(x, y, duration, scale = view.scale, delay = 0, boxId = null) {
+function moveCamera(x, y, duration, scale = view.scale) {
   if (cameraMotion?.scale === scale && Math.hypot(cameraMotion.x - x, cameraMotion.y - y) < 1) return;
   const origin = { x: view.x, y: view.y, scale: view.scale };
-  const motion = { x, y, scale, boxId };
+  const motion = { x, y, scale, zooming: scale > origin.scale };
   cameraMotion = motion;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const stationary = scale === origin.scale && Math.hypot(x - origin.x, y - origin.y) < 1;
-  const start = performance.now() + delay;
-  function finish() {
+  if (reduced || stationary) {
     cameraMotion = null;
-    if (boxId && edit?.type === 'box' && edit.id === boxId) followBoxCaret(edit.input);
+    Object.assign(view, { x, y, scale });
+    draw();
+    return;
   }
-  function begin() {
-    if (cameraMotion !== motion) return;
-    if (reduced || stationary) {
-      Object.assign(view, { x, y, scale });
-      draw();
-      finish();
-    } else {
-      motion.zooming = scale > origin.scale;
-      requestAnimationFrame(tick);
-    }
-  }
+  const start = performance.now();
   function tick(now) {
     if (cameraMotion !== motion) return;
     const t = clamp((now - start) / duration, 0, 1);
@@ -9361,10 +9346,9 @@ function moveCamera(x, y, duration, scale = view.scale, delay = 0, boxId = null)
     view.y = origin.y + (y - origin.y) * amount;
     draw();
     if (t < 1) requestAnimationFrame(tick);
-    else finish();
+    else cameraMotion = null;
   }
-  if (delay && !stationary) setTimeout(begin, delay);
-  else begin();
+  requestAnimationFrame(tick);
 }
 
 // Use the same destination from every overview zoom. A draft title needs
@@ -9372,8 +9356,8 @@ function moveCamera(x, y, duration, scale = view.scale, delay = 0, boxId = null)
 const editingScale = 1.08;
 const focusDuration = 320;
 
-function frameFocusScale(item, widthFraction = 0.78) {
-  return zoomScale(Math.min(widthFraction * viewport.width / item.width,
+function frameFocusScale(item) {
+  return zoomScale(Math.min(0.78 * viewport.width / item.width,
     0.78 * viewport.height / item.height));
 }
 
@@ -9398,25 +9382,11 @@ function focusNewNode(item) {
   if (scale > view.scale) centerNode(item.node, { scale, duration: focusDuration });
 }
 
-function focusClickedTextBox(node) {
-  if (cameraMotion?.zooming) return;
-  const item = nodes.get(node.id);
-  if (!item) return;
-  const size = clamp(Number(textOptions(node).size) || 20, 12, 72);
-  const large = largeTextFrame(item);
-  if (!large && !needsReadingZoom(size)) return;
-  const compact = isTextFrame(node) && item.height <= 28 + 3 * size && item.width <= viewport.width * 0.35;
-  const fit = frameFocusScale(item, compact ? 0.225 : 0.78);
-  const scale = large ? fit : Math.min(fit, editingScale, 20 / size);
-  if (scale <= view.scale) return;
-  centerNode(node, { scale, delay: 240, duration: focusDuration, boxId: node.id });
-}
-
-function centerNode(node, { scale = view.scale, delay = 0, duration = 360, boxId = null } = {}) {
+function centerNode(node, { scale = view.scale, duration = 360 } = {}) {
   dismissCodePreview();
   const x = viewport.width / 2 - (node.x ?? 0) * scale;
   const y = viewport.height / 2 - (node.y ?? 0) * scale;
-  moveCamera(x, y, duration, scale, delay, boxId);
+  moveCamera(x, y, duration, scale);
 }
 
 function textEditor(parent, label, value, onChange) {
