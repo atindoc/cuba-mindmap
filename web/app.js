@@ -5007,12 +5007,6 @@ function renderWorkbenchPanel() {
     }
     renderStrokeWidth(mode);
     workbenchPalette(mode);
-    if (active && penKind === 'free') {
-      const hint = document.createElement('div');
-      hint.className = 'free-pen-hint';
-      hint.textContent = '按住左键绘制，松开后自动消失';
-      workbenchPanel.append(hint);
-    }
   } else if (mode === 'arrow') {
     const styles = workbenchGroup('箭头线型', 'workbench-arrow-styles');
     for (const [style, { label, dots, headSteps, noHead }] of Object.entries(arrowStyles)) {
@@ -5806,7 +5800,7 @@ function undoNibPoint() {
 // Reuse normal pen input and geometry, but never add presentation strokes to the map.
 const freePenLayer = $('free-pen-layer');
 const temporaryInk = [];
-const inkHold = 1050, inkFade = 150;
+const inkHold = 750, inkFade = 900;
 let fadeFrame = 0, fadeTimer = 0;
 
 function setFreePenActive(active) {
@@ -5837,17 +5831,21 @@ function drawTemporaryInk() {
   const now = performance.now();
   while (temporaryInk.length && temporaryInk[0].expires <= now) temporaryInk.shift();
   for (const { path, color, expires } of temporaryInk) {
-    pen.globalAlpha = reducedMotion.matches ? 1 : Math.min(1, (expires - now) / inkFade);
+    const t = Math.max(0, 1 - (expires - now) / inkFade);
+    const diffusion = t * t * (3 - 2 * t);
+    pen.globalAlpha = 1 - diffusion;
+    pen.filter = diffusion && !reducedMotion.matches ? `blur(${3.5 * ratio * diffusion}px)` : 'none';
     pen.fillStyle = color;
     pen.fill(path);
   }
+  pen.filter = 'none';
   if (liveStroke?.stroke.kind === 'free') {
     pen.globalAlpha = 1;
     pen.fillStyle = liveStroke.stroke.color;
     pen.fill(strokeGeometry(liveStroke.stroke, true).path);
   }
   if (temporaryInk.length) {
-    const wait = temporaryInk[0].expires - now - (reducedMotion.matches ? 0 : inkFade);
+    const wait = temporaryInk[0].expires - now - inkFade;
     if (wait > 0) fadeTimer = setTimeout(drawTemporaryInk, wait);
     else fadeFrame = requestAnimationFrame(drawTemporaryInk);
   }

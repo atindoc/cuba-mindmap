@@ -151,7 +151,6 @@ body.shortcut-mode {
 #workbench-panel .workbench-shapes button { min-height: 42px; }
 .workbench-shapes canvas { width: 29px; height: 23px; pointer-events: none; }
 :is(.workbench-pen-kinds, .workbench-arrow-styles) button { display: grid; place-items: center; }
-.free-pen-hint { font-size: 12px; line-height: 1.5; text-align: center; }
 .workbench-flat-brush { grid-row: 2; grid-column: 1; }
 .workbench-pen-kinds svg { width: 22px; height: 22px; pointer-events: none; }
 #workbench-panel .workbench-arrow-styles button { min-width: 0; padding-inline: 0; }
