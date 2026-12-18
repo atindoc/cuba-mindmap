@@ -2687,6 +2687,9 @@ function draw() {
     const zoom = view.scale * (nodeFeedback.get(item)?.current ?? 1);
     const button = clamp(Math.max(item.width, item.height) * zoom * .05, 28, 40);
     const toolZoom = button / 24;
+    // Size the glyph by the visible short edge, independently of its click target.
+    const cropIcon = clamp(8 + Math.min(item.width, item.height) * zoom * .05, 11, 17);
+    item.element.style.setProperty('--crop-icon-size', cropIcon / toolZoom + 'px');
     item.element.style.setProperty('--photo-tools-scale', toolZoom / zoom);
     item.element.style.setProperty('--photo-tools-zoom', toolZoom);
   }
