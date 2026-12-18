@@ -3801,8 +3801,8 @@ function childDirection(node, children) {
     seen.add(parent.id);
     current = parent;
   }
-  const root = map.nodes.find(item => item.main);
-  return root && node.x < root.x - 24 ? -1 : 1;
+  // Independent nodes have no inherited branch direction, wherever the map root is.
+  return 1;
 }
 
 function layoutNode(node) {
