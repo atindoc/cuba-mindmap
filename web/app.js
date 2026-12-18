@@ -3,7 +3,7 @@
    不要改 dist/、desktop.py 等本地版文件。build-web.py 只同步 icon.svg、
    theme/ 和 vendor/ 这些共享静态资源，不会覆盖本文件。 */
 const icons = {
-  atlas: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/>',
+  atlas: '<path d="M20 10c0 5.5-8 12-8 12S4 15.5 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
   bullets: '<path d="M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1"/>',
   numbers: '<path d="M10 7h11M10 17h11M3 5l2-1v6M3 15c0-2 4-2 4 0l-4 5h4"/>',
   textBox: '<path d="M5 7V4h14v3M12 4v16m-4 0h8"/>',
@@ -7542,7 +7542,8 @@ function drawShortcuts() {
       const term = document.createElement('span');
       const binding = document.createElement(action === 'paste' ? 'kbd' : 'button');
       term.className = 'shortcut-label';
-      term.textContent = keys[action].label;
+      term.textContent = action === 'atlas' && keyFor(action)
+        ? 'Map（框选或套索后按 ' + keyFor(action) + ' 创建地图节点）' : keys[action].label;
       binding.className = 'shortcut-key';
       binding.textContent = capturingKey === action ? '按下快捷键…' : (keyFor(action) || '未设置');
       if (action !== 'paste') {
@@ -8398,7 +8399,8 @@ function openAtlas() {
     added = { id: uid(), ids, region, x, y, label: '' };
     places.push(added);
   }
-  atlasCurrent = atlasDrag = null;
+  atlasDrag = atlasVisitClick = null;
+  atlas.classList.remove('visiting');
   atlas.showModal();
   renderAtlas();
   if (added) editPlace(added);
@@ -8408,6 +8410,7 @@ $('open-atlas').addEventListener('click', openAtlas);
 function closeAtlas() {
   if (atlasDrag) return;
   atlas.querySelector('input')?.blur();
+  finishAtlasLink();
   atlas.close();
   atlasCards.clear();
   atlasPlane.replaceChildren(atlasLines);
@@ -8438,10 +8441,50 @@ function fitAtlas() {
 }
 new ResizeObserver(() => { if (atlas.open && !atlasDrag && !atlas.querySelector('input')) fitAtlas(); }).observe(atlas);
 
-function visitPlace(place) {
+function selectPlace(place) {
   atlasCurrent = place;
-  for (const [other, card] of atlasCards) card.classList.toggle('current', place === other);
+  for (const [other, card] of atlasCards) card.setAttribute('aria-pressed', String(place === other));
   drawAtlasLinks();
+}
+
+// Show a connection on the first click, but keep it out of history until
+// a second click on the destination can no longer turn it into a visit.
+let atlasPendingLink = null;
+window.addEventListener('pagehide', () => finishAtlasLink());
+function finishAtlasLink(cancel = false) {
+  if (!atlasPendingLink) return;
+  clearTimeout(atlasPendingLink.timer);
+  const { link } = atlasPendingLink;
+  atlasPendingLink = null;
+  if (cancel) atlasGraph.links.splice(atlasGraph.links.indexOf(link), 1);
+  else saveAtlas();
+}
+
+let atlasVisitClick = null;
+function clickPlace(place, event) {
+  if (place === atlasCurrent) {
+    finishAtlasLink(true);
+    if (!atlas.classList.contains('visiting')) {
+      atlasVisitClick = { x: event.clientX, y: event.clientY, time: event.timeStamp };
+    }
+    visitPlace(place);
+    return;
+  }
+  finishAtlasLink();
+  const from = atlasCurrent?.id;
+  if (from && !atlasGraph.links.some(pair => pair.includes(from) && pair.includes(place.id))) {
+    const link = [from, place.id];
+    atlasGraph.links.push(link);
+    atlasPendingLink = { link, timer: setTimeout(finishAtlasLink, 450) };
+  }
+  selectPlace(place);
+}
+
+function visitPlace(place) {
+  selectPlace(place);
+  // Leave the requested region unobstructed while keeping the map available.
+  atlas.classList.add('visiting');
+  fitAtlas();
   // Follow moved content, retaining the original destination even after deletion.
   const region = atlasRegion(place.ids) ?? place.region;
   const portrait = matchMedia('(max-width: 700px)').matches;
@@ -8452,6 +8495,7 @@ function visitPlace(place) {
 }
 
 function editPlace(place) {
+  atlas.classList.remove('visiting');
   const card = atlasCards.get(place);
   const label = card.firstElementChild;
   const input = document.createElement('input');
@@ -8498,28 +8542,26 @@ function positionPlace(place, card) {
 function drawAtlasLinks() {
   atlasLines.replaceChildren();
   const places = new Map([...atlasCards.keys()].map(place => [place.id, place]));
-  function line(a, b, link) {
-    if (!a || !b) return;
+  for (const link of atlasGraph.links) {
+    const a = places.get(link[0]), b = places.get(link[1]);
+    if (!a || !b) continue;
     const edge = document.createElementNS('http://www.w3.org/2000/svg', 'line');
     for (const [key, value] of Object.entries({ x1: a.x, y1: a.y, x2: b.x, y2: b.y })) edge.setAttribute(key, value);
-    if (link) {
-      edge.classList.toggle('active', link.includes(atlasCurrent?.id));
-      const hit = edge.cloneNode();
-      hit.classList.add('hit');
-      hit.ondblclick = () => {
-        atlasGraph.links.splice(atlasGraph.links.indexOf(link), 1);
-        saveAtlas();
-        drawAtlasLinks();
-      };
-      atlasLines.append(hit);
-    } else edge.classList.add('pending');
-    atlasLines.append(edge);
+    edge.classList.toggle('active', link.includes(atlasCurrent?.id));
+    const hit = edge.cloneNode();
+    hit.classList.add('hit');
+    hit.ondblclick = () => {
+      finishAtlasLink();
+      atlasGraph.links.splice(atlasGraph.links.indexOf(link), 1);
+      saveAtlas();
+      selectPlace(null);
+    };
+    atlasLines.append(hit, edge);
   }
-  for (const link of atlasGraph.links) line(places.get(link[0]), places.get(link[1]), link);
-  if (atlasDrag?.mode === 'link') line(atlasDrag.place, atlasDrag.end);
 }
 
 function renderAtlas() {
+  atlasCurrent = null;
   atlasCards.clear();
   atlasPlane.replaceChildren(atlasLines);
   for (const place of atlasGraph.places) {
@@ -8527,56 +8569,84 @@ function renderAtlas() {
     card.className = 'atlas-card';
     card.tabIndex = 0;
     card.setAttribute('role', 'button');
-    card.title = '点击定位 · 拖动移动 · Enter 编辑 · Delete 删除';
+    card.setAttribute('aria-pressed', 'false');
     card.setAttribute('aria-label', place.label || '未命名地点');
-    card.innerHTML = '<span></span><i data-mode="edit" title="编辑关键词">✎</i>' +
-      '<i data-mode="link" title="拖到另一个节点连线，双击线条删除">+</i><i data-mode="resize" title="拉伸节点">↘</i>';
-    card.firstElementChild.textContent = place.label;
+    const label = document.createElement('span');
+    label.textContent = place.label;
+    card.append(label);
     card.dataset.place = place.id;
     positionPlace(place, card);
     atlasPlane.append(card);
     atlasCards.set(place, card);
   }
-  $('atlas-empty').hidden = Boolean(atlasCards.size);
-  $('atlas-empty').querySelector('kbd').textContent = keyFor('atlas') || 'Map';
+  const theme = selectedTheme();
+  atlas.style.setProperty('--atlas-selection', theme?.selection ?? theme?.ink?.[1] ?? 'var(--focus)');
   drawAtlasLinks();
   fitAtlas();
   atlas.focus({ preventScroll: true });
 }
 
+// Resize a selected ellipse directly from its outline. Its center stays fixed.
+function atlasResizeAxis(card, event) {
+  if (card?.getAttribute('aria-pressed') !== 'true' || card.querySelector('input')) return '';
+  const rect = card.getBoundingClientRect();
+  const x = 2 * (event.clientX - rect.left) / rect.width - 1;
+  const y = 2 * (event.clientY - rect.top) / rect.height - 1;
+  if (Math.abs(Math.hypot(x, y) - 1) * Math.min(rect.width, rect.height) / 2 > 7) return '';
+  if (Math.abs(x) < .36) return 'ns';
+  if (Math.abs(y) < .36) return 'ew';
+  return x * y > 0 ? 'nwse' : 'nesw';
+}
+
 atlas.onpointerdown = event => {
   if (event.button !== 0 || atlasDrag || event.target.closest('input, .hit')) return;
+  // A double-click on an already selected place can land on the backdrop
+  // after the first click moves the panel out of the way.
+  const last = atlasVisitClick;
+  atlasVisitClick = null;
+  if (last && event.timeStamp - last.time < 400 && Math.hypot(event.clientX - last.x, event.clientY - last.y) < 6) return;
   const bounds = atlas.getBoundingClientRect();
   const outside = event.clientX < bounds.left || event.clientX > bounds.right ||
     event.clientY < bounds.top || event.clientY > bounds.bottom;
   const card = event.target.closest('.atlas-card');
   const place = card && atlasGraph.places.find(item => item.id === card.dataset.place);
-  const mode = outside ? 'outside' : event.target.dataset.mode || (place ? 'move' : 'pan');
+  const axis = atlasResizeAxis(card, event);
+  const mode = outside ? 'outside' : axis ? 'resize' : place ? 'move' : 'pan';
+  if (place !== atlasCurrent) finishAtlasLink();
   event.preventDefault();
   atlas.querySelector('input')?.blur();
   (card || atlas).focus({ preventScroll: true });
   atlas.setPointerCapture(event.pointerId);
-  atlasDrag = { id: event.pointerId, mode, place, card, startX: event.clientX, startY: event.clientY,
+  const rect = card?.getBoundingClientRect();
+  const signX = !axis || axis === 'ns' ? 0 : event.clientX < rect.left + rect.width / 2 ? -1 : 1;
+  const signY = !axis || axis === 'ew' ? 0 : event.clientY < rect.top + rect.height / 2 ? -1 : 1;
+  atlasDrag = { id: event.pointerId, mode, place, card, signX, signY, startX: event.clientX, startY: event.clientY,
     origin: { ...(place || atlasView) }, width: card?.offsetWidth, height: card?.offsetHeight };
 };
 atlas.onpointermove = event => {
   const d = atlasDrag;
-  if (d?.id !== event.pointerId) return;
+  if (!d) {
+    const card = event.target.closest('.atlas-card');
+    const axis = atlasResizeAxis(card, event);
+    if (card) card.style.cursor = axis ? axis + '-resize' : '';
+    return;
+  }
+  if (d.id !== event.pointerId) return;
   const dx = event.clientX - d.startX, dy = event.clientY - d.startY;
   if (!d.moved && Math.hypot(dx, dy) < 4) return;
+  if (!d.moved) {
+    finishAtlasLink();
+    if (d.place) selectPlace(d.place);
+  }
   d.moved = true;
   const { scale } = atlasView;
   if (d.mode === 'pan') {
     atlasView.x = d.origin.x + dx;
     atlasView.y = d.origin.y + dy;
     transformAtlas();
-  } else if (d.mode === 'link') {
-    const rect = atlasPlane.getBoundingClientRect();
-    d.end = { x: (event.clientX - rect.left) / scale, y: (event.clientY - rect.top) / scale };
-    drawAtlasLinks();
   } else if (d.mode === 'resize') {
-    d.place.width = clamp(d.width + 2 * dx / scale, 76, 900);
-    d.place.height = clamp(d.height + 2 * dy / scale, 76, 500);
+    if (d.signX) d.place.width = clamp(d.width + 2 * dx * d.signX / scale, 76, 900);
+    if (d.signY) d.place.height = clamp(d.height + 2 * dy * d.signY / scale, 76, 500);
     positionPlace(d.place, d.card);
   } else if (d.mode === 'move') {
     d.place.x = d.origin.x + dx / scale;
@@ -8597,17 +8667,8 @@ atlas.onpointerup = atlas.onpointercancel = event => {
   if (d.mode === 'outside') return closeAtlas();
   if (!d.moved) {
     if (d.mode === 'pan') closeAtlas();
-    if (d.mode === 'edit') editPlace(d.place);
-    if (d.mode === 'move') visitPlace(d.place);
+    if (d.place) clickPlace(d.place, event);
     return;
-  }
-  if (d.mode === 'link') {
-    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('.atlas-card')?.dataset.place;
-    const from = d.place.id;
-    if (target && target !== from && !atlasGraph.links.some(pair => pair.includes(from) && pair.includes(target))) {
-      atlasGraph.links.push([from, target]);
-    }
-    drawAtlasLinks();
   }
   if (d.mode !== 'pan') saveAtlas();
 };
@@ -8626,6 +8687,7 @@ atlas.onkeydown = event => {
   if (event.isComposing || event.target.matches('input') || atlasDrag) return;
   const key = shortcut(event);
   const place = atlasGraph.places.find(item => item.id === event.target.dataset.place);
+  finishAtlasLink();
   if (key && key === keyFor('atlas')) {
     event.preventDefault();
     if (!event.repeat) closeAtlas();
