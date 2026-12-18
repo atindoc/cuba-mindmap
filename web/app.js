@@ -4407,11 +4407,12 @@ function positionTextFormat(reserveSpace = false) {
     textFormat.hidden = true;
     return;
   }
-  // Above the compact size, grow at a quarter of the canvas zoom rate.
+  // Keep the compact curve through 150%, then let the controls track large text more closely.
   const baseWidth = textFormat.offsetWidth, baseHeight = textFormat.offsetHeight;
   const compact = Math.min(1, 420 / baseWidth);
   const preferred = view.scale <= compact ? view.scale : compact + (view.scale - compact) / 4;
-  const scale = Math.min(preferred, 1.2, Math.max(1, viewport.width - 12) / baseWidth,
+  const scale = Math.min(preferred + Math.max(0, view.scale - 1.5) * .18, 1.45,
+    Math.max(1, viewport.width - 12) / baseWidth,
     Math.max(1, viewport.height - 12) / baseHeight);
   const barWidth = baseWidth * scale, barHeight = baseHeight * scale;
   let left = clamp(x - barWidth / 2, 6, viewport.width - barWidth - 6);
