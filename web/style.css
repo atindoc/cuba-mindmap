@@ -929,10 +929,12 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
 .board .media-frame:has(> img) {
   filter: drop-shadow(0 1px .5px #fff8e6b8) drop-shadow(0 1.5px 1px #392a2060) drop-shadow(1px 4px 4px #281d1845) !important;
 }
-/* Follow the frame's outer edge and radius independently of the crop tool zoom. */
-.board .map-node.media:is(.attachment-selected, .pulled-photo) .media-frame:has(> img) {
-  box-shadow: 0 0 0 1px var(--attachment-border, var(--canvas-ink, var(--ink)));
+/* Paint above the filtered image. Offset by exactly the stroke width to keep the inner edge flush. */
+.map-node.media:is(.attachment-selected, .pulled-photo):has(.media-frame > img)::after {
+  content: ''; position: absolute; pointer-events: none; z-index: 1;
+  inset: -2px; border: 2px solid #000; border-radius: var(--photo-ring-radius, 5px);
 }
+.map-node.media.round-media { --photo-ring-radius: 50%; }
 /* A picture that was round where it came from stays round on the canvas:
    square frame, clipped circle, image cropped to fill instead of letterboxed. */
 .map-node.round-media .media-frame { border-radius: 50%; background-size: cover; }
