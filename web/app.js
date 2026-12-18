@@ -4262,7 +4262,7 @@ function selectBoxText(input, end) {
 
 function followBoxCaret(input) {
   // Check the final viewport once the box has finished zooming.
-  if (cameraMotion?.boxId && cameraMotion.boxId === edit?.id) return;
+  if (cameraMotion?.focusId && cameraMotion.focusId === edit?.id) return;
   const selection = window.getSelection();
   if (!selection.isCollapsed || !selection.rangeCount || !input.contains(selection.anchorNode)) return;
   const rect = selection.getRangeAt(0).getBoundingClientRect();
@@ -6741,9 +6741,9 @@ board.addEventListener('pointerdown', event => {
       }
     }
   }
-  const editingZoomTarget = id && cameraMotion?.boxId === id && selected === id &&
+  const editingZoomTarget = id && cameraMotion?.focusId === id && selected === id &&
     !mode && event.button === 0 && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey;
-  // Keep the click on the box even if it moves past the pointer before release.
+  // Keep the click on the node even if it moves past the pointer before release.
   if (editingZoomTarget) nodes.get(id).element.setPointerCapture(event.pointerId);
   else cameraMotion = null;
   event.preventDefault();
@@ -6873,7 +6873,7 @@ function moveDrag(event) {
       drag = null;
       return;
     }
-    if (cameraMotion?.boxId && cameraMotion.boxId === drag.node?.id) {
+    if (cameraMotion?.focusId && cameraMotion.focusId === drag.node?.id) {
       cameraMotion = null;
       drag.scale = view.scale;
     }
@@ -9323,17 +9323,17 @@ function blogTags(node, refresh) {
   return bar;
 }
 
-function moveCamera(x, y, duration, scale = view.scale, delay = 0, boxId = null) {
+function moveCamera(x, y, duration, scale = view.scale, delay = 0, focusId = null) {
   if (cameraMotion?.scale === scale && Math.hypot(cameraMotion.x - x, cameraMotion.y - y) < 1) return;
   const origin = { x: view.x, y: view.y, scale: view.scale };
-  const motion = { x, y, scale, boxId };
+  const motion = { x, y, scale, focusId };
   cameraMotion = motion;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const stationary = scale === origin.scale && Math.hypot(x - origin.x, y - origin.y) < 1;
   const start = performance.now() + delay;
   function finish() {
     cameraMotion = null;
-    if (boxId && edit?.type === 'box' && edit.id === boxId) followBoxCaret(edit.input);
+    if (focusId && edit?.type === 'box' && edit.id === focusId) followBoxCaret(edit.input);
   }
   function begin() {
     if (cameraMotion !== motion) return;
@@ -9386,7 +9386,7 @@ function focusNewNode(item) {
         (!frame || box.boxDepth > frame.boxDepth)) frame = box;
   }
   const scale = frame ? frameFocusScale(frame) : Math.min(editingScale, frameFocusScale(item));
-  if (scale > view.scale) centerNode(item.node, { scale, duration: focusDuration });
+  if (scale > view.scale) centerNode(item.node, { scale, duration: focusDuration, focusId: item.node.id });
 }
 
 function focusClickedTextBox(node) {
@@ -9399,14 +9399,14 @@ function focusClickedTextBox(node) {
   const fit = frameFocusScale(item, compact ? 0.225 : 0.78);
   const scale = large ? fit : Math.min(fit, editingScale, 20 / size);
   if (scale <= view.scale) return;
-  centerNode(node, { scale, delay: 240, duration: focusDuration, boxId: node.id });
+  centerNode(node, { scale, delay: 240, duration: focusDuration, focusId: node.id });
 }
 
-function centerNode(node, { scale = view.scale, delay = 0, duration = 360, boxId = null } = {}) {
+function centerNode(node, { scale = view.scale, delay = 0, duration = 360, focusId = null } = {}) {
   dismissCodePreview();
   const x = viewport.width / 2 - (node.x ?? 0) * scale;
   const y = viewport.height / 2 - (node.y ?? 0) * scale;
-  moveCamera(x, y, duration, scale, delay, boxId);
+  moveCamera(x, y, duration, scale, delay, focusId);
 }
 
 function textEditor(parent, label, value, onChange) {
