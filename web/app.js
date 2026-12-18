@@ -5513,7 +5513,7 @@ function strokeGeometry(stroke, preview = false) {
     path.arc(x, y, radius, 0, Math.PI * 2);
     path.closePath();
     previous = { x, y, radius };
-    if (!preview || kind === 'flat') samples.push(previous);
+    if (!preview || kind === 'flat' || kind === 'free') samples.push(previous);
     bounds.left = Math.min(bounds.left, x - radius);
     bounds.right = Math.max(bounds.right, x + radius);
     bounds.top = Math.min(bounds.top, y - radius);
@@ -5700,7 +5700,12 @@ function addStrokePoint(event, last = false) {
   if (previous && distance < (last ? .2 : .9)) return;
   const pressure = event.pointerType === 'pen' ? event.pressure || previous?.[2] || .55 :
     clamp(.8 - distance * .018, .3, .8);
-  points.push([x, y, pressure]);
+  if (liveStroke.stroke.kind === 'free') {
+    const time = event.timeStamp;
+    // A pause at the cursor must not age the next segment before it is drawn.
+    if (previous && time - previous[3] > 80) points.push([previous[0], previous[1], pressure, time]);
+    points.push([x, y, pressure, time]);
+  } else points.push([x, y, pressure]);
 }
 
 // Snap in screen pixels, but store the exact vertex in map coordinates.
@@ -5827,27 +5832,70 @@ function drawTemporaryInk() {
   pen.translate(view.x, view.y);
   pen.scale(view.scale, view.scale);
 
-  // Fill each continuous stroke once so overlapping joints never darken.
   const now = performance.now();
-  while (temporaryInk.length && temporaryInk[0].expires <= now) temporaryInk.shift();
-  for (const { path, color, expires } of temporaryInk) {
-    const t = Math.max(0, 1 - (expires - now) / inkFade);
-    const diffusion = t * t * (3 - 2 * t);
-    pen.globalAlpha = 1 - diffusion;
-    pen.filter = diffusion && !reducedMotion.matches ? `blur(${3.5 * ratio * diffusion}px)` : 'none';
-    pen.fillStyle = color;
+  const cutoff = now - inkHold - inkFade;
+  while (temporaryInk.length && temporaryInk[0].points.at(-1)[3] <= cutoff) temporaryInk.shift();
+  const active = liveStroke?.stroke.kind === 'free' ? liveStroke.stroke : null;
+  let wait = Infinity;
+  for (const stroke of active ? [...temporaryInk, active] : temporaryInk) {
+    const { points } = stroke;
+    let first = 0;
+    while (first < points.length && points[first][3] <= cutoff) first++;
+    // Keep the last position for resuming a held pen, even after its ink is gone.
+    if (first > 1) points.splice(0, first - 1);
+    if (points.at(-1)[3] <= cutoff) continue;
+    wait = Math.min(wait, points[0][3] + inkHold - now);
+    drawInkTrail(pen, stroke, now, ratio);
+  }
+  if (wait <= 0) fadeFrame = requestAnimationFrame(drawTemporaryInk);
+  else if (Number.isFinite(wait)) fadeTimer = setTimeout(drawTemporaryInk, wait);
+}
+
+function drawInkTrail(pen, stroke, now, ratio) {
+  const { points, color } = stroke;
+  const { samples, path } = strokeGeometry(stroke, true);
+  pen.fillStyle = pen.strokeStyle = color;
+  pen.globalAlpha = 1;
+  if (now - points[0][3] <= inkHold) {
     pen.fill(path);
+    return;
   }
-  pen.filter = 'none';
-  if (liveStroke?.stroke.kind === 'free') {
-    pen.globalAlpha = 1;
-    pen.fillStyle = liveStroke.stroke.color;
-    pen.fill(strokeGeometry(liveStroke.stroke, true).path);
+
+  pen.lineWidth = stroke.width;
+  pen.lineCap = pen.lineJoin = 'round';
+  // Layer continuous tails with incremental opacity. Adjacent round caps would
+  // otherwise darken at every sample, especially along a slowly drawn line.
+  let opacity = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const age = clamp((now - points[i][3] - inkHold) / inkFade, 0, 1);
+    const diffusion = age * age * (3 - 2 * age);
+    const target = 1 - diffusion;
+    if (target <= opacity || (target < 1 && target - opacity < .04 && i < samples.length - 1)) continue;
+    pen.globalAlpha = (target - opacity) / (1 - opacity);
+    pen.beginPath();
+    pen.moveTo(samples[i].x, samples[i].y);
+    for (let j = i; j < samples.length; j++) pen.lineTo(samples[j].x, samples[j].y);
+    pen.stroke();
+    opacity = target;
+    if (opacity === 1) break;
   }
-  if (temporaryInk.length) {
-    const wait = temporaryInk[0].expires - now - inkFade;
-    if (wait > 0) fadeTimer = setTimeout(drawTemporaryInk, wait);
-    else fadeFrame = requestAnimationFrame(drawTemporaryInk);
+  // A soft wash follows only the dissolving section, leaving the tip sharp.
+  if (!reducedMotion.matches && samples.length > 1) {
+    pen.beginPath();
+    pen.moveTo(samples[0].x, samples[0].y);
+    let peak = 0;
+    for (let i = 1; i < samples.length; i++) {
+      const age = (now - points[i][3] - inkHold) / inkFade;
+      if (age <= 0) break;
+      peak = Math.max(peak, 4 * age * (1 - age));
+      pen.lineTo(samples[i].x, samples[i].y);
+    }
+    if (peak > 0) {
+      pen.globalAlpha = peak * .16;
+      pen.filter = `blur(${3.5 * ratio}px)`;
+      pen.stroke();
+      pen.filter = 'none';
+    }
   }
 }
 
@@ -5907,8 +5955,7 @@ function endStroke(event, cancel = false) {
   if (pointer !== null && board.hasPointerCapture(pointer)) board.releasePointerCapture(pointer);
   if (stroke.kind === 'free') {
     if (!cancel && project === map) {
-      temporaryInk.push({ path: strokeGeometry(stroke).path, color: stroke.color,
-        expires: performance.now() + inkHold + inkFade });
+      temporaryInk.push(stroke);
     }
     drawTemporaryInk();
     return;
