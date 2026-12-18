@@ -2662,6 +2662,11 @@ function draw() {
   layer.style.transform = boxLayer.style.transform = photoLayer.style.transform = transform;
   layoutPhotos();
   const item = nodes.get(selected);
+  if (item?.node.media?.kind === 'image') {
+    const zoom = view.scale * (nodeFeedback.get(item)?.current ?? 1);
+    const button = clamp(Math.max(item.width, item.height) * zoom * .05, 28, 40);
+    item.element.style.setProperty('--photo-tools-scale', button / (24 * zoom));
+  }
   drawResizeFrame(true);
   if (isNib(item?.node) && !multiple.size && !item.element.hidden) drawInkSelection(item, true);
   drawBranchDirection();
@@ -9492,19 +9497,21 @@ let previewSourceURL = '';
 let draggedPhotoPreview = null;
 const imageDropPreviews = new Map();
 
+function loadDropImage(url) {
+  const image = new Image();
+  image.referrerPolicy = 'no-referrer';
+  image.fetchPriority = 'high';
+  image.src = url;
+  return image;
+}
+
 function prepareDraggedPhoto(url, thumbnail) {
   const source = safeURL(url);
   if (!source) return;
-  const preview = new Image();
-  preview.referrerPolicy = 'no-referrer';
-  preview.src = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(thumbnail ?? '') ? thumbnail : safeURL(thumbnail) || source;
-  draggedPhotoPreview = { source, preview };
-  if (preview.src !== source) {
-    const original = new Image();
-    original.referrerPolicy = 'no-referrer';
-    original.src = source;
-    draggedPhotoPreview.original = original;
-  }
+  const thumb = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(thumbnail ?? '') ? thumbnail : safeURL(thumbnail);
+  const original = loadDropImage(source);
+  const preview = thumb && thumb !== source ? loadDropImage(thumb) : original;
+  draggedPhotoPreview = { source, preview, original };
 }
 
 function dragWebImage(element, asset) {
@@ -10525,7 +10532,8 @@ function renderMedia(item) {
   const bilibili = playerURL?.hostname === 'player.bilibili.com' ? playerURL.searchParams : null;
   const nativeStream = asset.kind === 'video' && nativeBrowser && publisherHls(asset.url) && safeURL(asset.url);
   const providerPlayer = embed || nativeStream || (asset.page && safeURL(asset.url));
-  const player = document.createElement(providerPlayer ? 'div' : asset.kind === 'video' ? 'video' : 'img');
+  const pending = imageDropPreviews.get(node.id);
+  const player = pending?.original ?? document.createElement(providerPlayer ? 'div' : asset.kind === 'video' ? 'video' : 'img');
   const original = safeURL(asset.source) || safeURL(asset.url);
   const frame = document.createElement('div');
   frame.className = 'media-frame';
@@ -10592,9 +10600,13 @@ function renderMedia(item) {
     });
   } else if (asset.kind === 'image') {
     player.alt = '';
-    const preview = imageDropPreviews.get(node.id);
-    element.dataset.imagePending = preview?.src ? 'preview' : 'true';
-    if (preview?.src) frame.style.backgroundImage = 'url(' + JSON.stringify(preview.src) + ')';
+    const preview = pending?.preview;
+    element.dataset.imagePending = preview?.src && preview !== player ? 'preview' : 'true';
+    if (preview?.src && preview !== player) {
+      preview.className = 'drop-thumbnail';
+      preview.draggable = false;
+      frame.prepend(preview);
+    }
   }
   const showFailure = () => {
     if (item.mediaKey !== signature || !element.contains(player)) return;
@@ -10602,7 +10614,6 @@ function renderMedia(item) {
     message.textContent = asset.siteIcon ? Array.from(node.title || '?')[0].toUpperCase() : '媒体加载失败';
     if (asset.siteIcon) message.className = 'site-initial';
     frame.replaceChildren(message);
-    frame.style.backgroundImage = '';
     imageDropPreviews.delete(node.id);
     if (asset.kind === 'video' && original) frame.append(actionButton('在应用内打开原视频', () => openWebPreview(original)));
     delete element.dataset.imagePending;
@@ -10675,10 +10686,10 @@ function renderMedia(item) {
   }
   updateCaption(item);
   if (providerPlayer) return;
-  player.addEventListener('load', () => {
+  function mediaLoaded() {
     if (item.player !== player) return;
     delete element.dataset.imagePending;
-    frame.style.backgroundImage = '';
+    frame.querySelector('.drop-thumbnail')?.remove();
     imageDropPreviews.delete(node.id);
     if (asset.kind === 'image' && player.naturalWidth) {
       player.alt = labelOf(item.node);
@@ -10698,8 +10709,15 @@ function renderMedia(item) {
       draw();
     }
     updateCrop(item);
-  });
+  }
   updateCrop(item);
+  // A drag can outlast the download. Reuse the request even for no-store images.
+  if (pending?.original && player.complete && player.naturalWidth) {
+    queueMicrotask(mediaLoaded);
+    return;
+  }
+  player.addEventListener('load', mediaLoaded);
+  if (pending?.original && !player.complete) return;
   const remote = safeURL(asset.url);
   if (remote) {
     player.referrerPolicy = 'no-referrer';
@@ -10774,7 +10792,8 @@ function dropMedia(mapId, point, assets, ownerId, exact = false) {
     };
   });
   for (const [index, node] of created.entries()) {
-    if (assets[index].preview) imageDropPreviews.set(node.id, assets[index].preview);
+    const { preview, original } = assets[index];
+    if (preview || original) imageDropPreviews.set(node.id, { preview, original });
     if (node.media.kind === 'image' && destination.nodes.some(owner => owner.id === ownerId && !owner.media && !owner.content?.web)) {
       node.media.ownerId = ownerId;
     } else if (!exact) {
@@ -11008,11 +11027,13 @@ function resolveDraggedURL(value, base) {
   }
 }
 
-function draggedImage(transfer) {
+function transferDocument(transfer) {
+  const html = transfer.getData('text/html');
+  return html ? new DOMParser().parseFromString(html, 'text/html') : null;
+}
+
+function draggedImage(transfer, doc, links) {
   const base = window.cubaNativeSource || (panelMode === 'browser' ? previewSourceURL : '');
-  const markup = transfer.getData('text/html');
-  const links = pastedLinks(transfer, base);
-  const doc = markup ? new DOMParser().parseFromString(markup, 'text/html') : null;
   const image = doc?.querySelector('img');
   const mediaBase = resolveDraggedURL(doc?.querySelector('base[href]')?.getAttribute('href'), base) || base;
   const poster = resolveDraggedURL(image?.getAttribute('src'), mediaBase);
@@ -11085,8 +11106,10 @@ board.addEventListener('drop', async event => {
     return;
   }
   try {
-    const dragged = JSON.parse(transfer.getData('application/x-cuba-media') || 'null') ?? draggedImage(transfer);
-    const links = pastedLinks(transfer, window.cubaNativeSource || previewSourceURL);
+    const internal = JSON.parse(transfer.getData('application/x-cuba-media') || 'null');
+    const doc = internal ? null : transferDocument(transfer);
+    const links = pastedLinks(transfer, window.cubaNativeSource || previewSourceURL, doc);
+    const dragged = internal ?? draggedImage(transfer, doc, links);
     const remembered = browserDrag && performance.now() - browserDrag.at < 45_000 && browserDrag.payload;
     browserDrag = null;
     const matching = remembered && (links.some(link => sameWebURL(link.url, remembered.url) ||
@@ -11094,11 +11117,12 @@ board.addEventListener('drop', async event => {
       (dragged?.url && [remembered.url, remembered.poster].some(url => sameWebURL(dragged.url, url))));
     const payload = matching ? remembered : dragged;
     if (payload?.kind === 'web') { addWebNode(payload, point); return; }
-    const preview = draggedPhotoPreview?.source === safeURL(payload?.url) ? draggedPhotoPreview.preview : null;
+    const prepared = draggedPhotoPreview?.source === safeURL(payload?.url) ? draggedPhotoPreview : null;
+    const preview = prepared?.preview;
     draggedPhotoPreview = null;
     const files = transferFiles(transfer);
     if (files.length && payload?.kind !== 'video') {
-      await addLocalFiles(files, mapId, point, owner, true, imageDropSize(payload, preview), preview);
+      await addLocalFiles(files, mapId, point, owner, true, imageDropSize(payload, preview), preview?.naturalWidth ? preview : null);
       return;
     }
     if (payload?.data) {
@@ -11108,7 +11132,8 @@ board.addEventListener('drop', async event => {
     const url = safeURL(payload?.url);
     if (url) {
       const kind = payload.kind === 'video' || videoStream(url) ? 'video' : 'image';
-      dropMedia(mapId, point, [{ kind, url, source: safeURL(payload.source), poster: safeURL(payload.poster), page: payload.page === true,
+      const original = kind === 'image' ? prepared?.original ?? loadDropImage(url) : undefined;
+      dropMedia(mapId, point, [{ kind, url, original, source: safeURL(payload.source), poster: safeURL(payload.poster), page: payload.page === true,
         shape: kind === 'image' ? payload.shape : undefined,
         size: imageDropSize(payload, preview, kind === 'image' ? 160 : 240,
           kind === 'image' ? DROP_CARD_WIDTH : 380, kind === 'image' ? DROP_CARD_HEIGHT : 460),
@@ -11247,8 +11272,8 @@ async function addLocalFiles(files, mapId, point, owner, exact = false, size, dr
     const type = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg', mov: 'video/quicktime' }[extension];
     const blob = video && type && !file.type.startsWith('video/') ? file.slice(0, file.size, type) : file;
     const url = URL.createObjectURL(blob);
-    const preview = !video ? dragPreview ?? new Image() : null;
-    if (preview && !dragPreview) preview.src = url;
+    const original = video ? null : loadDropImage(url);
+    const preview = video ? null : dragPreview ?? original;
     if (exact && !video && !owner && map.id === mapId) {
       const ghost = document.createElement('img');
       const { width = 184, height = 135 } = size ?? {};
@@ -11267,7 +11292,7 @@ async function addLocalFiles(files, mapId, point, owner, exact = false, size, dr
       await mediaFile(id, blob);
       mediaURLs.set(id, url);
       return { id, kind: video ? 'video' : 'image', title: file.name || '图片', size: video ? undefined : size,
-        shape: video ? undefined : size?.shape, preview };
+        shape: video ? undefined : size?.shape, preview, original };
     } catch (error) {
       URL.revokeObjectURL(url);
       throw error;
@@ -11340,7 +11365,7 @@ window.cubaPasteContent = (token, plain, html) => {
   return true;
 };
 
-function pastedLinks(transfer, base) {
+function pastedLinks(transfer, base, doc) {
   const unique = new Map();
   const durationOnly = value => /^\d{1,3}:\d{2}(?::\d{2})?$/.test(String(value || '').trim());
   function add(raw, title, runs) {
@@ -11367,9 +11392,7 @@ function pastedLinks(transfer, base) {
     }
     if (!existing.duration && durationOnly(text)) existing.duration = text;
   }
-  const html = transfer.getData('text/html');
-  if (html) {
-    const doc = new DOMParser().parseFromString(html, 'text/html');
+  if (doc) {
     for (const a of doc.querySelectorAll('a[href]')) {
       const walker = doc.createTreeWalker(a, NodeFilter.SHOW_TEXT);
       const runs = [];
@@ -11412,8 +11435,9 @@ function pasteTransfer(transfer, prevent, { mapId, point }) {
     return;
   }
   const files = transferFiles(transfer);
-  const links = pastedLinks(transfer);
-  const remote = draggedImage(transfer);
+  const doc = transferDocument(transfer);
+  const links = pastedLinks(transfer, undefined, doc);
+  const remote = draggedImage(transfer, doc, links);
   // Browsers often offer a flattened PNG alongside the animated source URL.
   const preferSource = remote?.kind === 'video' || (remote && files.length === 1 && files[0].type === 'image/png' &&
     /\.(?:gif|webp|apng|avif)(?:$|[?#])/i.test(remote.url));
