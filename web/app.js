@@ -651,7 +651,9 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
   const scale = nodeScale(node);
   const shape = nodePaint(node).shape;
   let manualWidth = Number.isFinite(node.frameSize?.width) ? clamp(node.frameSize.width, 80, 2400) : 0;
-  const manualHeight = Number.isFinite(node.frameSize?.height) ? clamp(node.frameSize.height, 36, 2400) : 0;
+  // Older sectors inherited a sibling height that was never used for drawing.
+  const useHeight = shape !== 'sector' || node.frameSize?.sectorResized;
+  const manualHeight = useHeight && Number.isFinite(node.frameSize?.height) ? clamp(node.frameSize.height, 36, 2400) : 0;
   const minWidth = node.frameSize?.minWidth ?? (usesRootStyle(node) ? 184 : 84);
   const minHeight = node.frameSize?.minHeight ?? (usesRootStyle(node) ? 104 : 45);
   // Explicit shape changes keep the original rectangular layout. Only the label
@@ -734,7 +736,7 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
       (!fitShape && shape === 'ellipse' ? textWidth * .05 : 0))),
     textWidth,
   };
-  if (shape === 'sector') size.height = (size.width - 4) * sectorRatio + 2 * nodeOutlineInsetY;
+  if (shape === 'sector') size.height = manualHeight || (size.width - 4) * sectorRatio + 2 * nodeOutlineInsetY;
   size.labelScale = fitShape ? shapeLabelScale(shape, size, textHeight) : 1;
   size.contentScale = contentScale;
   labelSizes.set(node, { key, size });
@@ -2115,9 +2117,9 @@ function outlineNode(shape, x, y, width, height, extra = 0, pen = ctx) {
   pen.beginPath();
   if (shape === 'ellipse') pen.ellipse(x, y, w, h, 0, 0, 2 * Math.PI);
   else if (shape === 'sector') {
-    const bottom = y + w * sectorRatio;
-    pen.moveTo(x - w, bottom);
-    pen.arc(x - w, bottom, 2 * w, -sectorAngle, 0);
+    // Stretch the same normalized arc used for connectors and label fitting.
+    pen.moveTo(x - w, y + h);
+    pen.ellipse(x - w, y + h, 2 * w, 2 * h / sectorRatio, 0, -sectorAngle, 0);
     pen.closePath();
   } else if (Object.hasOwn(shapePolygons, shape)) {
     const [[sx, sy], ...points] = shapePolygons[shape];
@@ -6469,12 +6471,17 @@ function resizeFromBorder(state, dx, dy) {
     } else if (horizontal) node.frameSize.width = Math.max(80, width + horizontal * dx);
     else node.frameSize.height = Math.max(48, height + vertical * dy);
   } else if (node.appearance?.shape === 'sector') {
-    // Project the drag onto the fixed 37° sector's resize direction.
-    const rise = vertical * sectorRatio;
-    const delta = (horizontal * dx + rise * dy) / (horizontal * horizontal + rise * rise);
-    const next = clamp(width + delta, 80, 2400);
-    node.frameSize = { ...state.previous, width: next, height: (next - 4) * sectorRatio + 2 * nodeOutlineInsetY,
-      scale: clamp((state.previous?.scale ?? 1) * next / width, .4, 8) };
+    const frame = node.frameSize = { ...state.previous, sectorResized: true, width, height };
+    if (horizontal && vertical) {
+      // Scale the painted sector, excluding the fixed outline insets.
+      const w = width - 4, h = height - 2 * nodeOutlineInsetY;
+      const factor = clamp(1 + (horizontal * dx * w + vertical * dy * h) / (w * w + h * h),
+        Math.max(76 / w, 30 / h), Math.min(2396 / w, 2394 / h));
+      frame.width = w * factor + 4;
+      frame.height = h * factor + 2 * nodeOutlineInsetY;
+      frame.scale = clamp((state.previous?.scale ?? 1) * factor, .4, 8);
+    } else if (horizontal) frame.width = clamp(width + horizontal * dx, 80, 2400);
+    else frame.height = clamp(height + vertical * dy, 36, 2400);
   } else if (node.media) {
     const round = node.media.kind === 'image' && node.media.shape === 'circle';
     const ratio = round ? 1 : (height - videoDetailsHeight(node.media.info)) / width;
