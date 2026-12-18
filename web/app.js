@@ -4609,7 +4609,7 @@ function startTitle(node, draft = false, renameOnly = false, returnId) {
   edit = { id: node.id, type: 'node', input, draft, renameOnly, returnId };
   if (draft) {
     cameraMotion = null;
-    focusNewNode(item);
+    focusForReading(item);
   }
   item.element.classList.add('editing');
   item.element.replaceChildren(input);
@@ -5960,6 +5960,7 @@ board.addEventListener('click', event => {
     } else if ((selectionMode && !event.shiftKey) || event.ctrlKey || event.metaKey) toggleSelection(id);
     else if (!event.shiftKey) {
       clickAnchor = null;
+      if (event.detail === 1 && !event.altKey && isTextBox(node)) focusForReading(nodes.get(id));
       if (selected === id && !multiple.size && !selectionMode && !edit && isTextBox(node)) {
         editTextBox(node, false, event);
         return;
@@ -9366,19 +9367,18 @@ function largeTextFrame(item) {
     item.height >= viewport.height * 0.25;
 }
 
-function needsReadingZoom(fontSize) {
-  return view.scale < 0.4 && fontSize * view.scale < 11;
-}
-
-function focusNewNode(item) {
-  const fontSize = parseFloat(getComputedStyle(item.element).fontSize) * (item.labelScale ?? 1);
-  if (!needsReadingZoom(fontSize)) return;
-  let frame;
-  for (const { item: box } of boxLayout) {
-    if (largeTextFrame(box) && containsTextBox(box, item) &&
-        (!frame || box.boxDepth > frame.boxDepth)) frame = box;
+function focusForReading(item) {
+  if (!item || view.scale >= 0.55 || cameraMotion?.zooming) return;
+  let scale = Math.min(editingScale, frameFocusScale(item));
+  if (!isTextBox(item.node)) {
+    // A new node inside a large frame should keep its surrounding context.
+    let frame;
+    for (const { item: box } of boxLayout) {
+      if (largeTextFrame(box) && containsTextBox(box, item) &&
+          (!frame || box.boxDepth > frame.boxDepth)) frame = box;
+    }
+    if (frame) scale = frameFocusScale(frame);
   }
-  const scale = frame ? frameFocusScale(frame) : Math.min(editingScale, frameFocusScale(item));
   if (scale > view.scale) centerNode(item.node, { scale, duration: focusDuration });
 }
 
