@@ -2610,7 +2610,8 @@ function draw() {
     updateNodeScale(item, nodeCanLift(item.node, nodePaint(item.node).shape, theme), theme, now);
   }
   updateBranchColumns();
-  if (liveStroke && liveStroke.stroke.kind !== 'nib') drawStroke(liveStroke.stroke, liveStroke.stroke.color, false, true);
+  if (!freePenLayer.hidden) drawTemporaryInk();
+  if (liveStroke && liveStroke.stroke.kind !== 'nib' && liveStroke.stroke.kind !== 'free') drawStroke(liveStroke.stroke, liveStroke.stroke.color, false, true);
   for (const edge of map.edges) {
     const geometry = edgeGeometry(edge);
     if (geometry) {
@@ -4769,6 +4770,10 @@ function setWorkbenchOpen(open, mode = open ? lastWorkbenchMode : '') {
   workbenchTools.hidden = !open;
   workbenchToggle.setAttribute('aria-expanded', String(open));
   updateWorkbenchShortcut();
+  if (!open && !mode && freePenActive()) {
+    workbenchPanel.hidden = true;
+    return;
+  }
   setWorkbenchMode(mode);
 }
 
@@ -4883,13 +4888,12 @@ function chooseWorkbenchValue(value) {
   } catch { /* The current shape still applies for this page. */ }
 }
 
-function penColor() {
-  if (penKind === 'free' && defaultPen) return selectedTheme() === themes.brutalist ? neo.pink : '#f02f38';
-  return workbenchChoices.pen;
+function freePenActive() {
+  return activeWorkbenchMode() === 'pen' && penKind === 'free';
 }
 
 function workbenchPalette(mode) {
-  const value = mode === 'pen' ? penColor() : workbenchChoices[mode];
+  const value = workbenchChoices[mode];
   const colors = workbenchGroup(mode === 'pen' ? '笔色' : '染色颜色', 'workbench-colors');
   const theme = selectedTheme();
   let palette = workbenchColors;
@@ -4945,7 +4949,7 @@ function renderStrokeWidth(mode) {
   less.setAttribute('aria-label', '减小粗细');
   more.setAttribute('aria-label', '增大粗细');
   const sample = document.createElement('i');
-  sample.style.background = arrow ? (selectedTheme() === themes.brutalist ? neo.ink : arrowInk) : penColor();
+  sample.style.background = arrow ? (selectedTheme() === themes.brutalist ? neo.ink : arrowInk) : workbenchChoices.pen;
   sample.style.opacity = arrow ? 1 : penOpacity(penKind, workbenchChoices.pen);
   const size = document.createElement('output');
   size.setAttribute('aria-live', 'polite');
@@ -4954,10 +4958,6 @@ function renderStrokeWidth(mode) {
     const width = clamp((arrow ? arrowWidth : penWidths[penKind]) + delta, min, max);
     if (arrow) arrowWidth = width;
     else penWidths[penKind] = width;
-    if (!arrow && penKind === 'free') {
-      const tip = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28"><circle cx="14" cy="14" r="${width / 2 + 1}" fill="${penColor()}" stroke="white" stroke-width="2"/></svg>`;
-      freePenLayer.style.setProperty('--pen-cursor', `url("data:image/svg+xml,${encodeURIComponent(tip)}") 14 14, crosshair`);
-    }
     if (!arrow && delta && liveStroke?.stroke.kind === 'nib') {
       liveStroke.stroke.width = width;
       draw();
@@ -4984,10 +4984,10 @@ function renderStrokeWidth(mode) {
 function renderWorkbenchPanel() {
   const mode = workbenchMode;
   const active = activeWorkbenchMode();
-  setFreePenActive(active === 'pen' && penKind === 'free');
+  setFreePenActive(freePenActive());
   if (active) board.dataset.workbench = active;
   else delete board.dataset.workbench;
-  workbenchPanel.hidden = !mode || mode === 'text';
+  workbenchPanel.hidden = workbenchTools.hidden || !mode || mode === 'text';
   workbenchPanel.dataset.tool = mode;
   workbenchPanel.replaceChildren();
   if (mode === 'pen') {
@@ -5001,7 +5001,7 @@ function renderWorkbenchPanel() {
       option.innerHTML = icon(glyph);
       option.setAttribute('aria-label', label);
       option.title = kind === 'nib' ? '钢笔 · 拖动画直线，逐点画折线，回车或右键完成。点击线段修改长度和角度' : label;
-      if (kind === 'free') option.title = '自由画笔 · 移动光标留下短暂笔迹，按住左键拖动画布';
+      if (kind === 'free') option.title = '自由画笔 · 按住左键绘制，松开后笔迹自动消失';
       if (kind === 'flat') option.classList.add('workbench-flat-brush');
       kinds.append(option);
     }
@@ -5010,7 +5010,7 @@ function renderWorkbenchPanel() {
     if (active && penKind === 'free') {
       const hint = document.createElement('div');
       hint.className = 'free-pen-hint';
-      hint.textContent = '移动留痕，按住左键拖动画布';
+      hint.textContent = '按住左键绘制，松开后自动消失';
       workbenchPanel.append(hint);
     }
   } else if (mode === 'arrow') {
@@ -5310,7 +5310,13 @@ updateWorkbenchShortcut();
 workbenchToggle.addEventListener('click', toggleWorkbench);
 workbenchTools.addEventListener('click', event => {
   const button = event.target.closest('[data-tool]');
-  if (button) setWorkbenchMode(workbenchMode === button.dataset.tool ? '' : button.dataset.tool);
+  if (!button) return;
+  if (button.dataset.tool === 'pen' && freePenActive()) {
+    workbenchPanel.hidden = !workbenchPanel.hidden;
+    focusBoard();
+    return;
+  }
+  setWorkbenchMode(workbenchMode === button.dataset.tool ? '' : button.dataset.tool);
 });
 
 function validStroke(stroke) {
@@ -5496,7 +5502,7 @@ function strokeGeometry(stroke, preview = false) {
     const [x, y, pressure] = kind !== 'nib' && index && index < points.length - 1
       ? point.map((value, axis) => value * .6 + (before[axis] + after[axis]) * .2)
       : point;
-    const radius = width / 2 * (kind === 'nib' || kind === 'marker' ? 1 : kind === 'flat' ? .84 + pressure * .24 :
+    const radius = width / 2 * (kind === 'nib' || kind === 'marker' || kind === 'free' ? 1 : kind === 'flat' ? .84 + pressure * .24 :
       kind === 'brush' ? .28 + pressure * 1.05 : .65 + pressure * .55);
     if (previous) {
       const length = Math.hypot(x - previous.x, y - previous.y);
@@ -5797,70 +5803,55 @@ function undoNibPoint() {
   focusBoard();
 }
 
-// Presentation ink lives only on this overlay, never in the map or undo history.
+// Reuse normal pen input and geometry, but never add presentation strokes to the map.
 const freePenLayer = $('free-pen-layer');
-const trailLifetime = 1200;
-let trailFrame = 0, trailBreak = true;
-const trailPoints = [];
+const temporaryInk = [];
+const inkHold = 1050, inkFade = 150;
+let fadeFrame = 0, fadeTimer = 0;
 
 function setFreePenActive(active) {
-  if (active === !freePenLayer.hidden) return;
   freePenLayer.hidden = !active;
-  if (!active) {
-    cancelAnimationFrame(trailFrame);
-    trailFrame = 0;
-    trailPoints.length = 0;
-    trailBreak = true;
+  if (!active && freePenLayer.width) {
+    cancelAnimationFrame(fadeFrame);
+    clearTimeout(fadeTimer);
+    temporaryInk.length = 0;
     freePenLayer.width = 0;
   }
 }
 
-function drawPenTrail(now) {
-  trailFrame = 0;
-  let expired = 0;
-  while (expired < trailPoints.length && now - trailPoints[expired].time >= trailLifetime) expired++;
-  if (expired) trailPoints.splice(0, expired);
-  const { width, height, ratio } = viewport;
+function drawTemporaryInk() {
+  cancelAnimationFrame(fadeFrame);
+  clearTimeout(fadeTimer);
   if (freePenLayer.width !== ink.width || freePenLayer.height !== ink.height) {
     freePenLayer.width = ink.width;
     freePenLayer.height = ink.height;
   }
   const pen = freePenLayer.getContext('2d');
+  const { width, height, ratio } = viewport;
   pen.setTransform(ratio, 0, 0, ratio, 0, 0);
   pen.clearRect(0, 0, width, height);
-  if (!trailPoints.length) return;
+  pen.translate(view.x, view.y);
+  pen.scale(view.scale, view.scale);
 
-  // Anchor the fading trail to the map, keeping the tip width in screen pixels.
-  pen.lineCap = 'round';
-  let previous;
-  for (const point of trailPoints) {
-    const life = clamp(1 - (now - point.time) / trailLifetime, 0, 1);
-    const x = view.x + point.x * view.scale, y = view.y + point.y * view.scale;
-    pen.globalAlpha = life * life;
-    pen.lineWidth = point.width * (.35 + .65 * life);
-    pen.strokeStyle = point.color;
-    pen.beginPath();
-    if (previous && !point.start) pen.moveTo(previous.x, previous.y);
-    else pen.moveTo(x, y);
-    pen.lineTo(x, y);
-    pen.stroke();
-    previous = { x, y };
+  // Fill each continuous stroke once so overlapping joints never darken.
+  const now = performance.now();
+  while (temporaryInk.length && temporaryInk[0].expires <= now) temporaryInk.shift();
+  for (const { path, color, expires } of temporaryInk) {
+    pen.globalAlpha = reducedMotion.matches ? 1 : Math.min(1, (expires - now) / inkFade);
+    pen.fillStyle = color;
+    pen.fill(path);
   }
-  trailFrame = requestAnimationFrame(drawPenTrail);
+  if (liveStroke?.stroke.kind === 'free') {
+    pen.globalAlpha = 1;
+    pen.fillStyle = liveStroke.stroke.color;
+    pen.fill(strokeGeometry(liveStroke.stroke, true).path);
+  }
+  if (temporaryInk.length) {
+    const wait = temporaryInk[0].expires - now - (reducedMotion.matches ? 0 : inkFade);
+    if (wait > 0) fadeTimer = setTimeout(drawTemporaryInk, wait);
+    else fadeFrame = requestAnimationFrame(drawTemporaryInk);
+  }
 }
-
-function breakPenTrail() { trailBreak = true; }
-freePenLayer.addEventListener('pointerleave', breakPenTrail);
-freePenLayer.addEventListener('wheel', breakPenTrail, { passive: true });
-freePenLayer.addEventListener('pointermove', event => {
-  if (event.buttons || drag || !event.isPrimary) return;
-  const time = performance.now();
-  const last = trailPoints.at(-1);
-  const start = trailBreak || !last || time - last.time > 120;
-  trailPoints.push({ ...worldPoint(event), time, start, color: penColor(), width: penWidths.free });
-  trailBreak = false;
-  if (!trailFrame) trailFrame = requestAnimationFrame(drawPenTrail);
-});
 
 function startStroke(event, hit) {
   cameraMotion = null;
@@ -5916,6 +5907,14 @@ function endStroke(event, cancel = false) {
   if (strokeFrame) cancelAnimationFrame(strokeFrame);
   strokeFrame = 0;
   if (pointer !== null && board.hasPointerCapture(pointer)) board.releasePointerCapture(pointer);
+  if (stroke.kind === 'free') {
+    if (!cancel && project === map) {
+      temporaryInk.push({ path: strokeGeometry(stroke).path, color: stroke.color,
+        expires: performance.now() + inkHold + inkFade });
+    }
+    drawTemporaryInk();
+    return;
+  }
   if (!cancel && project === map) {
     const node = inkNodeFromStroke(stroke);
     if (original) {
@@ -5949,7 +5948,11 @@ board.addEventListener('pointermove', event => {
     const samples = event.getCoalescedEvents?.() ?? [];
     for (const sample of samples.length ? samples : [event]) addStrokePoint(sample);
   }
-  if (!strokeFrame) strokeFrame = requestAnimationFrame(() => { strokeFrame = 0; draw(); });
+  if (!strokeFrame) strokeFrame = requestAnimationFrame(() => {
+    strokeFrame = 0;
+    if (liveStroke?.stroke.kind === 'free') drawTemporaryInk();
+    else draw();
+  });
 });
 window.addEventListener('pointerup', event => endStroke(event));
 window.addEventListener('pointercancel', event => endStroke(event, true));
@@ -5969,7 +5972,7 @@ function toggleSelection(id) {
 }
 
 board.addEventListener('click', event => {
-  if (preventClick || strokeBlocksClick || event.target === freePenLayer) return;
+  if (preventClick || strokeBlocksClick) return;
   const mode = activeWorkbenchMode();
   if (event.target.closest(controls)) return;
   const id = pointerNodeId(event);
@@ -6718,16 +6721,6 @@ board.addEventListener('pointerdown', event => {
     return;
   }
   if (branchLink || drag || edgeDrag || liveStroke) return;
-  if (event.target === freePenLayer) {
-    // Use the board pan gesture even when the pointer is over a card.
-    event.preventDefault();
-    focusBoard();
-    breakPenTrail();
-    cameraMotion = null;
-    drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY,
-      x: view.x, y: view.y, scale: view.scale, moved: false };
-    return;
-  }
   const mode = activeWorkbenchMode();
   if (edit?.type === 'box' && event.target === nodes.get(edit.id)?.element) {
     event.preventDefault();
@@ -6736,7 +6729,7 @@ board.addEventListener('pointerdown', event => {
     preventClick = true;
     return;
   }
-  const drawingTool = mode === 'pen' && penKind !== 'free';
+  const drawingTool = mode === 'pen';
   const selectingStroke = drawingTool && (event.ctrlKey || event.metaKey);
   const id = pointerNodeId(event);
   if ((!mode || (drawingTool && penKind === 'nib')) && event.button === 0 &&
@@ -7601,6 +7594,12 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && liveStroke?.stroke.kind === 'arrow') {
     event.preventDefault();
     endStroke(null, true);
+    return;
+  }
+  if (event.key === 'Escape' && freePenActive() && !document.querySelector('dialog[open]')) {
+    event.preventDefault();
+    setWorkbenchMode('');
+    focusBoard();
     return;
   }
   if (event.key === 'Escape' && !edit && workbenchToggle.getAttribute('aria-expanded') === 'true' &&
