@@ -453,9 +453,18 @@ body[data-theme="metro"] #management-trigger { background: var(--focus); color: 
 :is(.media, .web-card)[aria-pressed="true"] .media-tools { visibility: visible; }
 .media-tools button { width: 24px; height: 24px; touch-action: none; }
 .media-tools svg { width: 14px; height: 14px; }
-.map-node.media:has(.media-frame > img) > .media-tools:not(.crop-inline-tools) svg {
-  width: var(--crop-icon-size, 14px);
-  height: var(--crop-icon-size, 14px);
+.map-node.media:has(.media-frame > img) > .media-tools:not(.crop-inline-tools) {
+  /* Anchor to the 2px selection ring. Keep the glyph inset fixed in screen pixels. */
+  bottom: calc(100% + 2px);
+  right: -2px;
+  & button {
+    place-items: end;
+    padding: 0 calc(6px / var(--photo-tools-zoom, 1)) calc(6px / var(--photo-tools-zoom, 1)) 0;
+  }
+  & svg {
+    width: var(--crop-icon-size, 14px);
+    height: var(--crop-icon-size, 14px);
+  }
 }
 
 /* Reading and search panels have their own visual treatment. */
