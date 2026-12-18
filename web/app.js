@@ -7042,7 +7042,16 @@ board.addEventListener('pointerdown', event => {
   }
   const draftTitle = isEmptyDraft(id);
   if (event.target.closest(controls) && !(draftTitle && event.target === edit.input)) return;
-  if (!cameraMotion?.zooming && !mode && !draftTitle && event.button === 0 && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+  // A retained selection owns drags on its interior, including gaps and connectors.
+  // Keep modifier drags available for extending the selection.
+  let areaMove = false;
+  if (!mode && !draftTitle && event.button === 0 && multiple.size && selectionPaths.length &&
+      !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+    const point = worldPoint(event);
+    areaMove = multiple.has(id) || selectionPaths.some(path => insidePolygon(point, path));
+  }
+  if (!areaMove && !cameraMotion?.zooming && !mode && !draftTitle && event.button === 0 &&
+      !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
     const edge = edgeById(event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event, id));
     const geometry = edge && edgeGeometry(edge);
     if (geometry) {
@@ -7079,10 +7088,11 @@ board.addEventListener('pointerdown', event => {
     if (commentDraft) finishComment(false, id === commentDraft.node.id);
     focusBoard();
   }
-  const groupMove = Boolean(event.button === 0 && id && multiple.has(id) && multiple.size > 1);
-  const hit = id && event.button === 0 && (!selectionMode || groupMove) ? byId(id) : null;
+  const groupMove = areaMove || Boolean(event.button === 0 && id && multiple.has(id) && multiple.size > 1);
+  const dragId = areaMove && !multiple.has(id) ? multiple.values().next().value : id;
+  const hit = dragId && event.button === 0 && (!selectionMode || groupMove) ? byId(dragId) : null;
   // An unselected text box still receives clicks, but a drag pans from the camera origin.
-  const node = isTextBox(hit) && id !== selected && !multiple.has(id) ? null : hit;
+  const node = isTextBox(hit) && dragId !== selected && !multiple.has(dragId) ? null : hit;
   const areaSelection = event.button === 0 && !groupMove && (selectionMode || (!id && (event.ctrlKey || event.metaKey)));
   const freshArea = areaSelection && mappedSelection === selectionPaths;
   drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY, node, x: node?.x ?? view.x, y: node?.y ?? view.y,
