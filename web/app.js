@@ -338,6 +338,7 @@ try {
 const undoStack = [];
 const redoStack = [];
 let edit = null;
+ensureNodeColors();
 let historyBaseline = projectState();
 let pastePointer = null;
 let pendingPaste = null;
@@ -411,6 +412,7 @@ function replay(redo = false) {
   focusBoard();
 }
 function persist(record = true) {
+  ensureNodeColors();
   const current = projectState();
   if (record && current.maps !== historyBaseline.maps) recordHistory(historyBaseline);
   historyBaseline = current;
@@ -750,7 +752,6 @@ function roughness(id) {
 }
 
 const routeCache = new Map();
-const branchColorMemo = new Map();
 function lineBlocked(a, b, boxes) {
   for (const box of boxes) {
     if (Math.max(a.x, b.x) <= box.left || Math.min(a.x, b.x) >= box.right ||
@@ -1730,54 +1731,26 @@ function canvasPaper() {
   return paperKinds.has(paper) ? paper : 'cream';
 }
 
-function branchColorIndex(node) {
-  const palette = Math.max(2, selectedTheme()?.fill?.length || colors.length);
-  if (!node || node.main) return 0;
-  if (branchColorMemo.has(node.id)) return branchColorMemo.get(node.id);
-  const seen = new Set([node.id]);
-  let child = node, parent = null;
-  while (child) {
-    const edge = map.edges.find(item => item.branch && item.to === child.id) ?? map.edges.find(item => item.to === child.id);
-    parent = edge ? byId(edge.from) : null;
-    if (!parent || seen.has(parent.id)) return 0;
-    seen.add(parent.id);
-    if (parent.main) break;
-    child = parent;
+// Freeze the old themes' displayed colors before editing or saving a map.
+// Existing nodes only reserve their own swatches when a new sibling is added.
+function ensureNodeColors() {
+  if (map.nodes.every(node => node.themeColors)) return;
+  const nodesById = new Map(map.nodes.map(node => [node.id, node]));
+  const parents = new Map();
+  const incoming = new Map();
+  const branchColors = new Map();
+  const rootColors = new Map();
+  const count = themes.graffiti.fill.length;
+  for (const edge of map.edges) {
+    if (edge.branch) parents.set(edge.to, edge.from);
+    if (!incoming.has(edge.to)) incoming.set(edge.to, edge.from);
+    const child = nodesById.get(edge.to);
+    if (nodesById.get(edge.from)?.main && child && !child.media) {
+      if (!rootColors.has(edge.from)) rootColors.set(edge.from, new Map());
+      const colors = rootColors.get(edge.from);
+      if (!colors.has(child)) colors.set(child, 1 + colors.size % (count - 1));
+    }
   }
-  if (!parent?.main) return 0;
-  const siblings = map.edges.filter(edge => edge.from === parent.id)
-    .map(edge => byId(edge.to)).filter(item => item && !item.media);
-  const index = siblings.findIndex(item => item.id === child.id);
-  const value = 1 + (Math.max(0, index) % (palette - 1));
-  branchColorMemo.set(node.id, value);
-  return value;
-}
-
-function nodeColorIndex(node) {
-  const stored = node?.color ?? 0;
-  const theme = selectedTheme();
-  if (!theme?.varyColor || node?.main || !node) return stored;
-  if (stored === 0) return branchColorIndex(node);
-  if (branchColorMemo.has(node.id)) return branchColorMemo.get(node.id);
-  const parent = branchParent(node);
-  if (!parent || parent.color !== stored) return stored;
-  // Older projects gave every child the parent's stored color. Spread those
-  // siblings across the palette without changing the saved project data.
-  const palette = theme.fill.map((_, index) => index).filter(index => index !== stored);
-  const siblings = childNodes(parent).filter(child => child.color === stored);
-  const offset = Math.floor((roughness(parent.id) + 1) * 50);
-  for (const [index, child] of siblings.entries()) {
-    branchColorMemo.set(child.id, palette[(offset + index) % palette.length]);
-  }
-  return branchColorMemo.get(node.id) ?? stored;
-}
-
-// Alternate Macintosh shades in sibling order and keep the other palette stable by node ID.
-const automaticNodeColors = new Map();
-function assignNodeColors(theme) {
-  const fills = theme.fill;
-  automaticNodeColors.clear();
-  const parents = new Map(map.edges.filter(edge => edge.branch).map(edge => [edge.to, edge.from]));
   const families = new Map();
   for (const node of map.nodes) {
     if (isTextBox(node)) continue;
@@ -1785,21 +1758,67 @@ function assignNodeColors(theme) {
     if (!families.has(parent)) families.set(parent, []);
     families.get(parent).push(node);
   }
+
   const queue = [undefined];
   for (const parent of queue) {
     const siblings = families.get(parent?.id);
     if (!siblings) continue;
-    const parentColor = cssInk(parent?.appearance?.color) || fills[automaticNodeColors.get(parent?.id)];
-    const palette = fills.map((_, i) => i).filter(i => fills[i] !== parentColor);
-    let choices = [];
-    for (const node of siblings) {
-      if (!choices.length) choices = palette.slice();
-      const seed = theme === themes.macintosh ? 0 : Math.round((roughness(node.id) + 1) * 50);
-      const [index] = choices.splice(seed % choices.length, 1);
-      automaticNodeColors.set(node.id, index);
-      queue.push(node);
+    queue.push(...siblings);
+    for (const key of ['brutalist', 'macintosh']) {
+      const fills = themes[key].fill;
+      const parentColor = cssInk(parent?.appearance?.color) || fills[parent?.themeColors?.[key]];
+      const palette = fills.map((_, i) => i).filter(i => fills[i] !== parentColor);
+      let choices = [];
+      for (const node of siblings) {
+        if (!choices.length) choices = palette.slice();
+        const saved = node.themeColors?.[key];
+        if (saved != null) {
+          const position = choices.indexOf(saved);
+          if (position >= 0) choices.splice(position, 1);
+          continue;
+        }
+        const seed = key === 'macintosh' ? 0 : Math.round((roughness(node.id) + 1) * 50);
+        (node.themeColors ??= {})[key] = choices.splice(seed % choices.length, 1)[0];
+      }
     }
   }
+
+  // Graffiti used branch order for zero colors and sibling order for inherited colors.
+  const inherited = new Map();
+  for (const node of map.nodes) {
+    const saved = node.themeColors ??= { brutalist: 0, macintosh: 0 };
+    const stored = node.color ?? 0;
+    const parent = nodesById.get(parents.get(node.id));
+    if (!node.main && stored && parent?.color === stored) {
+      const offset = inherited.get(parent) ?? Math.floor((roughness(parent.id) + 1) * 50);
+      inherited.set(parent, offset + 1);
+      const index = offset % (count - 1);
+      saved.graffiti ??= index < stored ? index : index + 1;
+    } else if (saved.graffiti == null) {
+      saved.graffiti = stored;
+      if (stored || node.main) continue;
+      const seen = new Set();
+      let child = node;
+      while (child && !seen.has(child)) {
+        if (branchColors.has(child)) {
+          saved.graffiti = branchColors.get(child);
+          break;
+        }
+        seen.add(child);
+        const ancestor = nodesById.get(parents.get(child.id) ?? incoming.get(child.id));
+        if (ancestor?.main) {
+          saved.graffiti = rootColors.get(ancestor.id)?.get(child) ?? 1;
+          break;
+        }
+        child = ancestor;
+      }
+      for (const descendant of seen) branchColors.set(descendant, saved.graffiti);
+    }
+  }
+}
+
+function nodeColorIndex(node) {
+  return node?.themeColors?.[workspace.theme] ?? node?.color ?? 0;
 }
 
 function nodePaint(node, includeLocalColor = true) {
@@ -1807,9 +1826,7 @@ function nodePaint(node, includeLocalColor = true) {
   const local = node?.appearance ?? {};
   const theme = selectedTheme();
   const scheme = theme ? { ink: theme.ink, brush: theme.fill } : palettes[global.palette] ?? palettes.original;
-  const index = theme === themes.brutalist || theme === themes.macintosh
-    ? automaticNodeColors.get(node?.id) ?? 0
-    : nodeColorIndex(node) % scheme.ink.length;
+  const index = nodeColorIndex(node) % scheme.ink.length;
   const custom = (includeLocalColor && (cssInk(local.color) || (!theme && local.color))) || (!theme && global.color);
   const dark = !theme && canvasPaper() === 'dark';
   const shape = theme ? theme.shapes?.[index] ?? theme.shape : global.shape;
@@ -2567,7 +2584,6 @@ function drawAlignmentGuide(x1, y1, x2, y2, theme) {
 
 function draw() {
   positionTextFormat(true);
-  branchColorMemo.clear();
   const { width, height, ratio } = viewport;
   globalThis.cubaAtlas?.draw($('world-art'), mapAppearance().theme, view, viewport);
   surfacePen.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -3376,7 +3392,9 @@ function updateFocusView() {
   const hidden = folded.length ? foldedDescendants(folded) : new Set();
   const next = new Set(focusRoots);
   if (focusRoots.size) {
-    const outgoing = new Map();
+    const branchColors = new Map();
+  const rootColors = new Map();
+  const count = themes.graffiti.fill.length;
     for (const { from, to } of map.edges) {
       if (!outgoing.has(from)) outgoing.set(from, []);
       outgoing.get(from).push(to);
@@ -3415,7 +3433,6 @@ function updateFocusView() {
 function render() {
   $('outline-nav').hidden = !map.outline;
   if (map.outline && panelMode === 'node-search') refreshNodeSearch();
-  branchColorMemo.clear();
   const themeChanged = applyTheme();
   updateFocusView();
   for (const ghost of layer.querySelectorAll('.pending-image-drop')) {
@@ -3436,8 +3453,7 @@ function render() {
     branchNodes.add(edge.from);
     if (!leafParents.has(edge.to)) leafParents.set(edge.to, byId(edge.from));
   }
-  const theme = selectedTheme();
-  if (theme === themes.brutalist || theme === themes.macintosh) assignNodeColors(theme);
+  ensureNodeColors();
   for (const id of routeCache.keys()) if (!edgeIds.has(id)) routeCache.delete(id);
   const instantAttachments = [];
   for (const node of map.nodes) {
