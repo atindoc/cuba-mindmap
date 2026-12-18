@@ -6141,7 +6141,7 @@ function nibJoint(node, points, index, atEnd) {
   const base = Math.atan2(fixed.y - pivot.y, fixed.x - pivot.x);
   const delta = Math.atan2(moving.y - pivot.y, moving.x - pivot.x) - base;
   const angle = Math.atan2(Math.sin(delta), Math.cos(delta));
-  return { pivot, base, angle, ray, adjacent, node, vertex, other, corner };
+  return { pivot, base, angle, ray, adjacent, node, vertex, other, corner, next };
 }
 
 // The angle bisector meets the opposite side at Q, dividing it in the ratio
@@ -6167,27 +6167,100 @@ function nibPivotForAngle({ pivot, ray: a, adjacent: b }, degrees) {
   return { x: q.x + vx * distance, y: q.y + vy * distance };
 }
 
-function nibJointMembers(joint) {
-  const members = [];
-  for (const [node, index] of [[joint.node, joint.vertex], [joint.other, joint.corner]]) {
-    if (members.some(member => member.node === node)) continue;
+// Work in world coordinates so snapped ends and both copies of a closing
+// vertex share one variable, even when strokes have different scales.
+function nibEdit(node, joint, replaceAngle = false) {
+  const vertices = new Map(), strokes = new Map();
+  function include(node) {
+    if (strokes.has(node)) return strokes.get(node);
     const ink = node.content.ink;
-    const [px, py] = ink.points[index];
-    const indices = ink.points.map(([x, y]) => Math.hypot(x - px, y - py) < 1e-7);
-    members.push({ node, indices, x: node.x, y: node.y, ink });
+    const points = arrowEndpoints(node).map(({ x, y }) => {
+      const key = x.toFixed(7) + ',' + y.toFixed(7);
+      if (!vertices.has(key)) vertices.set(key, { x, y, ox: x, oy: y });
+      return vertices.get(key);
+    });
+    const member = { node, ink, x: node.x, y: node.y, points, angles: {} };
+    strokes.set(node, member);
+    return member;
   }
-  return members;
+  const main = include(node);
+  const pivot = joint && main.points[joint.vertex];
+  if (joint && joint.other !== node) {
+    const other = include(joint.other);
+    other.points[joint.corner] = pivot;
+  }
+  const rules = [];
+  // Map iteration also visits strokes added through connected endpoints.
+  for (const member of strokes.values()) {
+    const { points, node, ink, angles } = member;
+    for (const point of [points[0], points.at(-1)]) {
+      const hit = nearbyNibVertex(point, node, 1e-6);
+      if (hit && hit.distance < 1e-7) include(hit.node);
+    }
+    for (const [key, degrees] of Object.entries(ink.angles || {})) {
+      const i = Number(key);
+      if (!Number.isInteger(i) || !points[i] || !Number.isFinite(degrees) || degrees <= 0 || degrees > 180) continue;
+      if (replaceAngle && points[i] === pivot) continue; // Explicitly editing this corner replaces its prior value.
+      const saved = nibJoint(node, points, i || 1, i > 0);
+      if (!saved) continue;
+      const other = include(saved.other);
+      if (other.points[saved.corner] !== points[i]) continue;
+      const adjacent = other.points[saved.next];
+      angles[i] = degrees;
+      rules.push({ a: saved.ray, p: points[i], b: adjacent, degrees });
+    }
+  }
+  return { main, pivot, rules, members: [...strokes.values()], vertices };
 }
 
-function moveNibJoint(members, point) {
-  for (const { node, indices, x, y, ink } of members) {
+// Project each signed angle error along its gradient. Only free vertices
+// move. Recheck the entire set before committing any coordinates.
+function fitNibAngles(rules, fixed) {
+  for (const rule of rules) {
+    const { a, p, b, degrees } = rule;
+    const cross = (a.ox - p.ox) * (b.oy - p.oy) - (a.oy - p.oy) * (b.ox - p.ox);
+    rule.target = (cross < 0 ? -1 : 1) * degrees * Math.PI / 180;
+  }
+  for (let pass = 0; pass < 512; pass++) {
+    let done = true;
+    for (const { a, p, b, target } of rules) {
+      const ax = a.x - p.x, ay = a.y - p.y, bx = b.x - p.x, by = b.y - p.y;
+      const aa = ax * ax + ay * ay, bb = bx * bx + by * by;
+      if (!(aa > 1e-12 && bb > 1e-12)) return false;
+      const delta = Math.atan2(ax * by - ay * bx, ax * bx + ay * by) - target;
+      const error = Math.atan2(Math.sin(delta), Math.cos(delta));
+      if (Math.abs(error) < 1e-9) continue;
+      done = false;
+      const gradients = [[a, ay / aa, -ax / aa], [b, -by / bb, bx / bb],
+        [p, by / bb - ay / aa, ax / aa - bx / bb]];
+      let norm = 0;
+      for (const [v, x, y] of gradients) if (!fixed.has(v)) norm += x * x + y * y;
+      if (!norm) return false;
+      for (const [v, x, y] of gradients) if (!fixed.has(v)) {
+        v.x -= error * x / norm;
+        v.y -= error * y / norm;
+      }
+    }
+    if (done) return true;
+  }
+  return false;
+}
+
+function applyNibEdit(edit, fixed) {
+  if (!fitNibAngles(edit.rules, fixed)) return false;
+  for (const { points } of edit.members) {
+    if (points.some((p, i) => !Number.isFinite(p.x) || !Number.isFinite(p.y) ||
+        (i && pointDistance(p, points[i - 1]) < 1e-7))) return false;
+  }
+  for (const { node, points, angles, ink, x, y } of edit.members) {
     const scale = inkScale(node);
     node.x = x;
     node.y = y;
-    const points = ink.points.map((p, i) => indices[i] ? [(point.x - x) / scale, (point.y - y) / scale, p[2]] : p);
-    recenterNib(node, points);
+    node.content.ink = { ...ink, angles };
+    recenterNib(node, points.map((p, i) => [(p.x - x) / scale, (p.y - y) / scale, ink.points[i][2]]));
     positionNode(nodes.get(node.id));
   }
+  return true;
 }
 
 function nibJointAt(event) {
@@ -6233,6 +6306,10 @@ function positionNibDimensions(node, paintAngles) {
       input.parentElement.hidden = true;
       continue;
     }
+    const remembered = [joint.node.content.ink.angles?.[joint.vertex], joint.other.content.ink.angles?.[joint.corner]]
+      .some(Number.isFinite);
+    input.parentElement.title = (input === startAngle ? '起点夹角' : '终点夹角') +
+      (remembered ? '（已记忆，清空并按回车解除）' : '（输入角度后自动记忆）');
     const { pivot, base, angle } = joint;
     if (paintAngles && Math.abs(angle) > .05) {
       ctx.save();
@@ -6261,46 +6338,47 @@ function recenterNib(node, points) {
 function changeNibDimension(input) {
   const node = byId(selected);
   const number = Number(input.value.trim());
-  if (!isNib(node) || node.id !== input.dataset.nodeId || !input.value.trim() || !Number.isFinite(number) ||
-      input.value === input.dataset.original) return;
+  if (!isNib(node) || node.id !== input.dataset.nodeId || !Number.isFinite(number) ||
+      (input.value === input.dataset.original && !input.edited)) return;
   const points = arrowEndpoints(node);
   const index = Math.min(nibSegment, points.length - 1);
+  const joint = input === nibLength ? null : nibJoint(node, points, index, input === endAngle);
+  const edit = nibEdit(node, joint, true);
+  const path = edit.main.points;
+  const fixed = new Set();
   if (input !== nibLength) {
-    const joint = nibJoint(node, points, index, input === endAngle);
-    const point = joint && nibPivotForAngle(joint, number);
-    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
-    moveNibJoint(nibJointMembers(joint), point);
-    persist();
-    render();
+    if (!joint) return;
+    if (!input.value.trim()) {
+      for (const { node, ink, angles } of edit.members) node.content.ink = { ...ink, angles };
+      persist();
+      render();
+      return;
+    }
+    const point = nibPivotForAngle(joint, number);
+    if (!point) return;
+    const i = path[joint.vertex] === path[0] ? 0 : joint.vertex;
+    edit.main.angles[i] = number;
+    edit.rules.push({ a: path[input === endAngle ? index - 1 : index], p: edit.pivot,
+      b: edit.members.find(m => m.node === joint.other).points[joint.next], degrees: number });
+    Object.assign(edit.pivot, point);
+  } else {
+    if (number < .01 || number > Number.MAX_SAFE_INTEGER) return;
+    const start = path[index - 1], end = path[index];
+    const length = pointDistance(start, end);
+    if (!length) return;
+    const factor = number / length - 1;
+    const dx = (end.x - start.x) * factor, dy = (end.y - start.y) * factor;
+    for (const p of new Set(path[0] === path.at(-1) ? [end] : path.slice(index))) {
+      p.x += dx;
+      p.y += dy;
+    }
+    fixed.add(start);
+    fixed.add(end);
+  }
+  if (!applyNibEdit(edit, fixed)) {
+    workspaceError('无法同时满足这些尺寸，已保留原图。清空角度并按回车可解除记忆。');
     return;
   }
-  if (number < .01 || number > Number.MAX_SAFE_INTEGER) return;
-  const pivot = points[index - 1], end = points[index];
-  const scale = inkScale(node);
-  const length = pointDistance(pivot, end);
-  if (!length) return;
-  const factor = (number / length - 1) / scale;
-  const dx = (end.x - pivot.x) * factor, dy = (end.y - pivot.y) * factor;
-  const stroke = node.content.ink;
-  const last = stroke.points.length - 1;
-  const [firstX, firstY] = stroke.points[0];
-  const closed = last >= 3 && Math.hypot(stroke.points[last][0] - firstX, stroke.points[last][1] - firstY) < 1e-7;
-  const shifted = stroke.points.map((point, i) => {
-    // A closed path stores its starting vertex twice. Move both copies together.
-    const move = closed ? i % last === index % last : i >= index;
-    return move ? [point[0] + dx, point[1] + dy, point[2]] : point;
-  });
-  // Keep an exactly snapped neighbouring endpoint attached when the joint moves.
-  const linked = nearbyNibVertex(end, node, 1e-6);
-  if (linked && pointDistance(end, pivot) > 1e-7) {
-    const ratio = scale / inkScale(linked.node);
-    const other = linked.node.content.ink.points;
-    const moved = other.map(([x, y, pressure], i) =>
-      i === linked.i || (x === other[linked.i][0] && y === other[linked.i][1])
-        ? [x + dx * ratio, y + dy * ratio, pressure] : other[i]);
-    recenterNib(linked.node, moved);
-  }
-  recenterNib(node, shifted);
   persist();
   render();
 }
@@ -6309,16 +6387,20 @@ for (const input of [nibLength, startAngle, endAngle]) {
   input.onfocus = () => {
     input.dataset.nodeId = selected;
     input.dataset.original = input.value;
+    input.edited = false;
     input.select();
   };
-  input.oninput = () => { input.style.width = input.value.length + 'ch'; };
+  input.oninput = () => { input.edited = true; input.style.width = input.value.length + 'ch'; };
   input.onblur = () => {
     changeNibDimension(input);
     drawResizeFrame();
   };
   input.onkeydown = event => {
     event.stopPropagation();
-    if (event.key === 'Escape') input.value = input.dataset.original;
+    if (event.key === 'Escape') {
+      input.edited = false;
+      input.value = input.dataset.original;
+    }
     if (event.key === 'Enter' || event.key === 'Escape') {
       event.preventDefault();
       focusBoard();
@@ -6551,7 +6633,7 @@ board.addEventListener('pointerdown', event => {
       nibSegment = joint.vertex || 1;
       selectPointerNode(joint.node.id);
       drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY, scale: view.scale,
-        joint, members: nibJointMembers(joint), moved: false };
+        joint, edit: nibEdit(joint.node, joint), moved: false };
       board.setPointerCapture(event.pointerId);
       return;
     }
@@ -6738,7 +6820,12 @@ function moveDrag(event) {
     if (Math.min(pointDistance(point, ray), pointDistance(point, adjacent)) * drag.scale < 1) return;
     drag.moved = true;
     board.classList.add('grabbing');
-    moveNibJoint(drag.members, point);
+    for (const v of drag.edit.vertices.values()) {
+      v.x = v.ox;
+      v.y = v.oy;
+    }
+    Object.assign(drag.edit.pivot, point);
+    applyNibEdit(drag.edit, new Set([drag.edit.pivot]));
     draw();
     return;
   }
@@ -6894,7 +6981,7 @@ function endDrag(event, cancel = false) {
   }
   if (drag?.id !== event.pointerId) return;
   if (drag.joint) {
-    const { members, moved } = drag;
+    const { edit: { members }, moved } = drag;
     drag = null;
     board.classList.remove('grabbing');
     if (board.hasPointerCapture(event.pointerId)) board.releasePointerCapture(event.pointerId);
