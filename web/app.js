@@ -4497,6 +4497,8 @@ function boxEditingKey(event) {
 
 function editTextBox(node, freshBox = false, pointer = null) {
   const item = nodes.get(node.id);
+  // Pointer clicks already handle zoom, including the Alt-click opt-out.
+  if (!pointer) focusForReading(item);
   const input = document.createElement('div');
   input.className = 'inline-source';
   input.contentEditable = 'true';
