@@ -6350,6 +6350,7 @@ function drawResizeFrame(paintAngles = false) {
   const grip = resize && resize.item === item ? resize : resizeHover;
   resizeFrame.classList.toggle('ink-resize', isInkNode(item?.node));
   resizeFrame.classList.toggle('text-resize', isTextBox(item?.node));
+  resizeFrame.classList.toggle('shape-resize', isShapeableNode(item?.node));
   const visible = item && !item.element.hidden && !item.element.dataset.imagePending &&
     !(edit || multiple.size || selectionMode || branchLink || cropEdit || (drag?.moved && !resize && !drag.joint));
   const attachment = item?.photoBounds;
