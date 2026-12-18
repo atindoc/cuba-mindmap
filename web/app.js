@@ -6494,11 +6494,18 @@ function contourSide(event) {
   const item = nodes.get(selected);
   if (resizeFrame.hidden || !item || event.target !== item.element || item.node.media || item.node.content?.code) return '';
   const shape = nodePaint(item.node).shape;
-  if (shape !== 'ellipse' && shape !== 'diamond') return '';
+  if (shape !== 'ellipse' && shape !== 'diamond' && shape !== 'sector') return '';
   const point = worldPoint(event);
   const x = point.x - item.node.x, y = point.y - item.node.y;
   const scale = nodeFeedback.get(item)?.current ?? 1;
   const rx = (item.width / 2 - 2) * scale, ry = (item.height / 2 - nodeOutlineInsetY) * scale;
+  if (shape === 'sector') {
+    // The sloping radius runs from the lower left tip to the start of the arc.
+    const run = 2 * rx * Math.cos(sectorAngle), rise = 2 * ry;
+    const t = clamp(((x + rx) * run + (ry - y) * rise) / (run * run + rise * rise), 0, 1);
+    const distance = Math.hypot(x + rx - t * run, y - ry + t * rise);
+    return distance * view.scale <= 7 ? 'nw' : '';
+  }
   const nx = x / rx, ny = y / ry;
   const radius = shape === 'ellipse' ? Math.hypot(nx, ny) : Math.abs(nx) + Math.abs(ny);
   if (!radius || Math.abs(1 - 1 / radius) * Math.hypot(x, y) * view.scale > 5) return '';
@@ -6558,7 +6565,10 @@ function resizeFromBorder(state, dx, dy) {
     if (horizontal && vertical) {
       // Scale the painted sector, excluding the fixed outline insets.
       const w = width - 4, h = height - 2 * nodeOutlineInsetY;
-      const factor = clamp(1 + (horizontal * dx * w + vertical * dy * h) / (w * w + h * h),
+      // Keep the sloping edge under the pointer, with the lower right corner fixed.
+      const change = state.sectorEdge ? -dx / w - Math.cos(sectorAngle) * dy / h
+        : (horizontal * dx * w + vertical * dy * h) / (w * w + h * h);
+      const factor = clamp(1 + change,
         Math.max(76 / w, 30 / h), Math.min(2396 / w, 2394 / h));
       frame.width = w * factor + 4;
       frame.height = h * factor + 2 * nodeOutlineInsetY;
@@ -6682,6 +6692,7 @@ board.addEventListener('pointerdown', event => {
     drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY, scale: view.scale,
       resize: { item, side, corner: attachmentHit?.corner, width, height, x: node.x, y: node.y,
         previous: node.media ? { width: node.media.width, height: node.media.height, captionWidth: node.media.captionWidth } : node.frameSize } };
+    if (!handle && node.appearance?.shape === 'sector') drag.resize.sectorEdge = true;
     if (isTextBox(node)) drag.resize.textStyle = node.content.textBox;
     if (item.photoBounds) drag.resize.attachment = { bounds: item.photoBounds, previousScale: node.attachmentScale };
     board.setPointerCapture(event.pointerId);
