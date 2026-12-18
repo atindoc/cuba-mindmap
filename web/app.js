@@ -2564,6 +2564,7 @@ function drawAlignmentGuide(x1, y1, x2, y2, theme) {
 }
 
 function draw() {
+  positionTextFormat(true);
   branchColorMemo.clear();
   const { width, height, ratio } = viewport;
   globalThis.cubaAtlas?.draw($('world-art'), mapAppearance().theme, view, viewport);
@@ -2660,7 +2661,6 @@ function draw() {
   const transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')';
   layer.style.transform = boxLayer.style.transform = photoLayer.style.transform = transform;
   layoutPhotos();
-  positionTextFormat();
   const item = nodes.get(selected);
   drawResizeFrame(true);
   if (isNib(item?.node) && !multiple.size && !item.element.hidden) drawInkSelection(item, true);
@@ -4366,7 +4366,7 @@ window.addEventListener('pagehide', () => {
   if (edit?.type === 'box') finishEdit();
 });
 
-function positionTextFormat() {
+function positionTextFormat(reserveSpace = false) {
   const item = nodes.get(selected);
   textFormat.hidden = edit?.type !== 'box' || edit.id !== selected || !item || item.element.hidden ||
     Boolean(workbenchMode || selectionMode || multiple.size || drag?.moved || branchLink);
@@ -4400,16 +4400,30 @@ function positionTextFormat() {
     textFormat.hidden = true;
     return;
   }
-  // Match the box zoom until the toolbar reaches the viewport edges.
+  // Keep one toolbar size across boxes and stop enlarging at the compact desktop width.
   const baseWidth = textFormat.offsetWidth, baseHeight = textFormat.offsetHeight;
-  const scale = Math.min(view.scale, Math.max(1, viewport.width - 12) / baseWidth,
+  const scale = Math.min(view.scale, 1, Math.min(420, Math.max(1, viewport.width - 12)) / baseWidth,
     Math.max(1, viewport.height - 12) / baseHeight);
   const barWidth = baseWidth * scale, barHeight = baseHeight * scale;
+  let left = clamp(x - barWidth / 2, 6, viewport.width - barWidth - 6);
   const top = y - h - barHeight - 18 * scale;
+  let minTop = 6;
+  const tools = $('main-menu-trigger').closest('.toolbar');
+  const toolsBottom = tools.offsetTop + tools.offsetHeight + 10;
+  const toolsRight = tools.offsetLeft + tools.offsetWidth + 10;
+  if (top < toolsBottom && left < toolsRight && tools.offsetHeight) {
+    if (toolsRight + barWidth <= viewport.width - 6) left = toolsRight;
+    else minTop = toolsBottom;
+  }
+  // Reserve room before drawing the board. For tall documents let the caret
+  // scroll freely, with the toolbar pinned to the top instead of flipping below.
+  if (reserveSpace && top < minTop && y + h + minTop - top <= viewport.height - 12) {
+    view.y += minTop - top;
+  }
   textFormat.style.transformOrigin = 'top left';
   textFormat.style.transform = 'scale(' + scale + ')';
-  textFormat.style.left = clamp(x - barWidth / 2, 6, viewport.width - barWidth - 6) + 'px';
-  textFormat.style.top = clamp(top >= 6 ? top : y + h + 16 * scale, 6, viewport.height - barHeight - 6) + 'px';
+  textFormat.style.left = left + 'px';
+  textFormat.style.top = Math.max(minTop, top) + 'px';
 }
 
 document.addEventListener('selectionchange', () => {
