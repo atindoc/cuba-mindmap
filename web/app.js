@@ -2713,7 +2713,7 @@ function visibleCaptionHeight(item) {
   return item.caption && !item.caption.hidden ? item.caption.offsetHeight + 5 : 0;
 }
 
-function finishComment(cancel = false) {
+function finishComment(cancel = false, showPreview = true) {
   if (!commentDraft) return;
   const { node, element, input } = commentDraft;
   commentDraft = null;
@@ -2724,7 +2724,7 @@ function finishComment(cancel = false) {
     else delete node.comment;
     persist();
   }
-  shownComment = node.comment ? node.id : null;
+  shownComment = showPreview && node.comment ? node.id : null;
   draw();
 }
 
@@ -6746,6 +6746,8 @@ board.addEventListener('pointerdown', event => {
   event.preventDefault();
   if (!draftTitle) {
     finishEdit(false, false, true);
+    // Save before blur so clicking away never flashes the comment preview.
+    if (commentDraft) finishComment(false, id === commentDraft.node.id);
     focusBoard();
   }
   const groupMove = Boolean(event.button === 0 && id && multiple.has(id) && multiple.size > 1);
