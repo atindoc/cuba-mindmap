@@ -4765,11 +4765,11 @@ function setNodeFont(element, font) {
   else element.style.removeProperty('--workbench-font');
 }
 
-function setWorkbenchOpen(open, mode = lastWorkbenchMode) {
+function setWorkbenchOpen(open, mode = open ? lastWorkbenchMode : '') {
   workbenchTools.hidden = !open;
   workbenchToggle.setAttribute('aria-expanded', String(open));
   updateWorkbenchShortcut();
-  setWorkbenchMode(open ? mode : '');
+  setWorkbenchMode(mode);
 }
 
 function updateWorkbenchShortcut() {
@@ -5303,7 +5303,7 @@ workbench.addEventListener('pointerdown', event => {
 
 function toggleWorkbench() {
   const open = workbenchToggle.getAttribute('aria-expanded') !== 'true';
-  setWorkbenchOpen(open, edit?.type === 'box' && boxSelection(edit.input) ? 'color' : lastWorkbenchMode);
+  setWorkbenchOpen(open, open && edit?.type === 'box' && boxSelection(edit.input) ? 'color' : undefined);
   if (!open) focusBoard();
 }
 updateWorkbenchShortcut();
@@ -6147,7 +6147,7 @@ document.addEventListener('contextmenu', event => {
     endStroke(null);
     return;
   }
-  if (workbenchToggle.getAttribute('aria-expanded') !== 'true') return;
+  if (workbenchTools.hidden && workbenchMode !== 'text') return;
   event.preventDefault();
   event.stopPropagation();
   setWorkbenchOpen(false);
@@ -7524,7 +7524,11 @@ const actions = {
   },
   lasso: () => activateSelection('lasso', true),
   sticky() {
-    if (!selectionToTextBoxes()) setWorkbenchOpen(workbenchMode !== 'text', 'text');
+    if (!selectionToTextBoxes()) {
+      const activate = workbenchMode !== 'text';
+      const showTools = activate && !document.body.classList.contains('shortcut-mode');
+      setWorkbenchOpen(showTools, activate ? 'text' : '');
+    }
     focusBoard();
   },
   toCode: () => codeAll(multiple.size ? [...multiple] : selected ? [selected] : []),
@@ -7570,6 +7574,7 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && document.body.classList.contains('shortcut-mode') &&
       !document.querySelector('dialog[open]')) {
     event.preventDefault();
+    if (workbenchTools.hidden && workbenchMode === 'text') setWorkbenchMode('');
     document.body.classList.remove('shortcut-mode');
     $('sidebar').hidden = false;
     if (renamingMap) finishRename(false);
@@ -7621,8 +7626,7 @@ document.addEventListener('keydown', event => {
     if (!event.repeat) toggleWorkbench();
     return;
   }
-  if (combination === keyFor('sticky') && !edit && !drag && !event.target.closest('input, textarea, select, [contenteditable]') &&
-      !document.body.classList.contains('shortcut-mode')) {
+  if (combination === keyFor('sticky') && !edit && !drag && !event.target.closest('input, textarea, select, [contenteditable]')) {
     event.preventDefault();
     if (!event.repeat) actions.sticky();
     return;

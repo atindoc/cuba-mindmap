@@ -73,7 +73,8 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 .toolbar { top: 20px; left: 22px; }
 body.shortcut-mode {
   & #workbench:has(#workbench-toggle[aria-expanded="false"]),
-  & :is(#outline-nav, #branch-direction, .page-link, .media-tools, #map-tags),
+  & :is(#outline-nav, #branch-direction, .page-link, #map-tags),
+  & .map-node:not(:has(.media-frame > img)) .media-tools,
   & .toolbar > :not(#management, #status), & #management-trigger { display: none !important; }
   & .toolbar:not(:has(#management[open], #status:not([hidden]))) { display: none; }
   & #board .toolbar { border: 0; background: transparent; box-shadow: none; }
