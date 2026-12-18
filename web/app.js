@@ -33,6 +33,7 @@ const icons = {
   tidy: '<path d="m5 20 12-12 3 3L8 23zm9-9 3 3m3-11v4m-2-2h4M6 3v5M3.5 5.5h5M3 12h3m-1.5-1.5v3"/>',
   lasso: '<path d="M10 18c-5 0-7-3-7-7 0-5 5-8 11-8 4 0 7 3 7 7 0 4-4 7-9 7-3 0-5 1-5 3 0 1 1 2 2 2s2-1 2-2-1-2-3-2"/>',
   pen: '<path d="m16 4 4 4-9 9-5 1 1-5zm-3 3 4 4M5 21h14"/>',
+  freePen: '<path d="M2.5 18C6 9 12 23 14 14C15 9 8 11 11 15Q15 19 19 10"/><circle cx="19" cy="6" r="2.5"/><path d="M3 7h4M5 5v4"/>',
   finePen: '<path d="M7 17 5 20l3-2L20 6l-2-2ZM16 6l2 2"/>',
   nib: '<path d="m3 21 4-13 9-3 3 3-3 9-13 4Zm0 0 7-7M14 3l7 7"/><circle cx="11.5" cy="12.5" r="2"/>',
   paintBrush: '<path d="M9 13 18 4a1.4 1.4 0 0 1 2 2l-9 9m0 0c1 2 0 5-7 5 1.4-1 1.4-3.3 2-4.5 1-2 3.5-2.6 5-.5Z"/>',
@@ -181,6 +182,7 @@ const penKinds = {
   marker: { label: '荧光笔', icon: 'highlighter', min: 8, max: 32, step: 2, defaultWidth: 14, opacity: .32 },
   nib: { label: '钢笔', icon: 'nib', min: 1, max: 16, step: 1, defaultWidth: 3, opacity: 1 },
   flat: { label: '油漆刷', icon: 'flatBrush', min: 4, max: 32, step: 2, defaultWidth: 12, opacity: .73 },
+  free: { label: '自由画笔', icon: 'freePen', min: 2, max: 20, step: 1, defaultWidth: 5, opacity: 1 },
 };
 const arrowStyles = {
   line: { label: '无头箭头', spacing: 0, noHead: true },
@@ -4881,7 +4883,13 @@ function chooseWorkbenchValue(value) {
   } catch { /* The current shape still applies for this page. */ }
 }
 
+function penColor() {
+  if (penKind === 'free' && defaultPen) return selectedTheme() === themes.brutalist ? neo.pink : '#f02f38';
+  return workbenchChoices.pen;
+}
+
 function workbenchPalette(mode) {
+  const value = mode === 'pen' ? penColor() : workbenchChoices[mode];
   const colors = workbenchGroup(mode === 'pen' ? '笔色' : '染色颜色', 'workbench-colors');
   const theme = selectedTheme();
   let palette = workbenchColors;
@@ -4894,7 +4902,7 @@ function workbenchPalette(mode) {
     ];
   }
   for (const [name, color] of palette) {
-    const swatch = workbenchButton('', color, workbenchChoices[mode], chooseWorkbenchValue);
+    const swatch = workbenchButton('', color, value, chooseWorkbenchValue);
     swatch.className = 'workbench-swatch';
     swatch.setAttribute('aria-label', name);
     swatch.title = name;
@@ -4906,7 +4914,6 @@ function workbenchPalette(mode) {
   const customLabel = document.createElement('label');
   customLabel.className = 'workbench-custom';
   customLabel.title = '自定义颜色';
-  const value = workbenchChoices[mode];
   customLabel.classList.toggle('chosen', Boolean(value) && !palette.some(([, color]) => color === value));
   const custom = document.createElement('input');
   custom.type = 'color';
@@ -4938,7 +4945,7 @@ function renderStrokeWidth(mode) {
   less.setAttribute('aria-label', '减小粗细');
   more.setAttribute('aria-label', '增大粗细');
   const sample = document.createElement('i');
-  sample.style.background = arrow ? (selectedTheme() === themes.brutalist ? neo.ink : arrowInk) : workbenchChoices.pen;
+  sample.style.background = arrow ? (selectedTheme() === themes.brutalist ? neo.ink : arrowInk) : penColor();
   sample.style.opacity = arrow ? 1 : penOpacity(penKind, workbenchChoices.pen);
   const size = document.createElement('output');
   size.setAttribute('aria-live', 'polite');
@@ -4947,6 +4954,10 @@ function renderStrokeWidth(mode) {
     const width = clamp((arrow ? arrowWidth : penWidths[penKind]) + delta, min, max);
     if (arrow) arrowWidth = width;
     else penWidths[penKind] = width;
+    if (!arrow && penKind === 'free') {
+      const tip = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28"><circle cx="14" cy="14" r="${width / 2 + 1}" fill="${penColor()}" stroke="white" stroke-width="2"/></svg>`;
+      freePenLayer.style.setProperty('--pen-cursor', `url("data:image/svg+xml,${encodeURIComponent(tip)}") 14 14, crosshair`);
+    }
     if (!arrow && delta && liveStroke?.stroke.kind === 'nib') {
       liveStroke.stroke.width = width;
       draw();
@@ -4973,6 +4984,7 @@ function renderStrokeWidth(mode) {
 function renderWorkbenchPanel() {
   const mode = workbenchMode;
   const active = activeWorkbenchMode();
+  setFreePenActive(active === 'pen' && penKind === 'free');
   if (active) board.dataset.workbench = active;
   else delete board.dataset.workbench;
   workbenchPanel.hidden = !mode || mode === 'text';
@@ -4989,11 +5001,18 @@ function renderWorkbenchPanel() {
       option.innerHTML = icon(glyph);
       option.setAttribute('aria-label', label);
       option.title = kind === 'nib' ? '钢笔 · 拖动画直线，逐点画折线，回车或右键完成。点击线段修改长度和角度' : label;
+      if (kind === 'free') option.title = '自由画笔 · 移动光标留下短暂笔迹，按住左键拖动画布';
       if (kind === 'flat') option.classList.add('workbench-flat-brush');
       kinds.append(option);
     }
     renderStrokeWidth(mode);
     workbenchPalette(mode);
+    if (active && penKind === 'free') {
+      const hint = document.createElement('div');
+      hint.className = 'free-pen-hint';
+      hint.textContent = '移动留痕，按住左键拖动画布';
+      workbenchPanel.append(hint);
+    }
   } else if (mode === 'arrow') {
     const styles = workbenchGroup('箭头线型', 'workbench-arrow-styles');
     for (const [style, { label, dots, headSteps, noHead }] of Object.entries(arrowStyles)) {
@@ -5296,7 +5315,7 @@ workbenchTools.addEventListener('click', event => {
 
 function validStroke(stroke) {
   return stroke &&
-    (Object.hasOwn(penKinds, stroke.kind) ||
+    ((stroke.kind !== 'free' && Object.hasOwn(penKinds, stroke.kind)) ||
       (stroke.kind === 'arrow' && Object.hasOwn(arrowStyles, stroke.style) && stroke.points?.length === 2)) && cssInk(stroke.color) &&
     Number.isFinite(stroke.width) && stroke.width > 0 && stroke.width <= 32 &&
     Array.isArray(stroke.points) && stroke.points.length > 0 && stroke.points.length <= 16000 &&
@@ -5778,6 +5797,71 @@ function undoNibPoint() {
   focusBoard();
 }
 
+// Presentation ink lives only on this overlay, never in the map or undo history.
+const freePenLayer = $('free-pen-layer');
+const trailLifetime = 1200;
+let trailFrame = 0, trailBreak = true;
+const trailPoints = [];
+
+function setFreePenActive(active) {
+  if (active === !freePenLayer.hidden) return;
+  freePenLayer.hidden = !active;
+  if (!active) {
+    cancelAnimationFrame(trailFrame);
+    trailFrame = 0;
+    trailPoints.length = 0;
+    trailBreak = true;
+    freePenLayer.width = 0;
+  }
+}
+
+function drawPenTrail(now) {
+  trailFrame = 0;
+  let expired = 0;
+  while (expired < trailPoints.length && now - trailPoints[expired].time >= trailLifetime) expired++;
+  if (expired) trailPoints.splice(0, expired);
+  const { width, height, ratio } = viewport;
+  if (freePenLayer.width !== ink.width || freePenLayer.height !== ink.height) {
+    freePenLayer.width = ink.width;
+    freePenLayer.height = ink.height;
+  }
+  const pen = freePenLayer.getContext('2d');
+  pen.setTransform(ratio, 0, 0, ratio, 0, 0);
+  pen.clearRect(0, 0, width, height);
+  if (!trailPoints.length) return;
+
+  // Anchor the fading trail to the map, keeping the tip width in screen pixels.
+  pen.lineCap = 'round';
+  let previous;
+  for (const point of trailPoints) {
+    const life = clamp(1 - (now - point.time) / trailLifetime, 0, 1);
+    const x = view.x + point.x * view.scale, y = view.y + point.y * view.scale;
+    pen.globalAlpha = life * life;
+    pen.lineWidth = point.width * (.35 + .65 * life);
+    pen.strokeStyle = point.color;
+    pen.beginPath();
+    if (previous && !point.start) pen.moveTo(previous.x, previous.y);
+    else pen.moveTo(x, y);
+    pen.lineTo(x, y);
+    pen.stroke();
+    previous = { x, y };
+  }
+  trailFrame = requestAnimationFrame(drawPenTrail);
+}
+
+function breakPenTrail() { trailBreak = true; }
+freePenLayer.addEventListener('pointerleave', breakPenTrail);
+freePenLayer.addEventListener('wheel', breakPenTrail, { passive: true });
+freePenLayer.addEventListener('pointermove', event => {
+  if (event.buttons || drag || !event.isPrimary) return;
+  const time = performance.now();
+  const last = trailPoints.at(-1);
+  const start = trailBreak || !last || time - last.time > 120;
+  trailPoints.push({ ...worldPoint(event), time, start, color: penColor(), width: penWidths.free });
+  trailBreak = false;
+  if (!trailFrame) trailFrame = requestAnimationFrame(drawPenTrail);
+});
+
 function startStroke(event, hit) {
   cameraMotion = null;
   strokeBlocksClick = true;
@@ -5885,7 +5969,7 @@ function toggleSelection(id) {
 }
 
 board.addEventListener('click', event => {
-  if (preventClick || strokeBlocksClick) return;
+  if (preventClick || strokeBlocksClick || event.target === freePenLayer) return;
   const mode = activeWorkbenchMode();
   if (event.target.closest(controls)) return;
   const id = pointerNodeId(event);
@@ -6453,8 +6537,10 @@ function drawResizeFrame(paintAngles = false) {
   board.classList.toggle('resizing-attachment', Boolean(activeAttachment && resize));
   if (activeAttachment) {
     const scale = attachment ? (attachment.right - attachment.left) / item.width : 1;
-    item.element.dataset.resizeCorner = grip.corner;
-    item.element.style.setProperty('--attachment-marker-size', 4 / (view.scale * scale) + 'px');
+    if (item.node.content?.code) {
+      item.element.dataset.resizeCorner = grip.corner;
+      item.element.style.setProperty('--attachment-marker-size', 4 / (view.scale * scale) + 'px');
+    }
     board.dataset.attachmentResizeSide = grip.side;
   } else delete board.dataset.attachmentResizeSide;
   const nib = visible && isNib(item.node);
@@ -6632,6 +6718,16 @@ board.addEventListener('pointerdown', event => {
     return;
   }
   if (branchLink || drag || edgeDrag || liveStroke) return;
+  if (event.target === freePenLayer) {
+    // Use the board pan gesture even when the pointer is over a card.
+    event.preventDefault();
+    focusBoard();
+    breakPenTrail();
+    cameraMotion = null;
+    drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY,
+      x: view.x, y: view.y, scale: view.scale, moved: false };
+    return;
+  }
   const mode = activeWorkbenchMode();
   if (edit?.type === 'box' && event.target === nodes.get(edit.id)?.element) {
     event.preventDefault();
@@ -6640,7 +6736,7 @@ board.addEventListener('pointerdown', event => {
     preventClick = true;
     return;
   }
-  const drawingTool = mode === 'pen';
+  const drawingTool = mode === 'pen' && penKind !== 'free';
   const selectingStroke = drawingTool && (event.ctrlKey || event.metaKey);
   const id = pointerNodeId(event);
   if ((!mode || (drawingTool && penKind === 'nib')) && event.button === 0 &&
