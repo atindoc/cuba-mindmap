@@ -930,14 +930,10 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
 .board .media-frame:has(> img) {
   filter: drop-shadow(0 1px .5px #fff8e6b8) drop-shadow(0 1.5px 1px #392a2060) drop-shadow(1px 4px 4px #281d1845) !important;
 }
-/* Keep the entire image visible, including transparent logos and thin edges. */
-.map-node.media:where(.attachment-selected, .pulled-photo):where(:has(.media-frame > img))::after {
-  content: ''; position: absolute; pointer-events: none;
-  inset: calc(-4px * var(--photo-tools-scale, 1));
-  border: 1px solid var(--attachment-border, var(--canvas-ink, var(--ink)));
-  border-radius: 5px;
+/* Follow the frame's outer edge and radius independently of the crop tool zoom. */
+.board .map-node.media:is(.attachment-selected, .pulled-photo) .media-frame:has(> img) {
+  box-shadow: 0 0 0 1px var(--attachment-border, var(--canvas-ink, var(--ink)));
 }
-.map-node.media.round-media::after { border-radius: 50%; }
 /* A picture that was round where it came from stays round on the canvas:
    square frame, clipped circle, image cropped to fill instead of letterboxed. */
 .map-node.round-media .media-frame { border-radius: 50%; background-size: cover; }
