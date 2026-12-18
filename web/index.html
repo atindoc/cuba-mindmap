@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#fdfbf6">
   <title>Cuba</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=7ab0de2b17de">
+  <link rel="stylesheet" href="./style.css?v=9c1e8666ce74">
   <link rel="stylesheet" href="./theme/scenes.css">
   <script src="./theme/presets.js" defer></script>
   <script src="./theme/custom.js" defer></script>
@@ -14,7 +14,7 @@
   <script src="./theme/cosmos.js" defer></script>
   <script src="./theme/atlas.js" defer></script>
   <script src="./vendor/hls.light.min.js" defer></script>
-  <script src="./app.js?v=1ef00fee3dd9" defer></script>
+  <script src="./app.js?v=bc7a3d8fabb4" defer></script>
 </head>
 <body>
   <main id="board" class="board" aria-label="Cuba 思维导图" tabindex="0">
@@ -111,6 +111,7 @@
       <details id="menu" class="menu">
         <summary id="main-menu-trigger" class="icon-button" aria-label="编辑工具" title="编辑工具" data-icon="more"></summary>
         <div class="menu-items" role="group" aria-label="画布操作">
+          <button id="open-atlas" aria-haspopup="dialog"><span data-icon="atlas"></span>Map</button>
           <button id="selection-menu" aria-expanded="false" aria-controls="selection-choices"><span data-icon="select"></span>框选</button>
           <div id="selection-choices" hidden><button id="select-box" aria-pressed="false"><span data-icon="select"></span>框选</button><button id="select-lasso" aria-pressed="false"><span data-icon="lasso"></span>套索</button></div>
           <button id="organize"><span data-icon="tidy"></span>一键整理</button>
@@ -196,6 +197,10 @@
     </div>
   </section>
 
+  <dialog id="atlas" aria-label="Map" tabindex="-1">
+    <div id="atlas-plane"><svg id="atlas-lines" width="1" height="1"></svg></div>
+    <p id="atlas-empty">框选或套索选中内容<br>按 <kbd>M</kbd> 添加地图节点</p>
+  </dialog>
   <dialog id="import-dialog" aria-labelledby="import-heading">
     <form method="dialog" class="dialog-heading">
       <h1 id="import-heading">导入为新脑图</h1>

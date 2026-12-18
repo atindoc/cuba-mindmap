@@ -3,6 +3,7 @@
    不要改 dist/、desktop.py 等本地版文件。build-web.py 只同步 icon.svg、
    theme/ 和 vendor/ 这些共享静态资源，不会覆盖本文件。 */
 const icons = {
+  atlas: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/>',
   bullets: '<path d="M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1"/>',
   numbers: '<path d="M10 7h11M10 17h11M3 5l2-1v6M3 15c0-2 4-2 4 0l-4 5h4"/>',
   textBox: '<path d="M5 7V4h14v3M12 4v16m-4 0h8"/>',
@@ -148,6 +149,7 @@ const keys = {
   importProject: { label: '导入项目', bind: 'Ctrl+O' },
   save: { label: '导出当前脑图', bind: 'Ctrl+S' },
   openFolder: { label: '打开脑图保存文件夹', bind: 'Ctrl+Shift+O' },
+  atlas: { label: 'Map', bind: 'M' },
   organize: { label: '一键整理', bind: 'I' },
   fold: { label: '折叠／展开子节点', bind: 'Q' },
   zen: { label: 'Zen mode', bind: 'Z' },
@@ -249,6 +251,7 @@ function load() {
     if (saved?.maps?.length) {
       for (const project of saved.maps) {
         for (const node of project.nodes ?? []) normalizeSavedNode(node);
+        if (saved.atlases) saved.atlases[project.id] = normalizeAtlas(saved.atlases[project.id]);
         normalizePackEdges(project);
         normalizeStrokes(project);
       }
@@ -276,6 +279,26 @@ function resetEdgePorts(edge) {
   delete edge.endOffset;
   delete edge.endCorner;
   delete edge.routeGuide;
+}
+
+function normalizeAtlas(graph) {
+  if (!graph) return;
+  if (!Array.isArray(graph.places) || !Array.isArray(graph.links)) {
+    return;
+  }
+  const ids = new Set();
+  graph.places = graph.places.filter(place => {
+    if (!place?.region || typeof place.id !== 'string' || ids.has(place.id) ||
+        typeof place.label !== 'string' || !Array.isArray(place.ids)) return false;
+    const { x, y, width, height } = place.region;
+    if (![x, y, width, height, place.x, place.y].every(Number.isFinite)) return false;
+    if (!(place.width >= 76 && place.width <= 900)) delete place.width;
+    if (!(place.height >= 76 && place.height <= 500)) delete place.height;
+    ids.add(place.id);
+    return true;
+  });
+  graph.links = graph.links.filter(pair => Array.isArray(pair) && pair.length === 2 && pair.every(id => ids.has(id)));
+  return graph;
 }
 
 function normalizePackEdges(project) {
@@ -321,8 +344,12 @@ let displayedCode = null;
 let activeTag = null;
 let selectionTarget = null;
 const multiple = new Set();
+let selectionPaths = [];
+let mappedSelection = null;
 function clearMultiple() {
   multiple.clear();
+  selectionPaths = [];
+  mappedSelection = null;
   selectionTarget = null;
 }
 let selectionMode = false;
@@ -419,8 +446,16 @@ function persist(record = true) {
   if (record && current.maps !== historyBaseline.maps) recordHistory(historyBaseline);
   historyBaseline = current;
   historyButtons();
+  saveWorkspace(current.maps);
+}
+
+function saveWorkspace(serializedMaps) {
   try {
-    localStorage.setItem(STORAGE, JSON.stringify({ ...workspace, maps: JSON.parse(current.maps) }));
+    const maps = JSON.parse(serializedMaps);
+    // Keep deleted projects' atlases available for undo only in memory.
+    const atlases = Object.fromEntries(maps.filter(item => workspace.atlases?.[item.id])
+      .map(item => [item.id, workspace.atlases[item.id]]));
+    localStorage.setItem(STORAGE, JSON.stringify({ ...workspace, maps, atlases }));
     $('status').hidden = true;
   } catch {
     $('status').textContent = '本机保存失败';
@@ -2667,8 +2702,9 @@ function draw() {
     else if (x === a) drawAlignmentGuide(x, Math.min(y, b) - pad, x, Math.max(y, b) + pad, theme);
   }
   if (liveStroke?.stroke.kind === 'nib' && liveStroke.project === map) drawNib(theme);
-  const selectionOutline = drag?.box ?? drag?.points;
-  if (selectionOutline?.length > 1) {
+  const outlines = drag?.lasso ? [...drag.paths, drag.box ?? drag.points] : selectionPaths;
+  for (const selectionOutline of outlines) {
+    if ((!multiple.size && !drag?.lasso) || !selectionOutline || selectionOutline.length < 2) continue;
     ctx.beginPath();
     selectionOutline.forEach((point, index) => index ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y));
     ctx.closePath();
@@ -6163,6 +6199,8 @@ function isEmptyDraft(id) {
 }
 
 function toggleSelection(id) {
+  selectionPaths = [];
+  mappedSelection = null;
   selectionTarget = null;
   if (!multiple.size && selected && selected !== id) multiple.add(selected);
   if (multiple.has(id)) multiple.delete(id);
@@ -7044,12 +7082,14 @@ board.addEventListener('pointerdown', event => {
   // An unselected text box still receives clicks, but a drag pans from the camera origin.
   const node = isTextBox(hit) && id !== selected && !multiple.has(id) ? null : hit;
   const areaSelection = event.button === 0 && !groupMove && (selectionMode || (!id && (event.ctrlKey || event.metaKey)));
+  const freshArea = areaSelection && mappedSelection === selectionPaths;
   drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY, node, x: node?.x ?? view.x, y: node?.y ?? view.y,
     scale: view.scale, moved: false, target: null,
     owner: photoOwner(node), draftTitle,
-    groupMove, lasso: areaSelection,
+    groupMove, lasso: areaSelection, paths: freshArea ? [] : selectionPaths,
+    previousArea: freshArea ? { paths: selectionPaths, ids: [...multiple] } : null,
     points: areaSelection && selectionTool === 'lasso' ? [worldPoint(event)] : null,
-    base: new Set(multiple) };
+    base: new Set(freshArea ? [] : multiple) };
   if (node && selectedTheme() === themes.brutalist) draw();
 });
 
@@ -7236,6 +7276,11 @@ function moveDrag(event) {
     const node = drag.node;
     const cursor = worldPoint(event);
     let moveX = dx / drag.scale, moveY = dy / drag.scale;
+    if (drag.groupMove && drag.paths.length) {
+      const mapped = mappedSelection === selectionPaths;
+      selectionPaths = drag.paths.map(path => path.map(point => ({ x: point.x + moveX, y: point.y + moveY })));
+      if (mapped) mappedSelection = selectionPaths;
+    }
     for (const position of drag.positions.values()) {
       const lift = drag.owner && !drag.groupMove && position.node === node;
       position.node.x = lift ? cursor.x : position.x + moveX;
@@ -7339,7 +7384,15 @@ function endDrag(event, cancel = false) {
     render();
     return;
   }
-  const { node, moved, lasso, base, positions, groupMove, pan, draftTitle } = drag;
+  const { node, moved, lasso, base, positions, groupMove, pan, draftTitle, paths } = drag;
+  if (lasso && moved && !cancel) {
+    selectionPaths = multiple.size > base.size ? [...paths, drag.box ?? drag.points] : paths;
+  }
+  if (groupMove && cancel) {
+    if (mappedSelection === selectionPaths) mappedSelection = paths;
+    selectionPaths = paths;
+  }
+  const previousArea = drag.previousArea;
   const target = event.type === 'pointerup' ? drag.target : null;
   drag = null;
   if (!moved) {
@@ -7349,7 +7402,9 @@ function endDrag(event, cancel = false) {
   board.classList.remove('grabbing');
   if (lasso && cancel) {
     clearMultiple();
-    for (const id of base) multiple.add(id);
+    for (const id of previousArea?.ids ?? base) multiple.add(id);
+    selectionPaths = previousArea?.paths ?? paths;
+    if (previousArea) mappedSelection = selectionPaths;
   }
   preventClick = true;
   setTimeout(() => { preventClick = false; }, 0);
@@ -7444,6 +7499,7 @@ function shortcut(event) {
 function keyFor(action) {
   if (action === 'paste') return keys.paste.bind;
   if (onlineEdition && action === 'source') return '';
+  if (action === 'atlas' && workspace.shortcuts.atlas === undefined && Object.values(workspace.shortcuts).includes('M')) return '';
   // Keep existing custom bindings when introducing the default B shortcut.
   if (action === 'workbench' && workspace.shortcuts.workbench === undefined &&
       Object.keys(keys).some(name => name !== 'source' && workspace.shortcuts[name] === keys.workbench.bind)) return '';
@@ -7452,7 +7508,7 @@ function keyFor(action) {
 
 const keyGroups = [
   { title: '项目', actions: ['newMap', 'importProject', 'save', 'openFolder'] },
-  { title: '画布', actions: ['organize', 'fold', 'zen', 'workbench', 'sticky', 'branchLeft', 'branchRight', 'lasso'] },
+  { title: '画布', actions: ['atlas', 'organize', 'fold', 'zen', 'workbench', 'sticky', 'branchLeft', 'branchRight', 'lasso'] },
   { title: '节点', actions: ['edit', 'child', 'childLeft', 'childRight', 'toCode', 'parent', 'source', 'comment', 'search', 'findNode'] },
   { title: '编辑', actions: ['selectAll', 'copy', 'cut', 'paste', 'remove'] },
 ];
@@ -7724,6 +7780,7 @@ const actions = {
     }
     syncSearchBar(true);
   },
+  atlas: openAtlas,
   lasso: () => activateSelection('lasso', true),
   sticky() {
     if (editArrowLabel()) return;
@@ -7941,7 +7998,7 @@ document.addEventListener('keydown', event => {
     render();
     return;
   }
-  if (drag?.moved || (event.repeat && [keyFor('fold'), keyFor('zen')].includes(combination))) return;
+  if (drag?.moved || (event.repeat && [keyFor('fold'), keyFor('zen'), keyFor('atlas')].includes(combination))) return;
   if (event.key === '?' && !event.ctrlKey && !event.metaKey) {
     event.preventDefault();
     drawShortcuts();
@@ -8268,6 +8325,323 @@ function renderProjects() {
   remove.prepend(symbol);
   slot.append(remove);
 }
+// The atlas has its own coordinate system. Only a visit changes the board camera.
+const atlas = $('atlas');
+const atlasPlane = $('atlas-plane');
+const atlasLines = $('atlas-lines');
+const atlasCards = new Map();
+let atlasView, atlasDrag, atlasCurrent, atlasGraph;
+let atlasHistory;
+
+// Atlas edits never enter the board undo stack or run board normalization.
+function saveAtlas() {
+  const snapshot = JSON.stringify(atlasGraph);
+  if (snapshot === atlasHistory.current) return;
+  atlasHistory.undo.push(atlasHistory.current);
+  if (atlasHistory.undo.length > 80) atlasHistory.undo.shift();
+  atlasHistory.redo.length = 0;
+  atlasHistory.current = snapshot;
+  storeAtlas();
+}
+function storeAtlas() {
+  (workspace.atlases ??= {})[map.id] = atlasGraph;
+  saveWorkspace(projectState().maps);
+}
+
+function atlasRegion(ids) {
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const id of ids) {
+    const item = nodes.get(id);
+    if (!item) continue;
+    const { x, y } = item.node;
+    left = Math.min(left, x - item.width / 2);
+    right = Math.max(right, x + item.width / 2);
+    top = Math.min(top, y - item.height / 2);
+    bottom = Math.max(bottom, y + item.height / 2 + captionSpace(item.node));
+  }
+  if (left !== Infinity) return { x: (left + right) / 2, y: (top + bottom) / 2, width: right - left, height: bottom - top };
+}
+
+function openAtlas() {
+  if (drag || edgeDrag || liveStroke || cropEdit || edit || commentDraft) return;
+  atlasGraph = workspace.atlases?.[map.id] ?? { places: [], links: [] };
+  if (atlasHistory?.project !== map.id) {
+    atlasHistory = { project: map.id, undo: [], redo: [], current: JSON.stringify(atlasGraph) };
+  }
+  closeMenus();
+  setSelectionMode(false);
+  let added;
+  const ids = [...multiple];
+  const region = selectionPaths.length && mappedSelection !== selectionPaths ? atlasRegion(ids) : null;
+  if (region) {
+    mappedSelection = selectionPaths;
+    const { places } = atlasGraph;
+    // Fill vacant slots without rearranging manually positioned places.
+    let x, y, slot = 0;
+    do {
+      x = Math.floor(slot / 3) * 344 + (slot % 3 === 1 ? 66 : 0);
+      y = slot++ % 3 * 120;
+    } while (places.some(place => Math.abs(place.x - x) < (place.width || 320) / 2 + 172 &&
+      Math.abs(place.y - y) < (place.height || 84) / 2 + 56));
+    added = { id: uid(), ids, region, x, y, label: '' };
+    places.push(added);
+  }
+  atlasCurrent = atlasDrag = null;
+  atlas.showModal();
+  renderAtlas();
+  if (added) editPlace(added);
+}
+$('open-atlas').addEventListener('click', openAtlas);
+
+function closeAtlas() {
+  if (atlasDrag) return;
+  atlas.querySelector('input')?.blur();
+  atlas.close();
+  atlasCards.clear();
+  atlasPlane.replaceChildren(atlasLines);
+  atlasLines.replaceChildren();
+}
+atlas.oncancel = event => {
+  event.preventDefault();
+  closeAtlas();
+};
+
+function transformAtlas() {
+  const { x, y, scale } = atlasView;
+  atlasPlane.style.transform = `translate(${x}px,${y}px) scale(${scale})`;
+}
+function fitAtlas() {
+  const width = atlas.clientWidth, height = atlas.clientHeight;
+  let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+  for (const [place, card] of atlasCards) {
+    left = Math.min(left, place.x - card.offsetWidth / 2);
+    right = Math.max(right, place.x + card.offsetWidth / 2);
+    top = Math.min(top, place.y - card.offsetHeight / 2);
+    bottom = Math.max(bottom, place.y + card.offsetHeight / 2);
+  }
+  if (!atlasCards.size) left = right = top = bottom = 0;
+  const scale = Math.max(.18, Math.min(1, (width - 50) / (right - left || 1), (height - 64) / (bottom - top || 1)));
+  atlasView = { x: (width - (left + right) * scale) / 2, y: (height - (top + bottom) * scale) / 2, scale };
+  transformAtlas();
+}
+new ResizeObserver(() => { if (atlas.open && !atlasDrag && !atlas.querySelector('input')) fitAtlas(); }).observe(atlas);
+
+function visitPlace(place) {
+  atlasCurrent = place;
+  for (const [other, card] of atlasCards) card.classList.toggle('current', place === other);
+  drawAtlasLinks();
+  // Follow moved content, retaining the original destination even after deletion.
+  const region = atlasRegion(place.ids) ?? place.region;
+  const portrait = matchMedia('(max-width: 700px)').matches;
+  const width = viewport.width - (portrait ? 0 : atlas.offsetWidth + 16);
+  const height = viewport.height - (portrait ? atlas.offsetHeight + 16 : 0);
+  const scale = clamp(Math.min((width - 64) / region.width, (height - 90) / region.height), .02, 1.5);
+  moveCamera(width / 2 - region.x * scale, height / 2 - region.y * scale, 360, scale);
+}
+
+function editPlace(place) {
+  const card = atlasCards.get(place);
+  const label = card.firstElementChild;
+  const input = document.createElement('input');
+  input.setAttribute('aria-label', 'Map 关键词');
+  input.maxLength = 120;
+  input.value = place.label;
+  function centerEditor() {
+    const scale = Math.min(1, (atlas.clientWidth - 36) / card.offsetWidth);
+    atlasView = { x: atlas.clientWidth / 2 - place.x * scale, y: atlas.clientHeight / 2 - place.y * scale, scale };
+    transformAtlas();
+  }
+  input.oninput = () => {
+    label.textContent = input.value;
+    centerEditor();
+  };
+  input.onblur = () => {
+    place.label = label.textContent = input.value.trim();
+    card.setAttribute('aria-label', place.label || '未命名地点');
+    input.remove();
+    saveAtlas();
+    fitAtlas();
+  };
+  input.onkeydown = event => {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Escape' || event.key === 'Enter') {
+      event.preventDefault();
+      if (event.key === 'Escape') input.value = place.label;
+      input.blur();
+      card.focus({ preventScroll: true });
+    }
+  };
+  card.append(input);
+  centerEditor();
+  input.focus({ preventScroll: true });
+  input.select();
+}
+
+function positionPlace(place, card) {
+  card.style.left = place.x + 'px';
+  card.style.top = place.y + 'px';
+  card.style.minWidth = (place.width || 76) + 'px';
+  card.style.minHeight = (place.height || 76) + 'px';
+}
+function drawAtlasLinks() {
+  atlasLines.replaceChildren();
+  const places = new Map([...atlasCards.keys()].map(place => [place.id, place]));
+  function line(a, b, link) {
+    if (!a || !b) return;
+    const edge = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    for (const [key, value] of Object.entries({ x1: a.x, y1: a.y, x2: b.x, y2: b.y })) edge.setAttribute(key, value);
+    if (link) {
+      edge.classList.toggle('active', link.includes(atlasCurrent?.id));
+      const hit = edge.cloneNode();
+      hit.classList.add('hit');
+      hit.ondblclick = () => {
+        atlasGraph.links.splice(atlasGraph.links.indexOf(link), 1);
+        saveAtlas();
+        drawAtlasLinks();
+      };
+      atlasLines.append(hit);
+    } else edge.classList.add('pending');
+    atlasLines.append(edge);
+  }
+  for (const link of atlasGraph.links) line(places.get(link[0]), places.get(link[1]), link);
+  if (atlasDrag?.mode === 'link') line(atlasDrag.place, atlasDrag.end);
+}
+
+function renderAtlas() {
+  atlasCards.clear();
+  atlasPlane.replaceChildren(atlasLines);
+  for (const place of atlasGraph.places) {
+    const card = document.createElement('div');
+    card.className = 'atlas-card';
+    card.tabIndex = 0;
+    card.setAttribute('role', 'button');
+    card.title = '点击定位 · 拖动移动 · Enter 编辑 · Delete 删除';
+    card.setAttribute('aria-label', place.label || '未命名地点');
+    card.innerHTML = '<span></span><i data-mode="edit" title="编辑关键词">✎</i>' +
+      '<i data-mode="link" title="拖到另一个节点连线，双击线条删除">+</i><i data-mode="resize" title="拉伸节点">↘</i>';
+    card.firstElementChild.textContent = place.label;
+    card.dataset.place = place.id;
+    positionPlace(place, card);
+    atlasPlane.append(card);
+    atlasCards.set(place, card);
+  }
+  $('atlas-empty').hidden = Boolean(atlasCards.size);
+  $('atlas-empty').querySelector('kbd').textContent = keyFor('atlas') || 'Map';
+  drawAtlasLinks();
+  fitAtlas();
+  atlas.focus({ preventScroll: true });
+}
+
+atlas.onpointerdown = event => {
+  if (event.button !== 0 || atlasDrag || event.target.closest('input, .hit')) return;
+  const bounds = atlas.getBoundingClientRect();
+  const outside = event.clientX < bounds.left || event.clientX > bounds.right ||
+    event.clientY < bounds.top || event.clientY > bounds.bottom;
+  const card = event.target.closest('.atlas-card');
+  const place = card && atlasGraph.places.find(item => item.id === card.dataset.place);
+  const mode = outside ? 'outside' : event.target.dataset.mode || (place ? 'move' : 'pan');
+  event.preventDefault();
+  atlas.querySelector('input')?.blur();
+  (card || atlas).focus({ preventScroll: true });
+  atlas.setPointerCapture(event.pointerId);
+  atlasDrag = { id: event.pointerId, mode, place, card, startX: event.clientX, startY: event.clientY,
+    origin: { ...(place || atlasView) }, width: card?.offsetWidth, height: card?.offsetHeight };
+};
+atlas.onpointermove = event => {
+  const d = atlasDrag;
+  if (d?.id !== event.pointerId) return;
+  const dx = event.clientX - d.startX, dy = event.clientY - d.startY;
+  if (!d.moved && Math.hypot(dx, dy) < 4) return;
+  d.moved = true;
+  const { scale } = atlasView;
+  if (d.mode === 'pan') {
+    atlasView.x = d.origin.x + dx;
+    atlasView.y = d.origin.y + dy;
+    transformAtlas();
+  } else if (d.mode === 'link') {
+    const rect = atlasPlane.getBoundingClientRect();
+    d.end = { x: (event.clientX - rect.left) / scale, y: (event.clientY - rect.top) / scale };
+    drawAtlasLinks();
+  } else if (d.mode === 'resize') {
+    d.place.width = clamp(d.width + 2 * dx / scale, 76, 900);
+    d.place.height = clamp(d.height + 2 * dy / scale, 76, 500);
+    positionPlace(d.place, d.card);
+  } else if (d.mode === 'move') {
+    d.place.x = d.origin.x + dx / scale;
+    d.place.y = d.origin.y + dy / scale;
+    positionPlace(d.place, d.card);
+    drawAtlasLinks();
+  }
+};
+atlas.onpointerup = atlas.onpointercancel = event => {
+  const d = atlasDrag;
+  if (d?.id !== event.pointerId) return;
+  atlasDrag = null;
+  if (event.type === 'pointercancel') {
+    if (d.place) Object.assign(d.place, d.origin, { width: d.origin.width, height: d.origin.height });
+    renderAtlas();
+    return;
+  }
+  if (d.mode === 'outside') return closeAtlas();
+  if (!d.moved) {
+    if (d.mode === 'pan') closeAtlas();
+    if (d.mode === 'edit') editPlace(d.place);
+    if (d.mode === 'move') visitPlace(d.place);
+    return;
+  }
+  if (d.mode === 'link') {
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('.atlas-card')?.dataset.place;
+    const from = d.place.id;
+    if (target && target !== from && !atlasGraph.links.some(pair => pair.includes(from) && pair.includes(target))) {
+      atlasGraph.links.push([from, target]);
+    }
+    drawAtlasLinks();
+  }
+  if (d.mode !== 'pan') saveAtlas();
+};
+atlas.onwheel = event => {
+  event.preventDefault();
+  if (atlasDrag) return;
+  const rect = atlas.getBoundingClientRect();
+  const x = event.clientX - rect.left, y = event.clientY - rect.top;
+  const scale = clamp(atlasView.scale * Math.exp(-event.deltaY * .002), .08, 3);
+  const ratio = scale / atlasView.scale;
+  atlasView = { x: x + (atlasView.x - x) * ratio, y: y + (atlasView.y - y) * ratio, scale };
+  transformAtlas();
+};
+atlas.onkeydown = event => {
+  event.stopPropagation();
+  if (event.isComposing || event.target.matches('input') || atlasDrag) return;
+  const key = shortcut(event);
+  const place = atlasGraph.places.find(item => item.id === event.target.dataset.place);
+  if (key && key === keyFor('atlas')) {
+    event.preventDefault();
+    if (!event.repeat) closeAtlas();
+  } else if (place && ['Delete', 'Backspace', keyFor('remove')].includes(key)) {
+    event.preventDefault();
+    atlasGraph.places.splice(atlasGraph.places.indexOf(place), 1);
+    atlasGraph.links = atlasGraph.links.filter(pair => !pair.includes(place.id));
+    saveAtlas();
+    renderAtlas();
+  } else if (place && ['Enter', 'F2', 'Space'].includes(key)) {
+    event.preventDefault();
+    if (key === 'Space') visitPlace(place);
+    else editPlace(place);
+  } else if (['Ctrl+Z', 'Meta+Z', 'Ctrl+Shift+Z', 'Meta+Shift+Z', 'Ctrl+Y'].includes(key)) {
+    event.preventDefault();
+    const redo = key.includes('Shift') || key.endsWith('+Y');
+    const { undo, redo: future, current } = atlasHistory;
+    const previous = (redo ? future : undo).pop();
+    if (!previous) return;
+    (redo ? undo : future).push(current);
+    atlasGraph = JSON.parse(previous);
+    atlasHistory.current = previous;
+    atlasCurrent = null;
+    storeAtlas();
+    renderAtlas();
+  }
+};
+
 function setSelectionMode(enabled) {
   if (enabled && workbenchMode) setWorkbenchMode('');
   selectionMode = enabled;
@@ -8838,6 +9212,8 @@ function exportProject(extension) {
   const project = structuredClone(map);
   delete project.groupId;
   const snapshot = { maps: [project], current: project.id, shortcuts: structuredClone(workspace.shortcuts) };
+  const graph = workspace.atlases?.[project.id];
+  if (graph) snapshot.atlases = { [project.id]: structuredClone(graph) };
   return writeArchive(snapshot, fileName(map.title, extension), currentCamera());
 }
 
@@ -9273,7 +9649,9 @@ $('workspace-file').addEventListener('change', async event => {
     if (!importDialog.open) return;
     const first = incoming.find(project => project.id === archive.workspace.current) ?? incoming[0];
     for (const project of incoming) {
+      const graph = normalizeAtlas(archive.workspace.atlases?.[project.id]);
       project.id = uid();
+      if (graph) (workspace.atlases ??= {})[project.id] = graph;
       delete project.groupId;
       for (const node of project.nodes) {
         if (node.media?.id) node.media.id = assets.get(node.media.id);
