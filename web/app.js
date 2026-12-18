@@ -9373,7 +9373,13 @@ function largeTextFrame(item) {
     item.height >= viewport.height * 0.25;
 }
 
+function needsReadingZoom(fontSize) {
+  return view.scale < 0.4 && fontSize * view.scale < 11;
+}
+
 function focusNewNode(item) {
+  const fontSize = parseFloat(getComputedStyle(item.element).fontSize) * (item.labelScale ?? 1);
+  if (!needsReadingZoom(fontSize)) return;
   let frame;
   for (const { item: box } of boxLayout) {
     if (largeTextFrame(box) && containsTextBox(box, item) &&
@@ -9388,7 +9394,7 @@ function focusClickedTextBox(node) {
   if (!item) return;
   const size = clamp(Number(textOptions(node).size) || 20, 12, 72);
   const large = largeTextFrame(item);
-  if (!large && (view.scale >= 0.4 || size * view.scale >= 11)) return;
+  if (!large && !needsReadingZoom(size)) return;
   const compact = isTextFrame(node) && item.height <= 28 + 3 * size && item.width <= viewport.width * 0.35;
   const fit = frameFocusScale(item, compact ? 0.225 : 0.78);
   const scale = large ? fit : Math.min(fit, editingScale, 20 / size);
