@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#fdfbf6">
   <title>Cuba</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=dfc22be05617">
+  <link rel="stylesheet" href="./style.css?v=e083e9b50f55">
   <link rel="stylesheet" href="./theme/scenes.css">
   <script src="./theme/presets.js" defer></script>
   <script src="./theme/custom.js" defer></script>
@@ -14,7 +14,7 @@
   <script src="./theme/cosmos.js" defer></script>
   <script src="./theme/atlas.js" defer></script>
   <script src="./vendor/hls.light.min.js" defer></script>
-  <script src="./app.js?v=961b14e28dd7" defer></script>
+  <script src="./app.js?v=ba45bea8d204" defer></script>
 </head>
 <body>
   <main id="board" class="board" aria-label="Cuba 思维导图" tabindex="0">
@@ -200,10 +200,13 @@
   <section id="atlas" aria-label="Map" hidden>
     <div class="atlas-bar">
       <div id="atlas-tabs" role="tablist" aria-label="地图标签页"></div>
-      <button id="atlas-add" title="新建地图" aria-label="新建地图" data-icon="plus"></button>
-      <label class="atlas-list" title="切换或重新打开地图">
-        <select id="atlas-list" aria-label="全部地图"></select>
-      </label>
+      <details id="atlas-menu">
+        <summary aria-label="全部地图" title="全部地图"></summary>
+        <div class="atlas-options">
+          <div id="atlas-list"></div>
+          <button id="atlas-add"><span data-icon="plus"></span>新建地图</button>
+        </div>
+      </details>
     </div>
     <div id="atlas-scroll" role="tabpanel" tabindex="0" aria-label="地图内容">
       <div id="atlas-sheet">

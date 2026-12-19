@@ -1383,12 +1383,12 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
   & #text-format svg { stroke-width: 2.4; }
   & #text-format [data-format="question"] { color: #000; background: var(--neo-orange); }
 }
+/* Continue the same screen-resolution desktop behind the search panel. */
+body[data-theme="macintosh"], #board[data-theme="macintosh"] .theme-scene {
+  background: repeating-conic-gradient(var(--theme-grid) 0 25%, transparent 0 50%) 0 0 / 2px 2px var(--theme-paper);
+}
 #board[data-theme="macintosh"] {
   --text-focus: var(--ink);
-  /* Keep the desktop pattern at screen resolution as the map zooms. */
-  & .theme-scene {
-    background: repeating-conic-gradient(var(--theme-grid) 0 25%, transparent 0 50%) 0 0 / 2px 2px;
-  }
   & .text-box:not(.borderless)::before { border-width: 1px; }
   & #text-format [data-format="question"]:not(:hover, [aria-pressed="true"]) { color: var(--ink); }
 }
@@ -1554,6 +1554,7 @@ body[data-theme]:is([data-theme="brutalist"], [data-theme="macintosh"]) {
   }
 }
 body[data-theme="macintosh"] {
+  & #sidebar #search-form { background: transparent; }
   & #search-form #search { background: white; border: var(--ui-border); box-shadow: var(--ui-shadow); }
   & #workbench #workbench-toggle { background: transparent; box-shadow: none; }
   & :is(#theme-options, #menu, #management, #workbench-tools, #workbench-panel)
@@ -1853,11 +1854,26 @@ body[data-theme="graffiti"] #atlas { --sheet: #fff5d9; --tab-strip: #ffdf98; --g
 .atlas-tab input { width: 100%; min-width: 0; padding: 5px 0; border: none; }
 #atlas .atlas-tab .icon-button { color: inherit; width: 21px; height: 21px; padding: 4px; }
 .atlas-tab svg { width: 13px; height: 13px; }
-#atlas .atlas-bar button:hover, .atlas-list:hover { background-color: #0001; border-radius: 5px; }
-#atlas-add, .atlas-list { flex: none; width: 28px; height: 28px; position: relative; display: grid; place-items: center; margin-bottom: 4px; }
-.atlas-list::before { content: ""; width: 7px; height: 7px; border: solid; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
-.atlas-list select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
-.atlas-list:focus-within { outline: 2px solid; }
+#atlas .atlas-bar button:hover, #atlas-menu summary:hover, #atlas-menu[open] summary { background-color: #0001; border-radius: 5px; }
+#atlas-menu summary {
+  cursor: pointer; width: 28px; height: 28px; display: grid; place-items: center;
+  margin-bottom: 4px; list-style: none;
+}
+#atlas-menu summary::-webkit-details-marker { display: none; }
+#atlas-menu summary::before { content: ""; width: 7px; height: 7px; border: solid; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+.atlas-options {
+  position: absolute; z-index: 3; top: 42px; right: 8px; min-width: 155px; max-width: calc(100% - 16px);
+  background: var(--ui-face, var(--sheet)); padding: 5px; border: var(--ui-border, 1px solid var(--rim));
+  border-radius: 6px; box-shadow: var(--ui-shadow, 0 3px 12px #0002);
+}
+#atlas-list { overflow-y: auto; max-height: min(45dvh, 320px, 100dvh - 112px); }
+.atlas-options button { display: block; padding: 7px 10px; width: 100%; text-align: left; overflow-wrap: anywhere; }
+#atlas-list [aria-current="true"] { background: var(--tab-strip); border-radius: 5px; }
+#atlas-add { display: flex; gap: 6px; align-items: center; margin-top: 4px; border-top: 1px solid var(--rim); }
+#atlas-add svg { width: 15px; height: 15px; }
+@media (max-width: 760px) {
+  #atlas-list { max-height: calc(42dvh - 110px); }
+}
 #atlas-scroll {
   overflow: hidden auto; flex: 1; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-gutter: stable;
   background: radial-gradient(circle, var(--grid) .75px, transparent 1px) center top / 20px 20px;

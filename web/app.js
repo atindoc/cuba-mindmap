@@ -8394,7 +8394,7 @@ function renderProjects() {
 }
 // Each project owns a book of vertical maps. Only a visit changes the board camera.
 const atlas = $('atlas'), atlasScroll = $('atlas-scroll'), atlasSheet = $('atlas-sheet');
-const atlasPlane = $('atlas-plane'), atlasLines = $('atlas-lines');
+const atlasPlane = $('atlas-plane'), atlasLines = $('atlas-lines'), atlasMenu = $('atlas-menu');
 const atlasCards = new Map(), atlasOffsets = new WeakMap();
 const atlasWidth = 600;
 let atlasBook, atlasGraph, atlasHistory, atlasDrag, atlasCurrent, atlasEdge, atlasDraft;
@@ -8472,6 +8472,7 @@ function closeAtlas() {
   if (atlasDrag) return;
   atlas.querySelector('textarea, input')?.blur();
   atlasOffsets.set(atlasGraph, atlasScroll.scrollTop);
+  atlasMenu.open = false;
   atlas.hidden = true;
   atlasOwnsTools = false;
   document.body.classList.remove('atlas-open');
@@ -8490,7 +8491,9 @@ function drawAtlasTabs() {
   const openTabs = atlasBook.tabs.filter(tab => !tab.closed);
   for (const tab of atlasBook.tabs) {
     const current = tab === atlasGraph;
-    list.add(new Option((tab.closed ? '重新打开 · ' : '') + tab.title, tab.id, false, current));
+    const option = actionButton((tab.closed ? '重新打开 · ' : '') + tab.title, () => showAtlasTab(tab));
+    option.setAttribute('aria-current', String(current));
+    list.append(option);
     if (tab.closed) continue;
     const group = document.createElement('div');
     group.className = 'atlas-tab';
@@ -8532,7 +8535,7 @@ function drawAtlasTabs() {
 // Let a pending region follow a tab switch until the user names it or
 // attaches it to an existing node. Don't save a blank node on the old tab.
 atlas.querySelector('.atlas-bar').addEventListener('pointerdown', event => {
-  if (atlasDraft?.regions.length && event.target.closest('button')) event.preventDefault();
+  if (atlasDraft?.regions.length && event.target.closest('button, summary')) event.preventDefault();
 });
 
 function takeAtlasDraft() {
@@ -8546,6 +8549,7 @@ function takeAtlasDraft() {
 }
 
 function showAtlasTab(tab, created = false) {
+  atlasMenu.open = false;
   const pending = atlasDraft?.regions.length ? takeAtlasDraft() : null;
   if (atlasGraph && atlasGraph !== tab) atlasOffsets.set(atlasGraph, atlasScroll.scrollTop);
   atlasGraph = tab;
@@ -8562,7 +8566,12 @@ $('atlas-add').onclick = () => {
   atlasBook.tabs.push(tab);
   showAtlasTab(tab, true);
 };
-$('atlas-list').onchange = event => showAtlasTab(atlasBook.tabs.find(tab => tab.id === event.target.value));
+document.addEventListener('pointerdown', event => {
+  if (atlasMenu.open && !atlasMenu.contains(event.target)) atlasMenu.open = false;
+}, true);
+atlasMenu.addEventListener('focusout', event => {
+  if (event.relatedTarget && !atlasMenu.contains(event.relatedTarget)) atlasMenu.open = false;
+});
 $('atlas-tabs').onwheel = event => {
   if (event.deltaY) {
     event.preventDefault();
@@ -9043,12 +9052,18 @@ atlasScroll.oncontextmenu = event => {
 
 atlas.onkeydown = event => {
   event.stopPropagation();
+  if (event.key === 'Escape' && atlasMenu.open) {
+    event.preventDefault();
+    atlasMenu.open = false;
+    if (!atlasDraft) atlasMenu.querySelector('summary').focus();
+    return;
+  }
   if (event.isComposing || event.target.closest('textarea,input') || atlasDrag) return;
   const key = shortcut(event);
   if (!key) return;
   if (key === keyFor('atlas')) {
     if (!event.repeat) openAtlas();
-  } else if (event.target.matches('select')) return;
+  } else if (atlasMenu.contains(event.target)) return;
   else if (key === keyFor('workbench')) toggleWorkbench();
   else if (key === keyFor('sticky')) setWorkbenchOpen(true, 'text');
   else if (key === 'Escape') {
