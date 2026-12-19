@@ -1825,28 +1825,40 @@ body.atlas-open #sidebar { display: none; }
   --rim: color-mix(in srgb, var(--ink) 27%, transparent);
   position: fixed; z-index: 9; inset: 0 0 0 auto; width: var(--atlas-width);
   display: flex; flex-direction: column; color: var(--ink); background: var(--sheet);
-  border: 1px solid var(--rim); border-right: 0; border-radius: 10px 10px 0 10px;
+  --atlas-radius: 10px;
+  --atlas-edge: var(--rim);
+  padding: 1px 0 1px 1px; border-radius: var(--atlas-radius) var(--atlas-radius) 0 var(--atlas-radius);
   box-shadow: -3px 3px 12px #17273b0d;
   font: 600 14px/1.32 var(--theme-font, system-ui); overflow: hidden; user-select: none;
 }
+/* Stroke all corners at equal thickness, then hide only the straight right edge. */
+#atlas .atlas-bar::after {
+  content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+  border: 1px solid var(--atlas-edge);
+  border-radius: var(--atlas-radius) var(--atlas-radius) 0 var(--atlas-radius);
+  clip-path: polygon(0 0, 100% 0, 100% var(--atlas-radius), calc(100% - 2px) var(--atlas-radius),
+    calc(100% - 2px) calc(100% - 1px), 100% calc(100% - 1px), 100% 100%, 0 100%);
+}
 /* Small survey ticks run along the outer edges of the sheet. */
 #atlas::before, #atlas::after {
-  content: ""; position: absolute; inset: 0 0 auto; height: 5px; z-index: 2;
+  content: ""; position: absolute; inset: 1px 0 auto 1px; height: 5px; z-index: 2;
+  clip-path: inset(0 var(--atlas-radius));
   background: repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 80px),
     repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 16px) top / 100% 2px no-repeat;
   opacity: .21; pointer-events: none;
 }
-#atlas::after { inset: auto 0 0; transform: scaleY(-1); }
+#atlas::after { inset: auto 0 1px 1px; transform: scaleY(-1); }
 body[data-theme="brutalist"] #atlas { --sheet: #f4f3ed; --tab-strip: #f2db67; --current-text: #000; --grid: #514e3924; }
 body[data-theme="macintosh"] #atlas {
   --theme-paper: #cecece; --theme-grid: #bababa;
-  --sheet: var(--theme-paper); --tab-strip: #bababa; border-color: #818181;
+  --sheet: var(--theme-paper); --tab-strip: #bababa; --atlas-edge: #818181;
 }
 body[data-theme="metro"] #atlas { --sheet: #e0e8ef; --tab-strip: #c6d7e6; --current: #2873af; }
 body[data-theme="graffiti"] #atlas { --sheet: #ede6d5; --tab-strip: #e9cd96; --grid: #7655342b; --current: #cc3d63; }
 @media (max-width: 760px) {
   body.atlas-open #board { height: 58dvh; }
-  #atlas { inset: 58dvh 0 0; width: auto; border-left: 0; }
+  #atlas { inset: 58dvh 0 0; width: auto; padding-left: 0; }
+  #atlas .atlas-bar::after { border-left-color: transparent; }
 }
 #atlas .atlas-bar {
   background: var(--tab-strip); display: flex; gap: 3px; align-items: center; padding: 9px 9px 0;
