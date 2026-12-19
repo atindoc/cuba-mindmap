@@ -168,6 +168,7 @@ const keys = {
   branchRight: { label: '分支向右', bind: 'ArrowRight' },
   lasso: { label: '套索', bind: 'L' },
   sticky: { label: '文本框', bind: 'W' },
+  exclamation: { label: '选中节点添加感叹号（！），再按取消', bind: 'Shift+1' },
   toCode: { label: '转换为代码块', bind: String.fromCharCode(96) },
   selectAll: { label: '全选可见节点', bind: 'Ctrl+A' },
   copy: { label: '复制节点', bind: 'Ctrl+C' },
@@ -3629,6 +3630,7 @@ function render() {
         if (item.pageLink && item.pageLink.parentNode !== element) element.append(item.pageLink);
       }
     }
+    syncExclamation(element, node.exclamation);
     positionNode(item, edit?.id === node.id ? edit.text ?? edit.input.value : undefined);
   }
   updateBranchColumns();
@@ -7573,6 +7575,9 @@ function shortcut(event) {
   // While a Chinese IME is composing, some browsers report "Process" or even a
   // committed CJK character instead of the letter. The physical key is still in
   // event.code, so use it for capture and for shortcuts in general.
+  if (raw === '!' || raw === '！') {
+    if (!event.ctrlKey && !event.metaKey && !event.altKey) return 'Shift+1';
+  }
   const missing = !raw || raw === 'Process' || raw === 'Unidentified';
   const nonAscii = raw.length === 1 && raw.charCodeAt(0) > 0x7e;
   if (missing || nonAscii) {
@@ -7588,6 +7593,8 @@ function shortcut(event) {
 function keyFor(action) {
   if (action === 'paste') return keys.paste.bind;
   if (onlineEdition && action === 'source') return '';
+  if (action === 'exclamation' && workspace.shortcuts.exclamation === undefined &&
+      Object.values(workspace.shortcuts).includes(keys.exclamation.bind)) return '';
   if (action === 'atlas' && workspace.shortcuts.atlas === undefined && Object.values(workspace.shortcuts).includes('M')) return '';
   // Keep existing custom bindings when introducing the default B shortcut.
   if (action === 'workbench' && workspace.shortcuts.workbench === undefined &&
@@ -7598,7 +7605,7 @@ function keyFor(action) {
 const keyGroups = [
   { title: '项目', actions: ['newMap', 'importProject', 'save', 'openFolder'] },
   { title: '画布', actions: ['atlas', 'organize', 'fold', 'zen', 'workbench', 'sticky', 'branchLeft', 'branchRight', 'lasso'] },
-  { title: '节点', actions: ['edit', 'child', 'childLeft', 'childRight', 'toCode', 'parent', 'source', 'comment', 'search', 'findNode'] },
+  { title: '节点', actions: ['edit', 'child', 'childLeft', 'childRight', 'exclamation', 'toCode', 'parent', 'source', 'comment', 'search', 'findNode'] },
   { title: '编辑', actions: ['selectAll', 'copy', 'cut', 'paste', 'remove'] },
 ];
 function drawShortcuts() {
@@ -7803,7 +7810,27 @@ function pasteNodes(point) {
   render();
 }
 
+function syncExclamation(element, marked) {
+  const existing = element.querySelector(':scope > .exclamation');
+  if (!marked) {
+    existing?.remove();
+  } else if (!existing) {
+    const mark = document.createElement('i');
+    mark.className = 'exclamation';
+    mark.textContent = '!';
+    mark.setAttribute('aria-hidden', 'true');
+    element.append(mark);
+  }
+}
+
 const actions = {
+  exclamation() {
+    const node = byId(multiple.size === 1 ? [...multiple][0] : selected);
+    if (!node || multiple.size > 1 || activeEdge) return;
+    node.exclamation = !node.exclamation;
+    persist();
+    render();
+  },
   newMap: createMap,
   importProject: openImportOptions,
   selectAll() {
@@ -8106,7 +8133,7 @@ document.addEventListener('keydown', event => {
     render();
     return;
   }
-  if (drag?.moved || (event.repeat && [keyFor('fold'), keyFor('zen'), keyFor('atlas')].includes(combination))) return;
+  if (drag?.moved || (event.repeat && [keyFor('fold'), keyFor('zen'), keyFor('atlas'), keyFor('exclamation')].includes(combination))) return;
   if (event.key === '?' && !event.ctrlKey && !event.metaKey) {
     event.preventDefault();
     drawShortcuts();
@@ -8919,6 +8946,7 @@ function renderAtlas() {
     label.textContent = place.label;
     card.append(document.createElement('canvas'), label);
     updateAreaButtons(place, card);
+    syncExclamation(card, place.exclamation);
     atlasPlane.append(card);
     atlasCards.set(place, card);
   }
@@ -9230,6 +9258,13 @@ atlas.onkeydown = event => {
   } else if (['Ctrl+Z', 'Meta+Z', 'Ctrl+Shift+Z', 'Meta+Shift+Z', 'Ctrl+Y'].includes(key)) {
     replayAtlas(key.includes('Shift') || key.endsWith('+Y'));
   } else if (event.target.closest('button')) return;
+  else if (atlasCurrent && key === keyFor('exclamation')) {
+    if (!event.repeat) {
+      atlasCurrent.exclamation = !atlasCurrent.exclamation;
+      syncExclamation(atlasCards.get(atlasCurrent), atlasCurrent.exclamation);
+      saveAtlas();
+    }
+  }
   else if (atlasCurrent && key === keyFor('comment')) editPlace(atlasCurrent, true);
   else if (atlasCurrent && ['Enter', 'F2'].includes(key)) editPlace(atlasCurrent);
   else if (key === 'Enter' && atlasPlaceAt(event.target)) visitPlace(atlasPlaceAt(event.target));

@@ -1272,8 +1272,12 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
   width: 100%; height: var(--box-lines); font: inherit; transform: none;
   overflow: clip; margin: 0; text-align: inherit;
 }
-#board .map-node.text-box.question::after {
-  content: "?"; position: absolute; top: -22px; right: -15px; pointer-events: none;
+#board .map-node.text-box.question::after { content: "?"; }
+.map-node.question > .exclamation { right: 16px; }
+:is(.map-node, .atlas-card) > .exclamation { right: -9px; z-index: 2; }
+#board .map-node.text-box.question::after,
+.exclamation {
+  position: absolute; top: -22px; right: -15px; pointer-events: none;
   color: #ff591b; font: 1000 44px/1 Arial, sans-serif; transform: rotate(9deg);
   -webkit-text-stroke: 6px white; paint-order: stroke fill; filter: drop-shadow(0 1px 1px #0004);
 }
