@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#fdfbf6">
   <title>Cuba</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=e083e9b50f55">
+  <link rel="stylesheet" href="./style.css?v=d1fc5ead04d1">
   <link rel="stylesheet" href="./theme/scenes.css">
   <script src="./theme/presets.js" defer></script>
   <script src="./theme/custom.js" defer></script>
@@ -14,7 +14,7 @@
   <script src="./theme/cosmos.js" defer></script>
   <script src="./theme/atlas.js" defer></script>
   <script src="./vendor/hls.light.min.js" defer></script>
-  <script src="./app.js?v=659c0aa70a51" defer></script>
+  <script src="./app.js?v=c7492e053c75" defer></script>
 </head>
 <body>
   <main id="board" class="board" aria-label="Cuba 思维导图" tabindex="0">
@@ -204,7 +204,10 @@
         <summary aria-label="全部地图" title="全部地图"></summary>
         <div class="atlas-options">
           <div id="atlas-list"></div>
-          <button id="atlas-add"><span data-icon="plus"></span>新建地图</button>
+          <div class="atlas-actions">
+            <button id="atlas-add" aria-label="New"><span data-icon="plus"></span>New</button>
+            <button id="atlas-exit"><span data-icon="exit"></span>Exit</button>
+          </div>
         </div>
       </details>
     </div>
