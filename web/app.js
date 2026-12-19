@@ -8810,6 +8810,10 @@ function updateAreaButtons(place, card) {
   card.append(row);
 }
 
+function atlasShape(place) {
+  return Object.hasOwn(workbenchShapes, place.shape) ? place.shape : place.text ? 'rect' : 'ellipse';
+}
+
 function paintAtlasCard(place, card) {
   const canvas = card.querySelector('canvas');
   const w = card.offsetWidth, h = card.offsetHeight;
@@ -8824,7 +8828,7 @@ function paintAtlasCard(place, card) {
   pen.scale(ratio, ratio);
   const theme = selectedTheme(), neoTheme = theme === themes.brutalist;
   const active = place === atlasCurrent;
-  const shape = Object.hasOwn(workbenchShapes, place.shape) ? place.shape : place.text ? 'rect' : 'ellipse';
+  const shape = atlasShape(place);
   const color = cssInk(place.color) || (place.text ? '#fffdf1' : theme.fill[card.dataset.index % theme.fill.length]);
   // Choose the badge from the resting fill so selecting the card doesn't change it.
   if (neoTheme) {
@@ -8914,8 +8918,10 @@ function atlasBoundary(place, toward) {
   if (!card) return place;
   const dx = toward.x - place.x, dy = toward.y - place.y;
   const w = card.offsetWidth / 2, h = card.offsetHeight / 2;
-  const factor = place.text || (place.shape && place.shape !== 'ellipse')
-    ? Math.max(Math.abs(dx / w), Math.abs(dy / h)) : Math.hypot(dx / w, dy / h);
+  // Match the inset radii used by outlineNode on the card canvas.
+  const factor = atlasShape(place) === 'ellipse'
+    ? Math.hypot(dx / Math.max(2, w - 2), dy / Math.max(2, h - nodeOutlineInsetY))
+    : Math.max(Math.abs(dx / w), Math.abs(dy / h));
   const t = 1 / Math.max(1, factor);
   return { x: place.x + dx * t, y: place.y + dy * t };
 }
