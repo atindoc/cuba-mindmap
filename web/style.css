@@ -1384,7 +1384,8 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
   & #text-format [data-format="question"] { color: #000; background: var(--neo-orange); }
 }
 /* Continue the same screen-resolution desktop behind the search panel. */
-body[data-theme="macintosh"], #board[data-theme="macintosh"] .theme-scene {
+body[data-theme="macintosh"], #board[data-theme="macintosh"] .theme-scene,
+body[data-theme="macintosh"] #atlas-scroll {
   background: repeating-conic-gradient(var(--theme-grid) 0 25%, transparent 0 50%) 0 0 / 2px 2px var(--theme-paper);
 }
 #board[data-theme="macintosh"] {
@@ -1812,7 +1813,7 @@ button[aria-busy="true"]::before {
   }
 }
 
-/* Map shares the right column with search. Its sheet scrolls in one direction. */
+/* Map shares the right column with search. Its sheet pans at a fixed scale. */
 body { --atlas-width: min(504px, 49vw); }
 body.atlas-open #sidebar { display: none; }
 @media (min-width: 761px) {
@@ -1835,8 +1836,8 @@ body.atlas-open #sidebar { display: none; }
   opacity: .21; pointer-events: none;
 }
 #atlas::after { inset: auto 0 0; transform: scaleY(-1); }
-body[data-theme="brutalist"] #atlas { --sheet: #eeede6; --tab-strip: #f2db67; --current: var(--neo-cyan); --current-text: #000; --grid: #514e3924; }
-body[data-theme="macintosh"] #atlas { --ui-active: #000; --ui-active-text: white; border-color: var(--ink); --sheet: #dedede; --tab-strip: #c9c9c9; --grid: #0000001c; }
+body[data-theme="brutalist"] #atlas { --sheet: #eeede6; --tab-strip: #f2db67; --current: #b395ff; --current-text: #000; --grid: #514e3924; }
+body[data-theme="macintosh"] #atlas { border-color: #818181; --sheet: var(--theme-paper); --tab-strip: #c3c3c3; }
 body[data-theme="metro"] #atlas { --sheet: #e0e8ef; --tab-strip: #c6d7e6; --current: #2873af; }
 body[data-theme="graffiti"] #atlas { --sheet: #ede6d5; --tab-strip: #e9cd96; --grid: #7655342b; --current: #cc3d63; }
 @media (max-width: 760px) {
@@ -1858,9 +1859,8 @@ body[data-theme="graffiti"] #atlas { --sheet: #ede6d5; --tab-strip: #e9cd96; --g
 }
 #atlas .atlas-tab .icon-button { color: inherit; width: 21px; height: 21px; padding: 4px; }
 .atlas-tab svg { width: 13px; height: 13px; }
-#atlas .atlas-bar button:is(:hover, :focus-visible), #atlas-menu summary:hover, #atlas-menu[open] summary,
-#atlas .atlas-areas button:is(:hover, :focus-visible) {
-  background: var(--ui-active, var(--menu-hover)); color: var(--ui-active-text, var(--ink));
+#atlas .atlas-areas button:not([aria-pressed="true"]):hover {
+  background: color-mix(in srgb, var(--current) 18%, var(--sheet));
 }
 #atlas-menu summary {
   cursor: pointer; width: 28px; height: 28px; display: grid; place-items: center;
@@ -1870,18 +1870,16 @@ body[data-theme="graffiti"] #atlas { --sheet: #ede6d5; --tab-strip: #e9cd96; --g
 #atlas-menu summary::before { content: ""; width: 7px; height: 7px; border: solid; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
 .atlas-options {
   position: absolute; z-index: 3; top: 42px; right: 8px; min-width: 168px; max-width: calc(100% - 16px);
-  background: var(--ui-face, var(--sheet)); padding: 5px; border: var(--ui-border, 1px solid var(--rim));
-  border-radius: 6px; box-shadow: var(--ui-shadow, 0 3px 12px #0002);
+  background: var(--sheet); padding: 5px; border: 1px solid var(--rim);
+  border-radius: 6px; box-shadow: 0 3px 12px #0002;
 }
 #atlas-list { overflow-y: auto; max-height: min(45dvh, 320px, 100dvh - 112px); }
-.atlas-options button { display: block; padding: 7px 10px; width: 100%; text-align: left; overflow-wrap: anywhere; }
-#atlas-list [aria-current="true"] { background: var(--current); color: var(--current-text, white); }
+.atlas-options button { border-radius: 4px; display: block; padding: 7px 10px; width: 100%; text-align: left; overflow-wrap: anywhere; }
+#atlas-list [aria-current="true"] { background: var(--tab-strip); }
+.atlas-options button:hover { background: color-mix(in srgb, var(--ink) 9%, var(--sheet)); }
 .atlas-actions { display: grid; grid-template-columns: 1fr 1fr; margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--rim); }
 .atlas-actions button { display: flex; gap: 4px; align-items: center; justify-content: center; }
 .atlas-actions svg { width: 15px; height: 15px; }
-body:is([data-theme="brutalist"], [data-theme="macintosh"]) .atlas-options {
-  border-radius: 0; font-family: var(--theme-font); font-weight: var(--ui-weight);
-}
 @media (max-width: 760px) {
   #atlas-list { max-height: calc(42dvh - 110px); }
 }

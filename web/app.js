@@ -334,8 +334,9 @@ function normalizeAtlas(book) {
       .filter(link => valid(link?.from) && valid(link?.to));
     return true;
   });
-  if (!book.tabs.length) return;
-  if (!tabIds.has(book.current)) book.current = book.tabs[0].id;
+  if (!book.tabs.some(tab => tab.id === book.current && !tab.closed)) {
+    book.current = book.tabs.find(tab => !tab.closed)?.id ?? null;
+  }
   return book;
 }
 
@@ -7009,6 +7010,15 @@ board.addEventListener('pointerdown', event => {
     return;
   }
   if (branchLink || drag || edgeDrag || liveStroke) return;
+  if (atlasKey && event.button === 0 && !event.target.closest(controls)) {
+    event.preventDefault();
+    focusBoard();
+    atlasKey.used = true;
+    drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY, scale: view.scale,
+      node: null, lasso: true, mapBox: true, base: new Set(), paths: [],
+      previousArea: { paths: selectionPaths, ids: [...multiple], mappedSelection } };
+    return;
+  }
   const mode = activeWorkbenchMode();
   if (edit?.type === 'box' && event.target === nodes.get(edit.id)?.element) {
     event.preventDefault();
@@ -7446,7 +7456,7 @@ function endDrag(event, cancel = false) {
     render();
     return;
   }
-  const { node, moved, lasso, base, positions, groupMove, pan, draftTitle, paths } = drag;
+  const { node, moved, lasso, mapBox, base, positions, groupMove, pan, draftTitle, paths } = drag;
   if (lasso && moved && !cancel) {
     selectionPaths = multiple.size > base.size ? [...paths, drag.box ?? drag.points] : paths;
   }
@@ -7506,6 +7516,7 @@ function endDrag(event, cancel = false) {
     if (Math.hypot(dx, dy) > 2) moveCamera(view.x + dx, view.y + dy, 210);
   }
   render();
+  if (mapBox && !cancel && multiple.size) openAtlas();
 }
 window.addEventListener('pointermove', event => {
   if (drag?.id === event.pointerId && (drag.node || drag.resize?.attachment) && event.pointerType === 'mouse' && !(event.buttons & 1)) {
@@ -7593,7 +7604,7 @@ function drawShortcuts() {
       const binding = document.createElement(action === 'paste' ? 'kbd' : 'button');
       term.className = 'shortcut-label';
       term.textContent = action === 'atlas' && keyFor(action)
-        ? 'Map（框选或套索后按 ' + keyFor(action) + ' 创建地图节点）' : keys[action].label;
+        ? `Map（按住 ${keyFor(action)} 框选，或框选 / 套索后按 ${keyFor(action)} 创建地图节点）` : keys[action].label;
       binding.className = 'shortcut-key';
       binding.textContent = capturingKey === action ? '按下快捷键…' : (keyFor(action) || '未设置');
       if (action !== 'paste') {
@@ -7952,7 +7963,7 @@ document.addEventListener('keydown', event => {
   if (!combination) return;
   if (combination === keyFor('atlas') && !event.target.closest('input, textarea, select, [contenteditable]')) {
     event.preventDefault();
-    if (!event.repeat) openAtlas();
+    beginAtlasKey(event);
     return;
   }
   if (combination === keyFor('workbench') && !drag?.moved &&
@@ -8395,13 +8406,13 @@ function renderProjects() {
   remove.prepend(symbol);
   slot.append(remove);
 }
-// Each project owns a book of vertical maps. Only a visit changes the board camera.
+// Each project owns a book of maps. Only a visit changes the board camera.
 const atlas = $('atlas'), atlasScroll = $('atlas-scroll');
 const atlasPlane = $('atlas-plane'), atlasLines = $('atlas-lines'), atlasMenu = $('atlas-menu');
 const atlasCards = new Map(), atlasOffsets = new Map();
 const atlasWidth = 600;
 let atlasBook, atlasGraph, atlasHistory, atlasDrag, atlasCurrent, atlasEdge, atlasDraft;
-let atlasOwnsTools = false, atlasScale = 1, atlasTop = 0;
+let atlasOwnsTools = false, atlasScale = 1, atlasLeft = 0, atlasTop = 0;
 
 function storeAtlas() {
   (workspace.atlases ??= {})[map.id] = atlasBook;
@@ -8445,6 +8456,24 @@ function atlasRegion(ids) {
   if (left !== Infinity) return { x: (left + right) / 2, y: (top + bottom) / 2, width: right - left, height: bottom - top };
 }
 
+// A tap toggles Map. A drag consumes the same key press even if released mid-drag.
+let atlasKey = null;
+function beginAtlasKey(event) {
+  if (!event.repeat && !drag && !atlasDrag && !edit && !commentDraft && !cropEdit) {
+    atlasKey = { code: event.code || event.key, used: false };
+  }
+}
+window.addEventListener('keyup', event => {
+  if (!atlasKey || atlasKey.code !== (event.code || event.key)) return;
+  const { used } = atlasKey;
+  atlasKey = null;
+  if (!used) openAtlas();
+});
+window.addEventListener('blur', () => { atlasKey = null; });
+window.addEventListener('keydown', event => {
+  if (event.repeat && atlasKey && atlasKey.code === (event.code || event.key)) event.preventDefault();
+}, true);
+
 function openAtlas() {
   if (drag || edgeDrag || liveStroke || cropEdit || edit || commentDraft || atlasDrag) return;
   closeMenus();
@@ -8465,6 +8494,7 @@ function openAtlas() {
     showAtlasTab(atlasBook.tabs.find(tab => tab.id === atlasBook.current));
   }
   if (region) {
+    if (!atlasGraph) createAtlasTab();
     mappedSelection = selectionPaths;
     addAtlasPlace(null, { regions: [{ ids, region }] });
   }
@@ -8474,7 +8504,7 @@ $('open-atlas').addEventListener('click', openAtlas);
 function closeAtlas() {
   if (atlasDrag) return;
   atlas.querySelector('textarea, input')?.blur();
-  atlasOffsets.set(atlasGraph.id, atlasTop);
+  if (atlasGraph) atlasOffsets.set(atlasGraph.id, { left: atlasLeft, top: atlasTop });
   atlasMenu.open = false;
   atlas.hidden = true;
   atlasOwnsTools = false;
@@ -8491,14 +8521,16 @@ function drawAtlasTabs() {
   const tabs = $('atlas-tabs'), list = $('atlas-list');
   tabs.replaceChildren();
   list.replaceChildren();
-  const openTabs = atlasBook.tabs.filter(tab => !tab.closed);
   for (const tab of atlasBook.tabs) {
     const option = actionButton((tab.closed ? '重新打开 · ' : '') + tab.title, () => showAtlasTab(tab));
     list.append(option);
     if (tab.closed) continue;
     const group = document.createElement('div');
     group.className = 'atlas-tab';
-    const label = actionButton(tab.title, () => { if (tab !== atlasGraph) showAtlasTab(tab, { keepTabs: true }); });
+    const label = actionButton(tab.title, () => {
+      if (tab !== atlasGraph) showAtlasTab(tab, { keepTabs: true });
+      if (!atlasDraft) label.focus({ preventScroll: true });
+    });
     label.setAttribute('role', 'tab');
     label.setAttribute('aria-description', '双击或按 F2 重命名');
     const rename = () => {
@@ -8524,15 +8556,22 @@ function drawAtlasTabs() {
     };
     label.ondblclick = rename;
     label.onkeydown = event => {
-      if (event.key === 'F2') {
+      if (!event.isComposing && [keyFor('remove'), 'Delete'].includes(shortcut(event))) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat && confirm('删除地图「' + tab.title + '」？原画布内容会保留。')) {
+          atlasBook.tabs.splice(atlasBook.tabs.indexOf(tab), 1);
+          showAtlasTab(tab === atlasGraph ? atlasBook.tabs.find(t => !t.closed) : atlasGraph, { record: true });
+        }
+      } else if (event.key === 'F2') {
         event.preventDefault();
         rename();
       }
     };
     group.append(label);
-    if (openTabs.length > 1) group.append(actionButton('关闭标签页', () => {
+    group.append(actionButton('关闭标签页', () => {
       tab.closed = true;
-      showAtlasTab(tab === atlasGraph ? openTabs.find(item => item !== tab) : atlasGraph);
+      showAtlasTab(tab === atlasGraph ? atlasBook.tabs.find(item => !item.closed) : atlasGraph);
     }, 'close'));
     tabs.append(group);
   }
@@ -8567,30 +8606,38 @@ function takeAtlasDraft() {
   return draft;
 }
 
-function showAtlasTab(tab, { created = false, keepTabs = false } = {}) {
+function showAtlasTab(tab, { record = false, keepTabs = false } = {}) {
   atlasMenu.open = false;
   const pending = atlasDraft?.regions.length ? takeAtlasDraft() : null;
-  if (atlasGraph && atlasGraph !== tab) atlasOffsets.set(atlasGraph.id, atlasTop);
+  if (atlasGraph && atlasGraph !== tab) atlasOffsets.set(atlasGraph.id, { left: atlasLeft, top: atlasTop });
   atlasGraph = tab;
-  atlasBook.current = tab.id;
-  delete tab.closed;
-  saveAtlas(created);
+  atlasBook.current = tab?.id ?? null;
+  if (tab) delete tab.closed;
+  saveAtlas(record);
   if (!keepTabs) drawAtlasTabs();
   markAtlasTab();
-  atlasTop = atlasOffsets.get(tab.id) ?? 0;
+  ({ left: atlasLeft, top: atlasTop } = atlasOffsets.get(tab?.id) ?? { left: 0, top: 0 });
   renderAtlas();
+  if (!tab) {
+    if (pending) mappedSelection = null;
+    return;
+  }
   if (!atlasOffsets.has(tab.id) && tab.places.length &&
-      !tab.places.some(p => p.y >= 0 && p.y * atlasScale <= atlasScroll.clientHeight)) {
-    panAtlas(tab.places[0].y - atlasScroll.clientHeight / (2 * atlasScale));
+      !tab.places.some(p => p.x >= 0 && p.x <= atlasWidth && p.y >= 0 && p.y * atlasScale <= atlasScroll.clientHeight)) {
+    panAtlas(tab.places[0].x - atlasWidth / 2, tab.places[0].y - atlasScroll.clientHeight / (2 * atlasScale));
   }
   if (pending) addAtlasPlace(null, { label: pending.label, regions: pending.regions });
 }
 $('atlas-exit').onclick = closeAtlas;
-$('atlas-add').onclick = () => {
-  const tab = newAtlasTab(atlasBook.tabs.length + 1);
+$('atlas-add').onclick = createAtlasTab;
+function createAtlasTab() {
+  const names = new Set(atlasBook.tabs.map(tab => tab.title));
+  let index = atlasBook.tabs.length + 1;
+  while (names.has('Map ' + index)) index++;
+  const tab = newAtlasTab(index);
   atlasBook.tabs.push(tab);
-  showAtlasTab(tab, { created: true });
-};
+  showAtlasTab(tab, { record: true });
+}
 document.addEventListener('pointerdown', event => {
   if (atlasMenu.open && !atlasMenu.contains(event.target)) atlasMenu.open = false;
 }, true);
@@ -8604,26 +8651,30 @@ $('atlas-tabs').onwheel = event => {
   }
 };
 
-// Vertical camera in map units. Moving the sheet never changes nodes or link endpoints.
-function panAtlas(top) {
+// The viewport moves independently of the node and link coordinates.
+function panAtlas(left, top) {
+  atlasLeft = left;
   atlasTop = top;
-  const y = -top * atlasScale;
-  atlasPlane.style.transform = 'translateY(' + y + 'px) scale(' + atlasScale + ')';
-  atlasScroll.style.backgroundPositionY = (y % 20) + 'px';
+  const x = -left * atlasScale, y = -top * atlasScale;
+  atlasPlane.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + atlasScale + ')';
+  atlasScroll.style.backgroundPosition = (x % 20) + 'px ' + (y % 20) + 'px';
 }
 
 function revealAtlasElement(element) {
   const rect = element.getBoundingClientRect(), bounds = atlasScroll.getBoundingClientRect();
-  const delta = rect.top < bounds.top ? rect.top - bounds.top : Math.max(0, rect.bottom - bounds.bottom);
-  if (delta) panAtlas(atlasTop + delta / atlasScale);
+  const dx = rect.left < bounds.left ? rect.left - bounds.left : Math.max(0, rect.right - bounds.right);
+  const dy = rect.top < bounds.top ? rect.top - bounds.top : Math.max(0, rect.bottom - bounds.bottom);
+  if (dx || dy) panAtlas(atlasLeft + dx / atlasScale, atlasTop + dy / atlasScale);
 }
 
 atlasScroll.addEventListener('wheel', event => {
-  if (event.target.closest('textarea') && !event.ctrlKey) return;
+  if (event.target.closest('textarea') && !event.ctrlKey && !event.metaKey) return;
   event.preventDefault();
-  if (event.ctrlKey || event.metaKey || atlasDrag) return;
+  if (!atlasGraph || event.ctrlKey || event.metaKey || atlasDrag) return;
   const unit = event.deltaMode === 1 ? 20 : event.deltaMode === 2 ? atlasScroll.clientHeight : 1;
-  panAtlas(atlasTop + event.deltaY * unit / atlasScale);
+  const horizontal = event.shiftKey && !event.deltaX;
+  const dx = horizontal ? event.deltaY : event.deltaX, dy = horizontal ? 0 : event.deltaY;
+  panAtlas(atlasLeft + dx * unit / atlasScale, atlasTop + dy * unit / atlasScale);
 }, { passive: false });
 
 function atlasPoint(event) {
@@ -8638,7 +8689,7 @@ function nextAtlasSlot() {
     const offset = Math.ceil(row / 2) * 126 * (row % 2 ? 1 : -1);
     const y = center + offset;
     for (const dx of [0, 146, -146, 219, -219, 73, -73]) {
-      const x = atlasWidth / 2 + dx;
+      const x = atlasLeft + atlasWidth / 2 + dx;
       if (![...atlasCards].some(([p, card]) => Math.abs(p.x - x) < card.offsetWidth / 2 + 70 &&
           Math.abs(p.y - y) < card.offsetHeight / 2 + 65)) return { x, y };
     }
@@ -8646,6 +8697,7 @@ function nextAtlasSlot() {
 }
 
 function addAtlasPlace(point, fields = {}) {
+  if (!atlasGraph) return;
   const place = { id: uid(), label: '', regions: [], ...(point ?? nextAtlasSlot()), ...fields };
   atlasGraph.places.push(place);
   renderAtlas();
@@ -8704,7 +8756,7 @@ function editPlace(place, comment = false) {
   input.focus({ preventScroll: true });
   input.select();
   if (comment) {
-    input.style.left = clamp(place.x, 122, atlasWidth - 122) - place.x + card.offsetWidth / 2 + 'px';
+    input.style.left = clamp(place.x, atlasLeft + 122, atlasLeft + atlasWidth - 122) - place.x + card.offsetWidth / 2 + 'px';
     revealAtlasElement(input);
   }
 }
@@ -8719,12 +8771,16 @@ function selectPlace(place) {
   drawAtlasLinks();
 }
 
-function visitPlace(place, index = place.active ?? 0) {
+function visitPlace(place, index) {
+  const byNumber = index !== undefined;
+  index ??= place.active ?? 0;
   const area = place.regions[index] ?? place.regions[0];
-  selectPlace(place);
+  selectPlace(byNumber ? null : place);
   if (!area) return;
   place.active = place.regions.indexOf(area);
-  updateAreaButtons(place, atlasCards.get(place));
+  const buttons = atlasCards.get(place).querySelectorAll('.atlas-areas button');
+  buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === place.active)));
+  if (byNumber) buttons[place.active].focus({ preventScroll: true });
   clearMultiple();
   selected = activeEdge = clickAnchor = shownComment = pulledPhoto = null;
   render();
@@ -8795,13 +8851,11 @@ function paintAtlasCard(place, card) {
 function layoutAtlas() {
   if (atlas.hidden || !atlasGraph || !atlasScroll.clientWidth) return;
   atlasScale = atlasScroll.clientWidth / atlasWidth;
-  panAtlas(atlasTop);
+  panAtlas(atlasLeft, atlasTop);
   for (const [place, card] of atlasCards) {
     const named = place.label || card.querySelector('.atlas-input')?.value;
     card.style.width = (place.width ?? (place.text ? 200 : named ? 124 : 76)) + 'px';
     card.style.minHeight = (place.height ?? (place.text ? 54 : 76)) + 'px';
-    const w = card.offsetWidth / 2;
-    place.x = clamp(place.x, w + 8, atlasWidth - w - 8);
     card.style.left = place.x + 'px';
     card.style.top = place.y + 'px';
     paintAtlasCard(place, card);
@@ -8814,6 +8868,12 @@ function renderAtlas() {
   atlasCurrent = atlasEdge = atlasDraft = null;
   atlasCards.clear();
   atlasPlane.replaceChildren(atlasLines);
+  if (!atlasGraph) {
+    atlasLines.replaceChildren();
+    panAtlas(0, 0);
+    atlasScroll.focus({ preventScroll: true });
+    return;
+  }
   for (const [index, place] of atlasGraph.places.entries()) {
     const card = document.createElement('div');
     card.className = 'atlas-card';
@@ -8854,6 +8914,7 @@ function atlasBoundary(place, toward) {
 
 function drawAtlasLinks() {
   atlasLines.replaceChildren();
+  if (!atlasGraph) return;
   const links = atlasDrag?.preview ? [...atlasGraph.links, atlasDrag.preview] : atlasGraph.links;
   for (const link of links) {
     const from = atlasEndpoint(link.from), to = atlasEndpoint(link.to);
@@ -8966,7 +9027,7 @@ function atlasResizeAxis(place, point) {
 }
 
 atlasScroll.onpointerdown = event => {
-  if (event.button !== 0 || atlasDrag || event.target.closest('textarea,button,.hit')) return;
+  if (!atlasGraph || event.button !== 0 || atlasDrag || event.target.closest('textarea,button,.hit')) return;
   const place = atlasPlaceAt(event.target);
   const point = atlasPoint(event);
   event.preventDefault();
@@ -8988,7 +9049,8 @@ atlasScroll.onpointerdown = event => {
   const mode = tool === 'arrow' ? 'arrow' : axis ? 'resize' : place ? 'move' : tool === 'text' ? 'text' : 'scroll';
   const card = atlasCards.get(place);
   atlasDrag = { id: event.pointerId, mode, axis, point, place, origin: place && { ...place },
-    width: card?.offsetWidth, height: card?.offsetHeight, top: atlasTop, y: event.clientY };
+    width: card?.offsetWidth, height: card?.offsetHeight,
+    left: atlasLeft, top: atlasTop, x: event.clientX, y: event.clientY };
   if (mode === 'scroll') atlasScroll.style.cursor = 'grabbing';
   atlasScroll.setPointerCapture(event.pointerId);
 };
@@ -9008,7 +9070,7 @@ atlasScroll.onpointermove = event => {
   if (!d.moved && d.place && d.mode !== 'arrow') selectPlace(d.place);
   d.moved = true;
   if (d.mode === 'scroll') {
-    panAtlas(d.top + (d.y - event.clientY) / atlasScale);
+    panAtlas(d.left + (d.x - event.clientX) / atlasScale, d.top + (d.y - event.clientY) / atlasScale);
     return;
   }
   if (d.mode === 'text') {
@@ -9035,8 +9097,9 @@ atlasScroll.onpointermove = event => {
   }
   layoutAtlas();
   const bounds = atlasScroll.getBoundingClientRect();
-  if (event.clientY > bounds.bottom - 25) panAtlas(atlasTop + 12 / atlasScale);
-  if (event.clientY < bounds.top + 25) panAtlas(atlasTop - 12 / atlasScale);
+  const scrollX = event.clientX < bounds.left + 25 ? -12 : event.clientX > bounds.right - 25 ? 12 : 0;
+  const scrollY = event.clientY < bounds.top + 25 ? -12 : event.clientY > bounds.bottom - 25 ? 12 : 0;
+  if (scrollX || scrollY) panAtlas(atlasLeft + scrollX / atlasScale, atlasTop + scrollY / atlasScale);
 };
 
 atlasScroll.onpointerup = atlasScroll.onpointercancel = event => {
@@ -9063,7 +9126,6 @@ atlasScroll.onpointerup = atlasScroll.onpointercancel = event => {
       { text: true, width: d.moved ? width : 200, height });
   } else if (d.moved && mode === 'arrow') {
     const target = atlasPlaceAt(document.elementFromPoint(event.clientX, event.clientY));
-    end.x = clamp(end.x, 6, atlasWidth - 6);
     connectAtlas(place?.id ?? point, target?.id ?? end, true);
     selectPlace(null);
   } else if (d.moved) {
@@ -9101,17 +9163,19 @@ atlas.onkeydown = event => {
   const key = shortcut(event);
   if (!key) return;
   if (key === keyFor('atlas')) {
-    if (!event.repeat) openAtlas();
+    beginAtlasKey(event);
   } else if (atlasMenu.contains(event.target)) return;
-  else if (key === 'Home') panAtlas(0);
-  else if (key === 'PageUp' || key === 'PageDown') panAtlas(atlasTop + (key === 'PageUp' ? -1 : 1) * atlasScroll.clientHeight / atlasScale);
+  else if (key === 'Home') panAtlas(0, 0);
+  else if (key === 'PageUp' || key === 'PageDown') panAtlas(atlasLeft, atlasTop + (key === 'PageUp' ? -1 : 1) * atlasScroll.clientHeight / atlasScale);
   else if (key === keyFor('workbench')) toggleWorkbench();
   else if (key === keyFor('sticky')) setWorkbenchOpen(true, 'text');
   else if (key === 'Escape') {
     setWorkbenchOpen(false);
     selectPlace(null);
-  } else if (['Delete', 'Backspace', keyFor('remove')].includes(key)) removeAtlasSelection();
-  else if (['Ctrl+Z', 'Meta+Z', 'Ctrl+Shift+Z', 'Meta+Shift+Z', 'Ctrl+Y'].includes(key)) {
+  } else if (['Delete', 'Backspace', keyFor('remove')].includes(key)) {
+    if (event.target.closest('.atlas-areas')) selectPlace(atlasPlaceAt(event.target));
+    removeAtlasSelection();
+  } else if (['Ctrl+Z', 'Meta+Z', 'Ctrl+Shift+Z', 'Meta+Shift+Z', 'Ctrl+Y'].includes(key)) {
     replayAtlas(key.includes('Shift') || key.endsWith('+Y'));
   } else if (event.target.closest('button')) return;
   else if (atlasCurrent && key === keyFor('comment')) editPlace(atlasCurrent, true);
