@@ -150,7 +150,7 @@ const keys = {
   importProject: { label: '导入项目', bind: 'Ctrl+O' },
   save: { label: '导出当前脑图', bind: 'Ctrl+S' },
   openFolder: { label: '打开脑图保存文件夹', bind: 'Ctrl+Shift+O' },
-  atlas: { label: 'Map', bind: 'M' },
+  atlas: { label: '打开 / 关闭 Map', bind: 'M' },
   organize: { label: '一键整理', bind: 'I' },
   fold: { label: '折叠／展开子节点', bind: 'Q' },
   zen: { label: 'Zen mode', bind: 'Z' },
@@ -7612,8 +7612,12 @@ function drawShortcuts() {
       const term = document.createElement('span');
       const binding = document.createElement(action === 'paste' ? 'kbd' : 'button');
       term.className = 'shortcut-label';
-      term.textContent = action === 'atlas' && keyFor(action)
-        ? `Map（按住 ${keyFor(action)} 框选，或框选 / 套索后按 ${keyFor(action)} 创建地图节点）` : keys[action].label;
+      term.textContent = keys[action].label;
+      if (action === 'atlas' && keyFor(action)) {
+        const hint = document.createElement('small');
+        hint.textContent = `按住 ${keyFor(action)} 框选，或框选 / 套索后按 ${keyFor(action)} 创建地图节点`;
+        term.append(hint);
+      }
       binding.className = 'shortcut-key';
       binding.textContent = capturingKey === action ? '按下快捷键…' : (keyFor(action) || '未设置');
       if (action !== 'paste') {

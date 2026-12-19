@@ -236,6 +236,7 @@ dialog input, dialog select { width: 100%; min-width: 0; border: 1px solid var(-
   padding: 4px 0; border-bottom: 1px solid #f0e7db;
 }
 .shortcut-row:last-child { border-bottom: 0; }
+.shortcut-label small { display: block; margin-top: 2px; font-size: 12px; opacity: .8; }
 .shortcut-label { font-size: 13.5px; color: #4a3c33; }
 .shortcut-key {
   flex: none; min-width: 78px; padding: 4px 9px; border: 1px solid #e2d7c7; border-radius: 6px;
