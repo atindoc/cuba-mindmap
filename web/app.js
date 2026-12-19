@@ -7141,12 +7141,14 @@ board.addEventListener('pointerdown', event => {
   // An unselected text box still receives clicks, but a drag pans from the camera origin.
   const node = isTextBox(hit) && dragId !== selected && !multiple.has(dragId) ? null : hit;
   const areaSelection = event.button === 0 && !groupMove && (selectionMode || (!id && (event.ctrlKey || event.metaKey)));
-  const freshArea = areaSelection && mappedSelection === selectionPaths;
+  // Ctrl/Cmd starts a selection outside tool mode. Only Shift extends an existing box.
+  const freshArea = areaSelection && (mappedSelection === selectionPaths ||
+    (selectionTool === 'box' && !event.shiftKey));
   drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY, node, x: node?.x ?? view.x, y: node?.y ?? view.y,
     scale: view.scale, moved: false, target: null,
     owner: photoOwner(node), draftTitle,
     groupMove, lasso: areaSelection, paths: freshArea ? [] : selectionPaths,
-    previousArea: freshArea ? { paths: selectionPaths, ids: [...multiple] } : null,
+    previousArea: freshArea ? { paths: selectionPaths, ids: [...multiple], mappedSelection } : null,
     points: areaSelection && selectionTool === 'lasso' ? [worldPoint(event)] : null,
     base: new Set(freshArea ? [] : multiple) };
   if (node && selectedTheme() === themes.brutalist) draw();
@@ -7463,7 +7465,7 @@ function endDrag(event, cancel = false) {
     clearMultiple();
     for (const id of previousArea?.ids ?? base) multiple.add(id);
     selectionPaths = previousArea?.paths ?? paths;
-    if (previousArea) mappedSelection = selectionPaths;
+    if (previousArea) mappedSelection = previousArea.mappedSelection;
   }
   preventClick = true;
   setTimeout(() => { preventClick = false; }, 0);
