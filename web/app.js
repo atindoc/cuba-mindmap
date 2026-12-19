@@ -8565,14 +8565,7 @@ function drawAtlasTabs() {
     };
     label.ondblclick = rename;
     label.onkeydown = event => {
-      if (!event.isComposing && [keyFor('remove'), 'Delete'].includes(shortcut(event))) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (!event.repeat && confirm('删除地图「' + tab.title + '」？原画布内容会保留。')) {
-          atlasBook.tabs.splice(atlasBook.tabs.indexOf(tab), 1);
-          showAtlasTab(tab === atlasGraph ? atlasBook.tabs.find(t => !t.closed) : atlasGraph, { record: true });
-        }
-      } else if (event.key === 'F2') {
+      if (!event.isComposing && event.key === 'F2') {
         event.preventDefault();
         rename();
       }
@@ -8833,6 +8826,12 @@ function paintAtlasCard(place, card) {
   const active = place === atlasCurrent;
   const shape = Object.hasOwn(workbenchShapes, place.shape) ? place.shape : place.text ? 'rect' : 'ellipse';
   const color = cssInk(place.color) || (place.text ? '#fffdf1' : theme.fill[card.dataset.index % theme.fill.length]);
+  // Choose the badge from the resting fill so selecting the card doesn't change it.
+  if (neoTheme) {
+    const [r, g, b] = color.slice(1).match(/../g).map(pair => parseInt(pair, 16));
+    const cyan = Math.min(g, b) - r > 60;
+    card.style.setProperty('--current', cyan ? '#b395ff' : neo.cyan);
+  } else card.style.removeProperty('--current');
   const fill = active && neoTheme ? neo.lime : color;
   card.style.color = darkFill(fill) ? '#fff' : theme.text;
   const outline = extra => outlineNode(shape, w / 2 + 8, h / 2 + 8, w, h, extra, pen);
@@ -8998,7 +8997,18 @@ function styleAtlasSelection(value) {
   return true;
 }
 
-function removeAtlasSelection() {
+function removeAtlasSelection(target) {
+  if (target.closest('.atlas-bar')) return;
+  if (target.closest('.atlas-areas')) {
+    const place = atlasPlaceAt(target);
+    const index = place.active ?? 0;
+    place.regions.splice(index, 1);
+    place.active = Math.min(index, place.regions.length - 1);
+    updateAreaButtons(place, atlasCards.get(place));
+    atlasScroll.focus({ preventScroll: true });
+    saveAtlas();
+    return;
+  }
   if (atlasEdge) return removeAtlasLink(atlasEdge);
   if (!atlasCurrent) return;
   const id = atlasCurrent.id;
@@ -9182,8 +9192,7 @@ atlas.onkeydown = event => {
     setWorkbenchOpen(false);
     selectPlace(null);
   } else if (['Delete', 'Backspace', keyFor('remove')].includes(key)) {
-    if (event.target.closest('.atlas-areas')) selectPlace(atlasPlaceAt(event.target));
-    removeAtlasSelection();
+    if (!event.repeat) removeAtlasSelection(event.target);
   } else if (['Ctrl+Z', 'Meta+Z', 'Ctrl+Shift+Z', 'Meta+Shift+Z', 'Ctrl+Y'].includes(key)) {
     replayAtlas(key.includes('Shift') || key.endsWith('+Y'));
   } else if (event.target.closest('button')) return;

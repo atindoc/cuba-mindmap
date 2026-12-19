@@ -1836,7 +1836,7 @@ body.atlas-open #sidebar { display: none; }
   opacity: .21; pointer-events: none;
 }
 #atlas::after { inset: auto 0 0; transform: scaleY(-1); }
-body[data-theme="brutalist"] #atlas { --sheet: #eeede6; --tab-strip: #f2db67; --current: #b395ff; --current-text: #000; --grid: #514e3924; }
+body[data-theme="brutalist"] #atlas { --sheet: #eeede6; --tab-strip: #f2db67; --current-text: #000; --grid: #514e3924; }
 body[data-theme="macintosh"] #atlas { border-color: #818181; --sheet: var(--theme-paper); --tab-strip: #c3c3c3; }
 body[data-theme="metro"] #atlas { --sheet: #e0e8ef; --tab-strip: #c6d7e6; --current: #2873af; }
 body[data-theme="graffiti"] #atlas { --sheet: #ede6d5; --tab-strip: #e9cd96; --grid: #7655342b; --current: #cc3d63; }
