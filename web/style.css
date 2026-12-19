@@ -493,12 +493,13 @@ body[data-theme="metro"] #management-trigger { background: var(--focus); color: 
 .clip-button { position: absolute; float: none; background: white; }
 @media (prefers-reduced-motion: reduce) { .board { transition: none; } }
 
-#sidebar { width: min(456px, calc(100vw - 82px)); }
+body { --sidebar-width: min(456px, calc(100vw - 82px)); }
+#sidebar { width: var(--sidebar-width); }
 @media (min-width: 940px) {
   body.sidebar-open .board { width: calc(100% - 480px); }
 }
 @media (max-width: 660px) {
-  #sidebar { width: min(420px, calc(100vw - 83px)); }
+  body { --sidebar-width: min(420px, calc(100vw - 83px)); }
 }
 .media-tools { top: auto; bottom: calc(100% + 7px); right: 0; }
 
@@ -872,7 +873,7 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
 .map-search-result { display: block; width: 100%; padding: 8px; text-align: left; border-radius: 5px; }
 .map-search-result:hover { background: var(--menu-hover, #f0e7df); }
 @media (min-width: 940px) {
-  body.sidebar-open .board { width: calc(100% - var(--sidebar-width, 456px) - 56px); }
+  body.sidebar-open .board { width: calc(100% - var(--sidebar-width) - 56px); }
 }
 
 /* Edge and corner zones stay clickable but invisible: the node itself is the
@@ -1811,17 +1812,16 @@ button[aria-busy="true"]::before {
 }
 
 /* Map shares the right column with search. Its sheet scrolls in one direction. */
-body.atlas-open { --atlas-width: clamp(410px, 36vw, 570px); }
-body.sidebar-open #atlas { display: none; }
+body.atlas-open #sidebar { display: none; }
 @media (min-width: 761px) {
-  body.atlas-open:not(.sidebar-open) #board { width: calc(100% - var(--atlas-width) - 12px); }
+  body.atlas-open #board { width: calc(100% - var(--sidebar-width)); }
 }
 #atlas {
   --sheet: #fff; --tab-strip: #e6e8ec; --grid: #77819426; --current: var(--ink);
   --rim: color-mix(in srgb, var(--ink) 27%, transparent);
-  position: fixed; z-index: 9; right: 0; top: 66px; bottom: 16px; width: var(--atlas-width);
+  position: fixed; z-index: 9; inset: 0 0 0 auto; width: var(--sidebar-width);
   display: flex; flex-direction: column; color: var(--ink); background: var(--sheet);
-  border: 1px solid var(--rim); border-right: 0; border-radius: 6px 0 0 6px;
+  border: 1px solid var(--rim); border-right: 0;
   box-shadow: -3px 3px 12px #17273b0d;
   font: 600 14px/1.32 var(--theme-font, system-ui); overflow: hidden; user-select: none;
 }
@@ -1838,7 +1838,8 @@ body[data-theme="macintosh"] #atlas { --sheet: #fffef9; --tab-strip: #eae9e5; --
 body[data-theme="metro"] #atlas { --sheet: #edf5fc; --tab-strip: #cce2f6; --current: #2873af; }
 body[data-theme="graffiti"] #atlas { --sheet: #fff5d9; --tab-strip: #ffdf98; --grid: #865a3040; --current: #cc3d63; }
 @media (max-width: 760px) {
-  #atlas { inset: auto 0 12px 12px; width: auto; height: 42dvh; }
+  body.atlas-open #board { height: 58dvh; }
+  #atlas { inset: 58dvh 0 0; width: auto; border-left: 0; }
 }
 #atlas .atlas-bar {
   background: var(--tab-strip); display: flex; gap: 3px; align-items: center; padding: 9px 9px 0;

@@ -3,7 +3,7 @@
    不要改 dist/、desktop.py 等本地版文件。build-web.py 只同步 icon.svg、
    theme/ 和 vendor/ 这些共享静态资源，不会覆盖本文件。 */
 const icons = {
-  atlas: '<path d="M3 6l6-4 6 4 6-4v16l-6 4-6-4-6 4zM9 2v16m6-12v16"/>',
+  atlas: '<path d="M2.5 21V5L8 2l8 14V5l5.5-3v17L16 22 8 8v10zM8 2v6m8 8v6"/>',
   bullets: '<path d="M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1"/>',
   numbers: '<path d="M10 7h11M10 17h11M3 5l2-1v6M3 15c0-2 4-2 4 0l-4 5h4"/>',
   textBox: '<path d="M5 7V4h14v3M12 4v16m-4 0h8"/>',
@@ -8447,8 +8447,8 @@ function openAtlas() {
   closeMenus();
   const ids = [...multiple];
   const region = selectionPaths.length && mappedSelection !== selectionPaths ? atlasRegion(ids) : null;
-  if (!atlas.hidden && !region && !document.body.classList.contains('sidebar-open')) return closeAtlas();
-  if (panelMode) hideSidebar();
+  if (!atlas.hidden && !region) return closeAtlas();
+  if (panelMode) hideSidebar(false);
   setSelectionMode(false);
   if (atlas.hidden) {
     const first = newAtlasTab(1);
@@ -8670,8 +8670,8 @@ function visitPlace(place, index = place.active ?? 0) {
   const region = atlasRegion(area.ids) ?? area.region;
   const bounds = atlas.getBoundingClientRect();
   const narrow = matchMedia('(max-width: 760px)').matches;
-  const width = narrow ? viewport.width : Math.min(viewport.width, bounds.left - 12);
-  const height = narrow ? bounds.top - 12 : viewport.height;
+  const width = narrow ? viewport.width : bounds.left;
+  const height = narrow ? bounds.top : viewport.height;
   const scale = clamp(Math.min((width - 52) / region.width, (height - 96) / region.height), .02, 1.5);
   moveCamera(width / 2 - region.x * scale, height / 2 - region.y * scale, 360, scale);
 }
@@ -10189,6 +10189,7 @@ let blogSearchSubmit = null;
 let inheritBlog = null;
 
 function syncSearchBar(focus = false) {
+  if (focus && !atlas.hidden) closeAtlas();
   $('sidebar').hidden = document.body.classList.contains('shortcut-mode') && !panelMode && !focus && document.activeElement !== search;
   updateSearchLine();
   const inherit = $('inherit-blog');
@@ -10303,6 +10304,7 @@ function showSidebarPanel(visible) {
 }
 
 function sidebarContent(mode) {
+  if (!atlas.hidden) closeAtlas();
   $('sidebar').hidden = false;
   if (mode !== 'content') sourceNode = null;
   panelMode = mode;
