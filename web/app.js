@@ -966,7 +966,7 @@ function port(item, nx, ny, toward, arrow = false, offset) {
   const theme = selectedTheme();
   const shape = nodePaint(node).shape;
   const card = nodeCanLift(node, shape, theme);
-  const shadow = card && (nx > 0 || ny > 0) ? (item.shadow ?? theme.shadow) * (item.outlineScale ?? 1) : 0;
+  const shadow = card && (shape === 'ellipse' || nx > 0 || ny > 0) ? (item.shadow ?? theme.shadow) * (item.outlineScale ?? 1) : 0;
   const outlined = isShapeableNode(node) && shape !== 'plain' && shape !== 'underline';
   let clearance = card ? shadow : arrow && !outlined ? 4 : 1;
   if (arrow && item.tipRadius && card && shape === 'rect') {
@@ -984,13 +984,22 @@ function port(item, nx, ny, toward, arrow = false, offset) {
     x = node.x + dx * at + nx * clearance;
     y = node.y + dy * at + ny * clearance;
   } else if (!node.media && !node.content?.web && !node.content?.code && shape === 'ellipse') {
-    const rx = width / 2 - 2, ry = height / 2 - 3;
+    const rx = width / 2 - 2, ry = height / 2 - nodeOutlineInsetY;
     const aimX = toward.x - node.x, aimY = toward.y - node.y;
     const angle = Number.isFinite(offset) ? Math.asin(offset) : nx
       ? clamp(Math.atan2(aimY / ry, Math.max(.15, Math.abs(aimX) / rx)), -.51, .51)
       : clamp(Math.atan2(aimX / rx, Math.max(.15, Math.abs(aimY) / ry)), -.49, .49);
-    x = node.x + (nx ? nx * (rx + clearance) * Math.cos(angle) : rx * Math.sin(angle));
-    y = node.y + (ny ? ny * (ry + clearance) * Math.cos(angle) : ry * Math.sin(angle));
+    // Intersect the port axis with both ellipses. The shadow is translated
+    // diagonally, so it can disappear behind the face near the upper right.
+    const along = nx ? rx : ry, across = nx ? ry : rx;
+    const lateral = across * Math.sin(angle);
+    let reach = along * Math.cos(angle);
+    if (shadow) {
+      const t = (lateral - shadow) / across;
+      if (Math.abs(t) <= 1) reach = Math.max(reach, (nx || ny) * shadow + along * Math.sqrt(1 - t * t));
+    }
+    x = node.x + (nx ? nx * reach : lateral);
+    y = node.y + (ny ? ny * reach : lateral);
   } else {
     const inset = node.media || node.content?.web || node.content?.code ? 0 : shape === 'underline' ? 6 : 2;
     x = node.x + nx * (width / 2 - inset + clearance) + (ny ? (offset ?? 0) * (width / 2 - 4) : 0);
