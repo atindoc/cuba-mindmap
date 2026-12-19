@@ -7915,6 +7915,14 @@ document.addEventListener('keydown', event => {
   // has to land in the dialog.
   if ($('key-dialog').open && capturingKey) { applyShortcut(event); return; }
   if (event.isComposing) return;
+  if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
+    if (event.repeat) return;
+    if (!atlas.hidden && !event.target.closest('input, textarea, [contenteditable]')) {
+      event.preventDefault();
+      closeAtlas();
+      return;
+    }
+  }
   if (event.key === 'Escape' && document.body.classList.contains('shortcut-mode') &&
       !document.querySelector('dialog[open]')) {
     event.preventDefault();
@@ -8659,7 +8667,6 @@ function panAtlas(left, top) {
   atlasTop = top;
   const x = -left * atlasScale, y = -top * atlasScale;
   atlasPlane.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + atlasScale + ')';
-  atlasScroll.style.backgroundPosition = (x % 20) + 'px ' + (y % 20) + 'px';
 }
 
 function revealAtlasElement(element) {
@@ -8891,7 +8898,7 @@ function renderAtlas() {
     card.className = 'atlas-card';
     card.dataset.place = place.id;
     card.dataset.index = index;
-    card.tabIndex = 0;
+    card.tabIndex = -1;
     card.setAttribute('role', 'button');
     card.setAttribute('aria-pressed', 'false');
     card.title = place.comment || '';
@@ -9116,11 +9123,15 @@ atlasScroll.onpointermove = event => {
   if (d.mode === 'move') {
     d.place.x = d.origin.x + dx;
     d.place.y = d.origin.y + dy;
+    const card = atlasCards.get(d.place);
+    card.style.left = d.place.x + 'px';
+    card.style.top = d.place.y + 'px';
+    drawAtlasLinks();
   } else {
     if (d.axis !== 'ns') d.place.width = clamp(d.width + Math.sign(d.point.x - d.origin.x) * 2 * dx, 44, 572);
     if (d.axis !== 'ew') d.place.height = clamp(d.height + Math.sign(d.point.y - d.origin.y) * 2 * dy, 32, 900);
+    layoutAtlas();
   }
-  layoutAtlas();
   const bounds = atlasScroll.getBoundingClientRect();
   const scrollX = event.clientX < bounds.left + 25 ? -12 : event.clientX > bounds.right - 25 ? 12 : 0;
   const scrollY = event.clientY < bounds.top + 25 ? -12 : event.clientY > bounds.bottom - 25 ? 12 : 0;
@@ -9176,28 +9187,34 @@ atlasScroll.oncontextmenu = event => {
   editPlace(place, true);
 };
 
+function cycleAtlasNode(target, reverse) {
+  const places = atlasGraph.places;
+  const index = places.indexOf(atlasCurrent ?? atlasPlaceAt(target));
+  const next = index < 0 ? (reverse ? places.length - 1 : 0)
+    : (index + (reverse ? -1 : 1) + places.length) % places.length;
+  const place = places[next], card = atlasCards.get(place);
+  selectPlace(place);
+  card.focus({ preventScroll: true });
+  revealAtlasElement(card);
+}
+
 atlas.onkeydown = event => {
+  // Let the document handle Escape before it exits shortcut mode. Editors own their cancel key.
+  if (event.key === 'Escape' && !event.target.closest('textarea,input')) return;
   event.stopPropagation();
-  if (event.key === 'Escape' && atlasMenu.open) {
-    event.preventDefault();
-    atlasMenu.open = false;
-    if (!atlasDraft) atlasMenu.querySelector('summary').focus();
-    return;
-  }
   if (event.isComposing || event.target.closest('textarea,input') || atlasDrag) return;
   const key = shortcut(event);
   if (!key) return;
-  if (key === keyFor('atlas')) {
+  if ((key === 'Tab' || key === 'Shift+Tab') && atlasScroll.contains(event.target) && atlasGraph?.places.length) {
+    cycleAtlasNode(event.target, event.shiftKey);
+  } else if (key === keyFor('atlas')) {
     beginAtlasKey(event);
   } else if (atlasMenu.contains(event.target)) return;
   else if (key === 'Home') panAtlas(0, 0);
   else if (key === 'PageUp' || key === 'PageDown') panAtlas(atlasLeft, atlasTop + (key === 'PageUp' ? -1 : 1) * atlasScroll.clientHeight / atlasScale);
   else if (key === keyFor('workbench')) toggleWorkbench();
   else if (key === keyFor('sticky')) setWorkbenchOpen(true, 'text');
-  else if (key === 'Escape') {
-    setWorkbenchOpen(false);
-    selectPlace(null);
-  } else if (['Delete', 'Backspace', keyFor('remove')].includes(key)) {
+  else if (['Delete', 'Backspace', keyFor('remove')].includes(key)) {
     if (!event.repeat) removeAtlasSelection(event.target);
   } else if (['Ctrl+Z', 'Meta+Z', 'Ctrl+Shift+Z', 'Meta+Shift+Z', 'Ctrl+Y'].includes(key)) {
     replayAtlas(key.includes('Shift') || key.endsWith('+Y'));
