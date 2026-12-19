@@ -1835,10 +1835,10 @@ body.atlas-open #sidebar { display: none; }
   opacity: .21; pointer-events: none;
 }
 #atlas::after { inset: auto 0 0; transform: scaleY(-1); }
-body[data-theme="brutalist"] #atlas { --sheet: #eeede6; --tab-strip: #ffe765; --current: var(--neo-cyan); --current-text: #000; --grid: #514e3924; }
-body[data-theme="macintosh"] #atlas { --ui-active: #000; --ui-active-text: white; border-color: var(--ink); --sheet: #fffef9; --tab-strip: #eae9e5; --grid: #60594730; }
-body[data-theme="metro"] #atlas { --sheet: #edf5fc; --tab-strip: #cce2f6; --current: #2873af; }
-body[data-theme="graffiti"] #atlas { --sheet: #fff5d9; --tab-strip: #ffdf98; --grid: #865a3040; --current: #cc3d63; }
+body[data-theme="brutalist"] #atlas { --sheet: #eeede6; --tab-strip: #f2db67; --current: var(--neo-cyan); --current-text: #000; --grid: #514e3924; }
+body[data-theme="macintosh"] #atlas { --ui-active: #000; --ui-active-text: white; border-color: var(--ink); --sheet: #dedede; --tab-strip: #c9c9c9; --grid: #0000001c; }
+body[data-theme="metro"] #atlas { --sheet: #e0e8ef; --tab-strip: #c6d7e6; --current: #2873af; }
+body[data-theme="graffiti"] #atlas { --sheet: #ede6d5; --tab-strip: #e9cd96; --grid: #7655342b; --current: #cc3d63; }
 @media (max-width: 760px) {
   body.atlas-open #board { height: 58dvh; }
   #atlas { inset: 58dvh 0 0; width: auto; border-left: 0; }
