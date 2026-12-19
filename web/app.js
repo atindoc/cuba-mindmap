@@ -2762,13 +2762,13 @@ function draw() {
     const progress = finished == null || reducedMotion.matches ? 1 : Math.min(1, (now - finished) / 180);
     const pulse = progress < 1 ? Math.sin(Math.PI * progress) : 0;
     if (progress < 1 && !feedbackFrame) feedbackFrame = requestAnimationFrame(() => { feedbackFrame = 0; draw(); });
-    ctx.lineWidth = (1 + .3 * pulse) / view.scale;
+    ctx.lineWidth = (1 + .4 * pulse) / view.scale;
     const accent = theme?.selection ?? theme?.ink[0] ?? '#725984';
     ctx.fillStyle = ctx.strokeStyle = accent;
     ctx.setLineDash((theme?.sketch ? [5, 4] : [3, 3]).map(length => length / view.scale));
     ctx.globalAlpha = .045;
     ctx.fill();
-    ctx.globalAlpha = .55 + .16 * pulse;
+    ctx.globalAlpha = .55 + .21 * pulse;
     ctx.stroke();
     ctx.globalAlpha = 1;
     ctx.setLineDash([]);
