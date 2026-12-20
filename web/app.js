@@ -146,10 +146,8 @@ const videoExtension = /\.(?:mp4|m4v|webm|ogv|mov)(?:$|[?#])/i;
 const hlsExtension = /\.m3u8(?:$|[?#])/i;
 const videoStream = url => videoExtension.test(url) || hlsExtension.test(url);
 const gestures = {
-  areaSelect: { label: '框选 / 套索', bind: 'Ctrl', mouse: '拖动空白处', hint: '使用左上角菜单中选定的工具。' },
-  multiSelect: { label: '多选或取消选中', bind: 'Ctrl', mouse: '单击节点' },
-  clickLink: { label: '节点连线（画布和 Map）', bind: 'Shift', mouse: '单击另一节点', hint: '先选中起点，再按住快捷键单击终点。' },
-  dragLink: { label: '拖动连线（画布）', bind: 'Shift', mouse: '拖动节点', hint: '拖到目标节点上松开，起点会回到原位。' },
+  multiSelect: { label: '框选 / 套索 / 多选', bind: 'Ctrl', hint: '拖动空白处框选或套索，单击节点多选或取消选中。' },
+  clickLink: { label: '节点连线', bind: 'Shift', hint: '画布和 Map 中单击另一节点连线，画布中也可拖动节点连线。' },
 };
 const keys = {
   ...gestures,
@@ -365,7 +363,19 @@ function normalizePackEdges(project) {
   }
 }
 
-function upgradeBranchShortcuts(shortcuts) {
+function sameGestureKey(a, b) {
+  return a === b || (['Ctrl', 'Meta'].includes(a) && ['Ctrl', 'Meta'].includes(b));
+}
+
+function upgradeShortcuts(shortcuts) {
+  // Prefer explicit click bindings when merging the former four mouse shortcuts.
+  for (const [legacy, action, other] of [['areaSelect', 'multiSelect', 'clickLink'], ['dragLink', 'clickLink', 'multiSelect']]) {
+    if (shortcuts[legacy] && shortcuts[action] === undefined &&
+        !sameGestureKey(shortcuts[legacy], shortcuts[other] ?? keys[other].bind)) {
+      shortcuts[action] = shortcuts[legacy];
+    }
+    delete shortcuts[legacy];
+  }
   for (const action of ['childLeft', 'childRight']) {
     if (shortcuts[action] !== undefined) continue;
     const key = keys[action].bind;
@@ -378,7 +388,7 @@ function upgradeBranchShortcuts(shortcuts) {
 }
 
 let workspace = load();
-upgradeBranchShortcuts(workspace.shortcuts ??= {});
+upgradeShortcuts(workspace.shortcuts ??= {});
 let map = workspace.maps.find(item => item.id === workspace.current) ?? workspace.maps[0];
 // Adopt the last open map's old preferences once, then keep them outside map history.
 workspace.theme ??= map.appearance?.theme;
@@ -7139,7 +7149,7 @@ board.addEventListener('pointerdown', event => {
   const drawingTool = mode === 'pen';
   const selectingStroke = drawingTool && gestureHeld(event, 'multiSelect');
   const id = pointerNodeId(event);
-  const areaKey = !id && gestureHeld(event, 'areaSelect', true);
+  const areaKey = !id && gestureHeld(event, 'multiSelect', true);
   const modified = nodeGesture(event) || areaKey;
   if ((!mode || (drawingTool && penKind === 'nib')) && event.button === 0 &&
       !(edit || selectionMode || multiple.size || modified || event.altKey) &&
@@ -7264,7 +7274,7 @@ board.addEventListener('pointerdown', event => {
   const node = isTextBox(hit) && dragId !== selected && !multiple.has(dragId) ? null : hit;
   const areaSelection = event.button === 0 && !groupMove && (selectionMode || areaKey);
   // Shift extends an existing box unless it is part of the selection shortcut.
-  const extendBox = event.shiftKey && !(areaKey && keyFor('areaSelect').includes('Shift'));
+  const extendBox = event.shiftKey && !(areaKey && keyFor('multiSelect').includes('Shift'));
   const freshArea = areaSelection && (mappedSelection === selectionPaths ||
     (selectionTool === 'box' && !extendBox));
   drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY, node, x: node?.x ?? view.x, y: node?.y ?? view.y,
@@ -7495,7 +7505,7 @@ function moveDrag(event) {
           ? photoDropOwner(cursor, drag.positions) ?? photoDropOwner(node, drag.positions, item)
           : photoDropOwner(cursor, drag.positions, null, 0) ?? coveredAttachmentOwner(item, drag.positions) ??
             photoDropOwner(cursor, drag.positions, null, 10 / view.scale);
-      } else if (gestureHeld(event, 'dragLink') && !map.edges.some(edge => edge.pack && (edge.to === node.id || edge.from === node.id))) {
+      } else if (gestureHeld(event, 'clickLink') && !map.edges.some(edge => edge.pack && (edge.to === node.id || edge.from === node.id))) {
         const target = hitNode(cursor.x, cursor.y, drag.positions);
         if (target && !edgeBetween(node.id, target)) drag.target = target;
       }
@@ -7706,7 +7716,7 @@ function gestureHeld(event, action, allowExtend = false) {
 }
 
 function nodeGesture(event) {
-  return gestureHeld(event, 'multiSelect') || gestureHeld(event, 'clickLink') || gestureHeld(event, 'dragLink');
+  return gestureHeld(event, 'multiSelect') || gestureHeld(event, 'clickLink');
 }
 
 function shortcut(event) {
@@ -7781,7 +7791,6 @@ function drawShortcuts() {
       }
       binding.className = 'shortcut-key';
       binding.textContent = capturingKey === action ? '按下快捷键…' : (keyFor(action) || '未设置');
-      if (gestures[action] && capturingKey !== action) binding.textContent += ' + ' + gestures[action].mouse;
       if (action !== 'paste') {
         binding.dataset.shortcut = action;
         binding.setAttribute('aria-pressed', String(capturingKey === action));
@@ -7845,11 +7854,9 @@ function applyShortcut(event) {
       $('key-status').hidden = false;
       return;
     }
-    // Only the two node clicks compete. Swap their keys so both stay usable.
-    const otherClick = { multiSelect: 'clickLink', clickLink: 'multiSelect' }[capturingKey];
-    if (otherClick && (keyFor(otherClick) === combination ||
-        (['Ctrl', 'Meta'].includes(combination) && ['Ctrl', 'Meta'].includes(keyFor(otherClick))))) {
-      workspace.shortcuts[otherClick] = keyFor(capturingKey);
+    if (gesture) {
+      const other = capturingKey === 'multiSelect' ? 'clickLink' : 'multiSelect';
+      if (sameGestureKey(keyFor(other), combination)) workspace.shortcuts[other] = keyFor(capturingKey);
     }
     // Take the key from whoever holds it. A custom binding is dropped so the
     // other action falls back to its default; a default binding is unbound.
@@ -10688,7 +10695,7 @@ $('workspace-file').addEventListener('change', async event => {
       normalizeStrokes(project);
     }
     workspace.shortcuts = { ...archive.workspace.shortcuts, ...workspace.shortcuts };
-    upgradeBranchShortcuts(workspace.shortcuts);
+    upgradeShortcuts(workspace.shortcuts);
     updateWorkbenchShortcut();
     workspace.maps.push(...incoming);
     importDialog.close();
