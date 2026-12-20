@@ -895,7 +895,7 @@ function fitMapEllipseLabel(size) {
   }
   const fit = 1 / Math.hypot((width + 2) / (size.width - 10),
     (height - line * .24) / (size.height - 10));
-  size.labelScale = Math.min(size.labelScale * 1.15, fit);
+  size.labelScale = Math.min(size.labelScale * 1.07, fit);
   size.labelDrop = Math.min(2.5, line * size.labelScale * .18 * imbalance);
 }
 
