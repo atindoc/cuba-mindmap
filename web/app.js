@@ -7742,7 +7742,7 @@ function drawShortcuts() {
     ['缩放 Map', '滚轮', '以鼠标位置为中心缩放（70%～160%），拖动空白处平移。'],
     ['重置 Map 视图', 'Home'],
     ['重命名 Map', '双击标签页'],
-    ['退出 Map', 'Esc'],
+    ['退出', 'Esc'],
   ]) {
     const row = document.createElement('div');
     row.className = 'shortcut-row';
