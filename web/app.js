@@ -4257,6 +4257,24 @@ boxProbe.setAttribute('aria-hidden', 'true');
 board.append(boxProbe);
 let boxSizes = new WeakMap();
 
+let elbowPick = null;
+
+function pickElbowLeg(owner, event) {
+  let point = worldPoint(event), points;
+  if (isFreeArrow(owner) && owner.content.ink.style === 'elbow') {
+    const scale = inkScale(owner);
+    point = { x: (point.x - owner.x) / scale, y: (point.y - owner.y) / scale };
+    points = strokeGeometry(owner.content.ink).samples;
+  } else if (owner?.appearance?.arrowStyle === 'elbow') {
+    points = edgeGeometry(owner)?.samples;
+  }
+  if (!points || points.length < 3) return;
+  // Only the first and last spans are straight. Ignore samples inside the rounded bend.
+  const start = edgeGrip(points.slice(0, 2), point);
+  const end = edgeGrip(points.slice(-2), point);
+  elbowPick = { owner, leg: start.length && start.distance <= end.distance ? 'start' : 'end' };
+}
+
 function editAttachedLabel() {
   const source = byId(selected);
   const owner = activeEdge || ((isFreeArrow(source) || source?.media?.kind === 'image' || source?.content?.code) && selected);
@@ -4267,9 +4285,13 @@ function editAttachedLabel() {
   setWorkbenchMode('');
   setSelectionMode(false);
   clearMultiple();
+  const originalLeg = node.elbowLeg ?? null;
+  if (elbowPick && elbowPick.owner === (activeEdge ? edgeById(activeEdge) : source)) {
+    node.elbowLeg = elbowPick.leg;
+  }
   if (!existing) map.nodes.push(node);
   selectNode(node.id);
-  editTextBox(node, !existing);
+  editTextBox(node, !existing, null, originalLeg);
   return true;
 }
 
@@ -4277,8 +4299,10 @@ const labelWidths = new WeakMap();
 const arrowLabels = [];
 
 // Locate the halfway point by distance, independent of the curve's sampling density.
-function labelTrack(points, elbow) {
-  if (elbow) {
+function labelTrack(points, elbow, leg) {
+  if (elbow && leg === 'start' && pointDistance(points[0], points[1])) points = points.slice(0, 2);
+  else if (elbow && leg === 'end') points = points.slice(-2);
+  else if (elbow) {
     let longest = 1;
     for (let i = 2; i < points.length; i++) {
       if (pointDistance(points[i - 1], points[i]) > pointDistance(points[longest - 1], points[longest])) longest = i;
@@ -4383,9 +4407,10 @@ function positionArrowLabel(item, edge) {
   }
   element.hidden = !points;
   if (!points) return;
-  if (item.labelPoints !== points) {
+  if (item.labelPoints !== points || item.labelLeg !== node.elbowLeg) {
+    item.labelLeg = node.elbowLeg;
     item.labelPoints = points;
-    item.track = labelTrack(points, elbow);
+    item.track = labelTrack(points, elbow, node.elbowLeg);
   }
   const track = item.track;
   const limit = Math.max(112, Math.floor(track.length - 16));
@@ -4743,13 +4768,13 @@ function createBoxEditor(node) {
   return input;
 }
 
-function editTextBox(node, freshBox = false, pointer = null) {
+function editTextBox(node, freshBox = false, pointer = null, originalLeg = node.elbowLeg) {
   const item = nodes.get(node.id);
   // Pointer clicks already handle zoom, including the Alt-click opt-out.
   if (!pointer) focusForReading(item);
   const input = createBoxEditor(node);
   edit = { id: node.id, type: 'box', text: node.content.note, input, inline: true, freshBox,
-    options: { ...node.content.textBox }, originalX: node.x, originalY: node.y,
+    options: { ...node.content.textBox }, originalLeg, originalX: node.x, originalY: node.y,
     left: node.x - item.width / 2, top: node.y - item.height / 2 };
   item.element.classList.add('editing');
   item.element.replaceChildren(input);
@@ -4779,9 +4804,9 @@ function reflowTextBox(item) {
   draw();
 }
 
-function finishTextBox(node, { text, freshBox, options, originalX, originalY }, cancel) {
+function finishTextBox(node, { text, freshBox, options, originalLeg, originalX, originalY }, cancel) {
   if (freshBox && (cancel || (node.arrowLabel && !text.trim()))) removeNode(node.id);
-  else if (cancel) Object.assign(node, { x: originalX, y: originalY });
+  else if (cancel) Object.assign(node, { x: originalX, y: originalY, elbowLeg: originalLeg ?? undefined });
   else {
     const format = boxFormat(options);
     const previous = boxFormat(node.content.textBox);
@@ -6472,6 +6497,7 @@ board.addEventListener('click', event => {
   const mode = activeWorkbenchMode();
   if (event.target.closest(controls)) return;
   const id = pointerNodeId(event);
+  elbowPick = null;
   if (mode === 'pen' && gestureHeld(event, 'multiSelect') && isInkNode(byId(id))) {
     toggleSelection(id);
     focusBoard();
@@ -6484,6 +6510,7 @@ board.addEventListener('click', event => {
       const edge = !branchLink && !id && edgeById(event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event));
       if (branchLink?.workbench) return finishBranchLink(id, worldPoint(event));
       if (isFreeArrow(byId(id))) {
+        pickElbowLeg(byId(id), event);
         selectPointerNode(id);
         applyWorkbenchStyle([byId(id)]);
       } else if (id) startWorkbenchArrow(id);
@@ -6491,6 +6518,7 @@ board.addEventListener('click', event => {
         clearMultiple();
         selected = clickAnchor = null;
         activeEdge = edge.id;
+        pickElbowLeg(edge, event);
         if (!applyWorkbenchStyle([edge])) render();
       }
       focusBoard();
@@ -6511,6 +6539,7 @@ board.addEventListener('click', event => {
   if (menuSelection) closeSubmenu('selection-choices', 'selection-menu');
   closeMenus();
   const edge = event.target.closest('[data-edge]')?.dataset.edge ?? (!id && !selectionMode ? edgeAt(event) : null);
+  if (id || edge) pickElbowLeg(id ? byId(id) : edgeById(edge), event);
   if (branchLink) {
     finishBranchLink(id, worldPoint(event));
     return;
