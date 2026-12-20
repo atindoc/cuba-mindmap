@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#fdfbf6">
   <title>Cuba</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=999a736c24e4">
+  <link rel="stylesheet" href="./style.css?v=d665331aeb3f">
   <link rel="stylesheet" href="./theme/scenes.css">
   <script src="./theme/presets.js" defer></script>
   <script src="./theme/custom.js" defer></script>
@@ -14,7 +14,7 @@
   <script src="./theme/cosmos.js" defer></script>
   <script src="./theme/atlas.js" defer></script>
   <script src="./vendor/hls.light.min.js" defer></script>
-  <script src="./app.js?v=64aff81dccc0" defer></script>
+  <script src="./app.js?v=5f0e9c50316d" defer></script>
 </head>
 <body>
   <main id="board" class="board" aria-label="Cuba 思维导图" tabindex="0">
@@ -252,18 +252,28 @@
       </details>
       <h3>1　连接当前脑图</h3>
       <p>从左下角管理菜单点 MCP，复制配对指令，粘贴到助手的对话框并发送。浏览器询问时允许访问本地网络。</p>
-      <h3>2　告诉助手要做什么</h3>
+      <h3>2　从主题生成，或整理已有内容</h3>
+      <p>新建空白脑图，在 MCP 连接窗口选择你喜欢的旧图，填入主题后复制配对指令。也可以配对后直接发主题。助手负责查资料和写内容，Cuba 按参考风格排版。</p>
+      <p>例如「村上春树，按阅读路线整理，附代表作、图片和出处」。选中带折叠标记的节点，按 <kbd id="mcp-fold-key">Q</kbd> 展开。已有内容时，可以发送下面的示例。</p>
+      <p>配图可来自右上角搜索、助手自己的检索或生图工具。助手也能直接绘制图标。要导入本机配图，请把 PNG、JPEG 或 WebP 放在连接脚本旁的 mcp-images 文件夹，单张不超过 8 MiB。请只放允许助手使用的图片。</p>
       <p id="mcp-example">请用 Cuba MCP 读完整张脑图，按章节从左到右整理。把归属明确的代码片和图片收藏到对应节点，保留原文和连线。用 Map 创建章节导航。</p>
       <button id="mcp-copy-example" type="button" class="form-button">复制示例</button>
       <h3>3　检查整理结果</h3>
       <p>点击收藏的图片或代码片查看详情。打开 Map，点击导航节点跳转到对应区域。画布和 Map 各有独立的撤销记录。</p>
       <p>还可以让助手用荧光笔标重点、画箭头、添加文本框和评论，折叠次要分支，或用 Zen 模式聚焦一个章节。保持页面打开，完成后点击菜单中的「MCP · 已连接」断开。</p>
-      <small>只发给可信助手。配对后可读写当前脑图和 Map，包括代码、评论和附件信息。内容可能发送给模型服务。刷新配对指令会使旧连接失效。</small>
+      <small>只发给可信助手。配对后可读写当前脑图和 Map，包括代码、评论和附件信息。内容可能发送给模型服务。助手使用右上角搜索时，关键词会发给维基百科。刷新配对指令会使旧连接失效。</small>
     </section>
   </dialog>
   <dialog id="mcp-dialog" aria-labelledby="mcp-heading">
     <form method="dialog" class="dialog-heading"><h1 id="mcp-heading">MCP 连接</h1><button class="icon-button" aria-label="关闭" data-icon="close"></button></form>
     <strong id="mcp-map"></strong>
+    <label id="mcp-topic-label">生成主题（可选）<input id="mcp-topic" maxlength="180" placeholder="例如，村上春树的作品与阅读路线" autocomplete="off"></label>
+    <details id="mcp-style">
+      <summary>参考我的脑图 · <span id="mcp-count"></span></summary>
+      <div id="mcp-samples"></div>
+      <small id="mcp-traits"></small>
+      <small>选项保存在本机。只分享统计特征，不分享参考图的标题、正文或图片。取消勾选即可停用。</small>
+    </details>
     <p id="mcp-guide">5 分钟内发给可信的本机助手，配对后可读写当前脑图和 Map。</p>
     <textarea readonly id="mcp-prompt" aria-label="配对指令" rows="5" spellcheck="false"></textarea>
     <div class="mcp-controls">
