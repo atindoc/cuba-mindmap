@@ -1190,6 +1190,13 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
 .video-preview-surface {
   position: absolute; inset: 0; cursor: pointer;
 }
+.video-preview-surface.without-poster {
+  display: grid; place-items: center; background: linear-gradient(135deg, #172844, #235456);
+}
+.video-preview-surface.without-poster::before {
+  content: '▶'; color: white; font-size: 30px; padding-left: 4px; text-align: center;
+  width: 60px; line-height: 60px; border: 2px solid; border-radius: 50%;
+}
 .video-preview-surface:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
 
 
@@ -1911,6 +1918,11 @@ body[data-theme="graffiti"] #atlas { --sheet: #ede6d5; --tab-strip: #e9cd96; --g
 .atlas-actions svg { width: 15px; height: 15px; }
 @media (max-width: 760px) {
   #atlas-list { max-height: calc(42dvh - 110px); }
+}
+#study-jump {
+  margin: 8px 12px; padding: 7px 10px; min-width: 0; max-width: calc(100% - 24px);
+  background: var(--sheet); color: var(--ink); border: 1px solid var(--rim);
+  border-radius: 5px; font: 500 14px/1.4 system-ui; cursor: pointer;
 }
 #atlas-scroll {
   overflow: clip; flex: 1; min-height: 0; cursor: grab;
