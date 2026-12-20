@@ -3,7 +3,7 @@
    不要改 dist/、desktop.py 等本地版文件。build-web.py 只同步 icon.svg、
    theme/ 和 vendor/ 这些共享静态资源，不会覆盖本文件。 */
 const icons = {
-  atlas: '<path d="M2 19 8.75 8.25 13.75 19 22 4"/>',
+  atlas: '<path d="M2 19 7.25 8.5 11.25 17.5 17.5 4.5 22 19" stroke-linejoin="round"/>',
   bullets: '<path d="M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1"/>',
   numbers: '<path d="M10 7h11M10 17h11M3 5l2-1v6M3 15c0-2 4-2 4 0l-4 5h4"/>',
   textBox: '<path d="M5 7V4h14v3M12 4v16m-4 0h8"/>',
