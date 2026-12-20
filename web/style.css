@@ -1945,3 +1945,12 @@ body[data-theme="graffiti"] .atlas-areas button { border-radius: 48% 54% 46% 52%
   field-sizing: content; min-height: 1lh; max-height: 100%; background: transparent; color: inherit; text-align: inherit; }
 #atlas-format { transform-origin: top left; }
 .atlas-frame { position: absolute; border: 1px dashed; background: #ffaa001d; pointer-events: none; }
+
+#key-list .shortcut-gesture {
+  cursor: default;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  padding-inline: 0;
+  text-align: right;
+}

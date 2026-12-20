@@ -7701,19 +7701,30 @@ function drawShortcuts() {
   const gestures = document.createElement('section');
   gestures.className = 'shortcut-group';
   addHeading(gestures, '鼠标操作', 'h2').className = 'shortcut-group-title';
-  for (const [label, gesture] of [['新建节点', '双击空白处'], ['区域选择', 'Ctrl + 拖动空白处'], ['多选节点', 'Ctrl + 单击节点'],
-    ['连接节点（画布和 Map）', 'Shift + 点击另一节点'], ['Map 重命名', '双击标签页']]) {
+  for (const [label, gesture, note] of [
+    ['框选 / 套索', 'Ctrl + 拖动空白处', '使用左上角菜单中选定的工具。Mac 可按住 ⌘。'],
+    ['多选或取消选中', 'Ctrl + 单击节点'],
+    ['节点连线（画布和 Map）', 'Shift + 单击另一节点', '先选中起点，再按住 Shift 单击终点。'],
+    ['拖动连线（画布）', 'Shift + 拖动节点', '将起点拖到目标节点上松开，起点会回到原位。'],
+    ['新建画布节点', '双击空白处'],
+    ['重命名 Map', '双击标签页'],
+  ]) {
     const row = document.createElement('div');
     row.className = 'shortcut-row';
     const term = document.createElement('span'), key = document.createElement('kbd');
     term.className = 'shortcut-label';
     key.className = 'shortcut-key shortcut-gesture';
     term.textContent = label;
+    if (note) {
+      const hint = document.createElement('small');
+      hint.textContent = note;
+      term.append(hint);
+    }
     key.textContent = gesture;
     row.append(term, key);
     gestures.append(row);
   }
-  list.append(gestures);
+  list.prepend(gestures);
 }
 
 function applyShortcut(event) {
