@@ -9202,7 +9202,7 @@ function visitPlace(place, index) {
   const width = narrow ? viewport.width : bounds.left;
   const height = narrow ? bounds.top : viewport.height;
   const scale = view.scale < readingThreshold
-    ? clamp(frameFocusScale(region, width, height), view.scale, .6)
+    ? clamp(frameFocusScale(region, width, height), view.scale, .78)
     : view.scale;
   const x = width / 2 - region.x * scale;
   const y = height / 2 - region.y * scale;
