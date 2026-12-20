@@ -1267,7 +1267,7 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
 #node-resize-frame.text-resize :is([data-side="nw"], [data-side="se"], [data-side="ne"], [data-side="sw"]) {
   background: white; border: 1.5px solid var(--text-focus, #1687ee);
 }
-#text-box-preview {
+:is(#text-box-preview, .text-box-preview) {
   position: absolute; z-index: 5; pointer-events: none; background: #2498ff0d;
   border: 1.5px solid #1687ee; color: #0864b7; font: 12px/1.5 var(--mono);
   display: grid; place-items: center; white-space: nowrap;
@@ -1363,7 +1363,7 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
   }
   & .text-box ::selection { background: var(--neo-cyan); color: #000; }
   & #node-resize-frame.text-resize i { background: transparent; border: 0; }
-  & #text-box-preview { background: #00d9ff20; color: #000; border: var(--ui-border); box-shadow: inset 0 0 0 4px var(--neo-cyan), var(--ui-key-shadow); }
+  & :is(#text-box-preview, .text-box-preview) { background: #00d9ff20; color: #000; border: var(--ui-border); box-shadow: inset 0 0 0 4px var(--neo-cyan), var(--ui-key-shadow); }
   & :is(#text-format, #atlas-format) button[aria-pressed="true"] { background: var(--neo-cyan); }
   & :is(#text-format, #atlas-format) svg { stroke-width: 2.4; }
   & :is(#text-format, #atlas-format) [data-format="question"] { color: #000; background: var(--neo-orange); }
@@ -1927,7 +1927,7 @@ body[data-theme="graffiti"] .atlas-areas button { border-radius: 48% 54% 46% 52%
 .atlas-input { position: absolute; resize: none; outline: none; border: 0; padding: 0; font: inherit;
   field-sizing: content; min-height: 1lh; max-height: 100%; background: transparent; color: inherit; text-align: inherit; }
 #atlas-format { transform-origin: top left; }
-.atlas-frame { position: absolute; border: 1px dashed; background: #ffaa001d; pointer-events: none; }
+#atlas-scroll .atlas-card:not(.editing) { cursor: inherit; }
 
 #key-list .shortcut-gesture {
   cursor: default;

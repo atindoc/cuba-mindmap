@@ -808,7 +808,8 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
   let textHeight = labelProbe.offsetHeight;
   // Let a short overflowing word or final character share the preceding line.
   // The label is scaled into the contour below, so its unscaled width may exceed the frame.
-  if (fitShape && manualWidth && textWidth >= manualWidth - 27) {
+  const mapEllipse = node.mapLabel && shape === 'ellipse';
+  if (fitShape && manualWidth && textWidth >= manualWidth - 27 && !mapEllipse) {
     labelProbe.style.maxWidth = Math.floor(manualWidth * 1.4) + 'px';
     if (labelProbe.offsetHeight < textHeight) {
       textWidth = Math.ceil(labelProbe.getBoundingClientRect().width);
@@ -824,6 +825,23 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
   if (shape === 'sector') size.height = manualHeight || (size.width - 4) * sectorRatio + 2 * nodeOutlineInsetY;
   size.labelScale = fitShape ? shapeLabelScale(shape, size, textHeight) : 1;
   size.contentScale = contentScale;
+  if (mapEllipse && value.trim()) {
+    // Keep the title readable inside the contour, even on older, tightly fitted ovals.
+    const em = parseFloat(getComputedStyle(labelProbe).fontSize);
+    if (em * size.labelScale < 17) {
+      size.contentScale = contentScale * 18 / em;
+      labelProbe.style.setProperty('--content-scale', size.contentScale);
+      // An inscribed rectangle can use 80% of the width and 60% of the height.
+      if (!manualWidth) {
+        labelProbe.style.maxWidth = '';
+        size.width = Math.max(size.width, Math.ceil((labelProbe.offsetWidth + 5) / .8 + 14));
+      }
+      labelProbe.style.maxWidth = Math.max(40, Math.floor((size.width - 14) * .8) - 4) + 'px';
+      size.textWidth = Math.ceil(labelProbe.getBoundingClientRect().width);
+      size.height = Math.max(manualHeight || minHeight, Math.ceil(labelProbe.offsetHeight / .6 + 14));
+      size.labelScale = shapeLabelScale(shape, size, labelProbe.offsetHeight);
+    }
+  }
   labelSizes.set(node, { key, size });
   return size;
 }
@@ -4398,15 +4416,20 @@ function previewTextDrag(event) {
   drag.moved = Math.hypot(dx, dy) * view.scale >= 4;
   boxPreview.hidden = !drag.moved;
   if (!drag.moved) return null;
-  const width = Math.max(80, Math.abs(dx));
-  const height = Math.max(58, Math.abs(dy));
+  return drawTextDrag(boxPreview, start, end, view);
+}
+
+function drawTextDrag(preview, start, end, camera, limit = Infinity) {
+  const dx = end.x - start.x, dy = end.y - start.y;
+  const width = clamp(Math.abs(dx), 80, limit);
+  const height = clamp(Math.abs(dy), 58, limit);
   const left = start.x - (dx < 0 ? width : 0);
   const top = start.y - (dy < 0 ? height : 0);
-  Object.assign(boxPreview.style, {
-    left: view.x + left * view.scale + 'px', top: view.y + top * view.scale + 'px',
-    width: width * view.scale + 'px', height: height * view.scale + 'px',
+  Object.assign(preview.style, {
+    left: camera.x + left * camera.scale + 'px', top: camera.y + top * camera.scale + 'px',
+    width: width * camera.scale + 'px', height: height * camera.scale + 'px',
   });
-  boxPreview.textContent = Math.round(width) + ' × ' + Math.round(height);
+  preview.textContent = Math.round(width) + ' × ' + Math.round(height);
   return { x: left + width / 2, y: top + height / 2, frameSize: { width, height } };
 }
 
@@ -6942,7 +6965,10 @@ function contourSide(event) {
   if (resizeFrame.hidden || !item || event.target !== item.element || item.node.media || item.node.content?.code) return '';
   const shape = nodePaint(item.node).shape;
   if (shape !== 'ellipse' && shape !== 'diamond' && shape !== 'sector') return '';
-  const point = worldPoint(event);
+  return resizeContourSide(item, shape, worldPoint(event), view.scale);
+}
+
+function resizeContourSide(item, shape, point, zoom) {
   const x = point.x - item.node.x, y = point.y - item.node.y;
   const scale = nodeFeedback.get(item)?.current ?? 1;
   const rx = (item.width / 2 - 2) * scale, ry = (item.height / 2 - nodeOutlineInsetY) * scale;
@@ -6951,11 +6977,11 @@ function contourSide(event) {
     const run = 2 * rx * Math.cos(sectorAngle), rise = 2 * ry;
     const t = clamp(((x + rx) * run + (ry - y) * rise) / (run * run + rise * rise), 0, 1);
     const distance = Math.hypot(x + rx - t * run, y - ry + t * rise);
-    return distance * view.scale <= 7 ? 'nw' : '';
+    return distance * zoom <= 7 ? 'nw' : '';
   }
   const nx = x / rx, ny = y / ry;
   const radius = shape === 'ellipse' ? Math.hypot(nx, ny) : Math.abs(nx) + Math.abs(ny);
-  if (!radius || Math.abs(1 - 1 / radius) * Math.hypot(x, y) * view.scale > 5) return '';
+  if (!radius || Math.abs(1 - 1 / radius) * Math.hypot(x, y) * zoom > 5) return '';
   return (Math.abs(ny) > Math.abs(nx) * .45 ? (ny < 0 ? 'n' : 's') : '') +
     (Math.abs(nx) > Math.abs(ny) * .45 ? (nx < 0 ? 'w' : 'e') : '');
 }
@@ -8778,9 +8804,36 @@ function atlasHome() {
 
 function panAtlas(left, top, scrolling = false) {
   if (!scrolling) atlasWheel = null;
-  atlasLeft = left;
-  atlasTop = top;
-  const x = -left * atlasScale, y = -top * atlasScale;
+  // Clamp to the closest view containing a node, including sparse diagonal layouts.
+  const width = atlasScroll.clientWidth / atlasScale, height = atlasScroll.clientHeight / atlasScale;
+  let best = Infinity;
+  function include(x, y, w = 0, h = 0) {
+    const mx = Math.min(width / 3, w / 2 + 12), my = Math.min(height / 3, h / 2 + 12);
+    const nextLeft = clamp(left, x + mx - width, x - mx);
+    const nextTop = clamp(top, y + my - height, y - my);
+    const distance = (left - nextLeft) ** 2 + (top - nextTop) ** 2;
+    if (distance < best) {
+      best = distance;
+      atlasLeft = nextLeft;
+      atlasTop = nextTop;
+    }
+  }
+  for (const [place, card] of atlasCards) {
+    const item = card.atlasItem;
+    include(place.x, place.y, item.width, item.height);
+    if (!best) break;
+  }
+  if (!atlasCards.size && atlasGraph) {
+    for (const { from, to } of atlasGraph.links) {
+      if (from && typeof from === 'object') include(from.x, from.y);
+      if (to && typeof to === 'object') include(to.x, to.y);
+    }
+  }
+  if (best === Infinity) {
+    atlasLeft = left;
+    atlasTop = top;
+  }
+  const x = -atlasLeft * atlasScale, y = -atlasTop * atlasScale;
   atlasPlane.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + atlasScale + ')';
   positionAtlasFormat?.();
 }
@@ -9142,8 +9195,8 @@ function paintAtlasCard(place, card) {
 
 function layoutAtlas() {
   if (atlas.hidden || !atlasGraph || !atlasScroll.clientWidth) return;
-  panAtlas(atlasLeft, atlasTop);
   for (const [place, card] of atlasCards) layoutAtlasCard(place, card);
+  panAtlas(atlasLeft, atlasTop);
   drawAtlasLinks();
 }
 new ResizeObserver(layoutAtlas).observe(atlasScroll);
@@ -9161,7 +9214,7 @@ function renderAtlas() {
   for (const [index, place] of atlasGraph.places.entries()) {
     const card = document.createElement('div');
     card.className = 'atlas-card map-node';
-    card.atlasItem = { element: card, node: { id: place.id, color: index } };
+    card.atlasItem = { element: card, node: { id: place.id, color: index, mapLabel: true } };
     card.dataset.place = place.id;
     card.dataset.index = index;
     card.tabIndex = -1;
@@ -9317,22 +9370,30 @@ workbench.addEventListener('click', () => {
 atlas.addEventListener('dragover', event => event.preventDefault());
 atlas.addEventListener('drop', event => event.preventDefault());
 
-function atlasResizeAxis(place, point) {
-  if (!place || place !== atlasCurrent) return '';
-  const card = atlasCards.get(place);
-  const x = (point.x - place.x) * 2 / card.offsetWidth;
-  const y = (point.y - place.y) * 2 / card.offsetHeight;
-  const distance = place.text || (place.shape && place.shape !== 'ellipse') ? Math.max(Math.abs(x), Math.abs(y)) : Math.hypot(x, y);
-  if (Math.abs(1 - distance) > .16) return '';
-  if (Math.abs(x) < .45) return 'ns';
-  if (Math.abs(y) < .45) return 'ew';
-  return x * y > 0 ? 'nwse' : 'nesw';
+function atlasResizeSide(event, place) {
+  if (!atlasCurrent || (place && place !== atlasCurrent) || event.shiftKey ||
+      event.target.closest('button,textarea,[contenteditable],.hit') || activeWorkbenchMode()) return '';
+  const card = atlasCards.get(atlasCurrent);
+  if (!card || card.classList.contains('editing')) return '';
+  const shape = atlasShape(atlasCurrent);
+  if (['ellipse', 'diamond', 'sector'].includes(shape)) {
+    return resizeContourSide(card.atlasItem, shape, atlasPoint(event), atlasScale);
+  }
+  return attachmentBorderSide(card.getBoundingClientRect(), event, false);
+}
+
+function atlasTextDrag(frame, start, end) {
+  return drawTextDrag(frame, start, end, {
+    x: -atlasLeft * atlasScale, y: -atlasTop * atlasScale, scale: atlasScale,
+  }, 2400);
 }
 
 atlasScroll.onpointerdown = event => {
   if (!atlasGraph || event.button !== 0 || atlasDrag || event.target.closest('textarea,[contenteditable],button,.hit')) return;
   atlasWheel = null;
-  const place = atlasPlaceAt(event.target);
+  const hit = atlasPlaceAt(event.target);
+  const side = atlasResizeSide(event, hit);
+  const place = side ? atlasCurrent : hit;
   const point = atlasPoint(event);
   event.preventDefault();
   // Intercept the destination before blur accepts the proposed new place.
@@ -9349,15 +9410,12 @@ atlasScroll.onpointerdown = event => {
   if (atlas.contains(document.activeElement)) document.activeElement.blur();
   atlasScroll.focus({ preventScroll: true });
   const tool = activeWorkbenchMode();
-  const axis = atlasResizeAxis(place, point);
-  const mode = tool === 'arrow' ? 'arrow' : axis ? 'resize' : place ? 'move' : tool === 'text' ? 'text' : 'scroll';
+  const mode = tool === 'arrow' ? 'arrow' : side ? 'resize' : place ? 'move' : tool === 'text' ? 'text' : 'scroll';
   const card = atlasCards.get(place);
-  atlasDrag = { id: event.pointerId, mode, axis, point, place, origin: place && { ...place },
+  atlasDrag = { id: event.pointerId, mode, point, place, origin: place && { ...place },
     width: card?.offsetWidth, height: card?.offsetHeight,
     left: atlasLeft, top: atlasTop, x: event.clientX, y: event.clientY };
   if (mode === 'resize') {
-    const side = (axis === 'ew' ? '' : point.y < place.y ? 'n' : 's') +
-      (axis === 'ns' ? '' : point.x < place.x ? 'w' : 'e');
     const item = card.atlasItem;
     atlasDrag.resizeState = { item, side, width: item.width, height: item.height, x: place.x, y: place.y,
       previous: item.node.frameSize, textStyle: item.node.content?.textBox };
@@ -9370,14 +9428,14 @@ atlasScroll.onpointermove = event => {
   const d = atlasDrag;
   if (!d) {
     const place = atlasPlaceAt(event.target);
-    const axis = atlasResizeAxis(place, atlasPoint(event));
-    atlasScroll.style.cursor = axis ? axis + '-resize' : place ? 'pointer' : ['text', 'arrow'].includes(activeWorkbenchMode()) ? 'crosshair' : '';
+    const side = atlasResizeSide(event, place);
+    atlasScroll.style.cursor = side ? side + '-resize' : place ? 'pointer' : ['text', 'arrow'].includes(activeWorkbenchMode()) ? 'crosshair' : '';
     return;
   }
   if (event.pointerId !== d.id) return;
   const point = atlasPoint(event);
   const dx = point.x - d.point.x, dy = point.y - d.point.y;
-  if (!d.moved && Math.hypot(dx, dy) < 4) return;
+  if (!d.moved && Math.hypot(dx, dy) * atlasScale < 4) return;
   if (!d.moved && d.place && d.mode !== 'arrow') selectPlace(d.place);
   d.moved = true;
   if (d.mode === 'scroll') {
@@ -9387,11 +9445,10 @@ atlasScroll.onpointermove = event => {
   if (d.mode === 'text') {
     if (!d.frame) {
       d.frame = document.createElement('div');
-      d.frame.className = 'atlas-frame';
-      atlasPlane.append(d.frame);
+      d.frame.className = 'text-box-preview';
+      atlasPlane.parentElement.append(d.frame);
     }
-    Object.assign(d.frame.style, { left: Math.min(point.x, d.point.x) + 'px', top: Math.min(point.y, d.point.y) + 'px',
-      width: Math.abs(dx) + 'px', height: Math.abs(dy) + 'px' });
+    atlasTextDrag(d.frame, d.point, point);
     return;
   }
   if (d.mode === 'arrow') {
@@ -9403,6 +9460,7 @@ atlasScroll.onpointermove = event => {
     d.place.x = d.origin.x + dx;
     d.place.y = d.origin.y + dy;
     const card = atlasCards.get(d.place);
+    Object.assign(card.atlasItem.node, { x: d.place.x, y: d.place.y });
     card.style.left = d.place.x - card.atlasItem.width / 2 + 'px';
     card.style.top = d.place.y - card.atlasItem.height / 2 + 'px';
   } else {
@@ -9440,18 +9498,20 @@ atlasScroll.onpointerup = atlasScroll.onpointercancel = event => {
   }
   const end = atlasPoint(event);
   if (mode === 'text') {
-    const width = clamp(Math.abs(end.x - point.x), 80, 2400);
-    const height = clamp(Math.abs(end.y - point.y), 48, 2400);
+    const frame = d.moved && atlasTextDrag(d.frame, point, end);
     setWorkbenchMode('');
-    addAtlasPlace(d.moved ? { x: (point.x + end.x) / 2, y: (point.y + end.y) / 2 } : point,
-      { text: true, width: d.moved ? width : undefined, height: d.moved ? height : undefined,
+    addAtlasPlace(frame ? { x: frame.x, y: frame.y } : point,
+      { text: true, ...frame?.frameSize,
         format: { size: 20, border: d.moved, ...lastBoxFormat } });
   } else if (d.moved && mode === 'arrow') {
     const target = atlasPlaceAt(document.elementFromPoint(event.clientX, event.clientY));
     connectAtlas(place?.id ?? point, target?.id ?? end, true);
     selectPlace(null);
   } else if (d.moved) {
-    if (place) saveAtlas();
+    if (place) {
+      panAtlas(atlasLeft, atlasTop);
+      saveAtlas();
+    }
   } else if (!place) {
     selectPlace(null);
     if (activeWorkbenchMode() === 'shape') addAtlasPlace(point, { shape: workbenchChoices.shape });
