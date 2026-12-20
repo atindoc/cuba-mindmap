@@ -1953,17 +1953,36 @@ body[data-theme="graffiti"] .atlas-areas button { border-radius: 48% 54% 46% 52%
   text-align: right;
 }
 
-#mcp-dialog { width: min(460px, 94vw); max-height: 90dvh; overflow: auto; overflow-wrap: anywhere; }
-#mcp-dialog details, #mcp-prompt {
-  display: block; padding: 12px; border-radius: 10px; background: var(--paper); border: 1px solid var(--line);
+#mcp-open { white-space: nowrap; }
+#mcp-open i {
+  margin-left: auto; width: 26px; height: 15px; padding: 2px; border-radius: 12px;
+  border: 1px solid currentColor; display: flex; align-items: center;
 }
-#mcp-dialog summary { cursor: pointer; font-weight: 600; }
-#mcp-dialog pre { white-space: pre-wrap; font-size: 13px; user-select: all; }
-#mcp-dialog small, #mcp-state { color: var(--muted); }
-#mcp-prompt { width: 100%; resize: vertical; margin-bottom: 12px; }
-#mcp-dialog .inline-form button, #mcp-download, #mcp-badge { border-radius: 9px; padding: 8px 12px; }
-#mcp-stop, #mcp-download { border: 1px solid var(--line); }
-#mcp-download { margin-top: 4px; }
-#mcp-start, #mcp-badge { background: var(--ink); color: var(--paper); }
-#mcp-start { margin-left: auto; }
-#mcp-badge { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 100; font-size: 13px; }
+#mcp-open i::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+#mcp-open[aria-checked="true"] i { justify-content: flex-end; }
+#mcp-open[data-state="已连接"] i { background: #16805b; color: white; border-color: #16805b; }
+#key-dialog .dialog-heading h1 { white-space: nowrap; }
+#key-dialog h1 button { padding: 3px 0; background: transparent; font-weight: inherit; }
+#key-dialog h1 span, #key-dialog h1 button[aria-pressed="false"] { opacity: .6; font-weight: 400; }
+#key-dialog h1 button:hover { text-decoration: underline; opacity: 1; }
+#mcp-help { min-height: 0; overflow: auto; padding: 0 6px 4px 0; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+#mcp-help h2, #mcp-help h3 { font-size: 15px; margin: 10px 0 4px; }
+#mcp-help h2 { margin-top: 0; }
+#mcp-help p { margin: 4px 0 10px; }
+#mcp-help details { border-block: 1px solid var(--line); padding: 9px 0; }
+#mcp-help summary { cursor: pointer; font-weight: 600; }
+#mcp-help ol { padding-left: 22px; }
+#mcp-help li + li { margin-top: 8px; }
+#mcp-command { display: block; font-size: 13px; user-select: all; margin: 6px 0; }
+#mcp-help small { display: block; border-top: 1px solid var(--line); padding-top: 8px; }
+#mcp-help #mcp-state { margin-top: 6px; font-weight: 600; }
+#mcp-prompt { width: 100%; padding: 8px; border: 1px solid var(--line); background: var(--paper); resize: vertical; font-size: 13px; }
+#mcp-progress {
+  position: fixed; bottom: max(22px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 9px; padding: 8px 12px; z-index: 12; pointer-events: none;
+  font-size: 13px; white-space: nowrap; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 2px 10px #0001;
+}
+#mcp-progress progress { width: 64px; height: 5px; accent-color: currentColor; }
+@media (max-width: 580px) { #mcp-progress { bottom: 78px; } }
+.map-node[data-mcp-moving] { outline: 3px solid var(--focus); outline-offset: 5px; }

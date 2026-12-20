@@ -393,6 +393,8 @@ function upgradeShortcuts(shortcuts) {
 let workspace = load();
 upgradeShortcuts(workspace.shortcuts ??= {});
 let mcpSession = null;
+let mcpMotion = null;
+let mcpProgressTimer;
 let map = workspace.maps.find(item => item.id === workspace.current) ?? workspace.maps[0];
 // Adopt the last open map's old preferences once, then keep them outside map history.
 workspace.theme ??= map.appearance?.theme;
@@ -3634,6 +3636,7 @@ function updateFocusView() {
 }
 
 function render() {
+  finishMcpMotion();
   $('outline-nav').hidden = !map.outline;
   if (map.outline && panelMode === 'node-search') refreshNodeSearch();
   const themeChanged = applyTheme();
@@ -3754,7 +3757,7 @@ function render() {
   }
 }
 
-function fit() {
+function fit(overview = false) {
   cameraMotion = null;
   const { width, height } = viewport;
   const all = [...nodes.values()].filter(item => isVisible(item.node.id)).map(item => item.photoBounds ?? {
@@ -3770,7 +3773,7 @@ function fit() {
     const bottom = Math.max(...all.map(item => item.bottom));
     const scale = clamp(Math.min((width - 54) / (right - left), (height - 68) / (bottom - top)), .08, 1.28);
     view = { x: width / 2 - (left + right) / 2 * scale, y: height / 2 - (top + bottom) / 2 * scale, scale };
-    if (map.outline && scale < .38 && map.nodes.length > 45) {
+    if (!overview && map.outline && scale < .38 && map.nodes.length > 45) {
       const root = byId(focusRoots.values().next().value) ?? defaultMapNode();
       view = { x: width / 2 - root.x * .7, y: height / 2 - root.y * .7, scale: .7 };
     }
@@ -5150,9 +5153,10 @@ function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
   return !cancel;
 }
 
-function openDialog(id) {
+function openDialog(id, showMcp = false) {
   finishEdit();
   closeMenus();
+  if (id === 'key-dialog') showHelpPage(showMcp);
   $(id).showModal();
   if (id === 'key-dialog') $('key-list').scrollTop = 0;
 }
@@ -8374,7 +8378,6 @@ document.addEventListener('keydown', event => {
   if (drag?.moved || (event.repeat && [keyFor('fold'), keyFor('zen'), keyFor('exclamation')].includes(combination))) return;
   if (event.key === '?' && !event.ctrlKey && !event.metaKey) {
     event.preventDefault();
-    drawShortcuts();
     openDialog('key-dialog');
     return;
   }
@@ -8572,7 +8575,7 @@ function organizeCurrentMap() {
   closeMenus();
   organizeMap();
 }
-$('organize').addEventListener('click', organizeCurrentMap);
+
 
 function selectedRoots() {
   const ids = multiple.size ? multiple : selected ? [selected] : [];
@@ -9952,7 +9955,6 @@ $('shortcut-mode').addEventListener('click', () => {
 });
 $('shortcuts')?.addEventListener('click', () => {
   $('other-dialog')?.close();
-  drawShortcuts();
   openDialog('key-dialog');
 });
 $('key-list').addEventListener('click', event => {
@@ -13583,6 +13585,7 @@ function mcpLayout(cards, edges, direction = 'right') {
 }
 
 function mcpEdit(actions) {
+  finishMcpMotion();
   if (!Array.isArray(actions) || !actions.length || actions.length > 100) throw Error('Expected 1–100 actions');
   const cards = map.nodes.map(node => ({ ...node }));
   const edges = map.edges.map(edge => ({ ...edge }));
@@ -13660,21 +13663,23 @@ function mcpEdit(actions) {
     } else throw Error('Unknown action');
   }
   const previous = projectState(true);
-  const original = { nodes: map.nodes, edges: map.edges, title: map.title };
+  const original = { nodes: map.nodes, edges: map.edges, title: map.title, view: { ...view } };
   map.title = mapTitle;
   map.nodes = cards;
   map.edges = edges;
   activeEdge = clickAnchor = branchLink = null;
   try {
     renderLayoutChange();
-    fit();
+    fit(true);
   } catch (error) {
-    Object.assign(map, original);
+    Object.assign(map, { nodes: original.nodes, edges: original.edges, title: original.title });
     render();
     throw error;
   }
   recordHistory(previous);
   persist(false);
+  if ($('key-dialog').open && !$('mcp-help').hidden) $('key-dialog').close();
+  playMcpChanges(original, actions);
   return { created, nodes: cards.length, edges: edges.length, saved: $('status').hidden };
 }
 
@@ -13690,6 +13695,11 @@ function mcpRequest(session, { name, args, expires }) {
     session.snapshot = JSON.stringify(map);
     const page = map.nodes.slice(start, start + 50);
     const ids = new Set(page.map(n => n.id));
+    if (!start) session.readIds = new Set();
+    session.readIds ??= new Set();
+    for (const id of ids) session.readIds.add(id);
+    const count = session.readIds.size;
+    if (!mcpMotion) showMcpProgress('助手正在读取 · ' + count + ' / ' + map.nodes.length, count, map.nodes.length);
     return { title: map.title, total: map.nodes.length, next: start + 50 < map.nodes.length ? start + 50 : null,
       nodes: page.map(n => {
         const { width, height } = measure(n);
@@ -13704,22 +13714,62 @@ function mcpRequest(session, { name, args, expires }) {
   return mcpEdit(args.actions);
 }
 
+function showHelpPage(mcp) {
+  capturingKey = null;
+  pendingModifiers = '';
+  $('keys-tab').setAttribute('aria-pressed', String(!mcp));
+  $('mcp-tab').setAttribute('aria-pressed', String(mcp));
+  for (const section of $('key-dialog').querySelectorAll('.shortcut-hint, .shortcut-list, .shortcut-footer')) section.hidden = mcp;
+  $('mcp-help').hidden = !mcp;
+  $('mcp-map').textContent = map.title;
+  if (mcp) $('mcp-help').scrollTop = 0;
+  else drawShortcuts();
+}
+$('keys-tab').onclick = () => showHelpPage(false);
+$('mcp-tab').onclick = () => showHelpPage(true);
+for (const [id, source] of [['mcp-copy-command', 'mcp-command'], ['mcp-copy-example', 'mcp-example']]) {
+  const button = $(id), label = button.textContent;
+  button.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($(source).textContent);
+      button.textContent = '已复制';
+    } catch {
+      getSelection().selectAllChildren($(source));
+      button.textContent = '已选中，请手动复制';
+    }
+    setTimeout(() => { button.textContent = label; }, 2200);
+  };
+}
+
+function setMcpState(state = '') {
+  $('mcp-guide').hidden = state === '已连接';
+  $('mcp-guide').textContent = state
+    ? '允许浏览器访问本地网络。把配对指令粘贴到 Codex 对话框，按回车发送。'
+    : '点击下方按钮，或打开左上角菜单中的 MCP 开关。';
+  $('mcp-open').dataset.state = state;
+  $('mcp-open').setAttribute('aria-checked', String(Boolean(state)));
+  $('mcp-label').textContent = state ? 'MCP · ' + state : 'MCP';
+  $('mcp-open').title = state ? '点击断开' : '开启并复制配对指令';
+}
 function stopMcp(message = '') {
   if (!mcpSession) return;
+  finishMcpMotion();
+  $('mcp-progress').hidden = true;
   mcpSession.controller.abort();
   mcpSession = null;
   $('mcp-prompt').value = '';
-  $('mcp-prompt').hidden = $('mcp-stop').hidden = $('mcp-badge').hidden = true;
+  $('mcp-prompt').hidden = $('mcp-stop').hidden = true;
   $('mcp-start').hidden = false;
   $('mcp-start').textContent = '开启并复制配对指令';
   $('mcp-state').textContent = message;
+  setMcpState();
 }
 window.addEventListener('pagehide', () => stopMcp());
-$('mcp-stop').onclick = () => stopMcp('已断开');
-$('mcp-badge').onclick = $('mcp-open').onclick = () => {
-  closeMenus();
-  $('mcp-map').textContent = map.title;
-  $('mcp-dialog').showModal();
+$('mcp-stop').onclick = () => stopMcp();
+$('mcp-open').onclick = () => {
+  if (mcpSession) return stopMcp();
+  openDialog('key-dialog', true);
+  $('mcp-start').click();
 };
 
 async function pollMcp(session) {
@@ -13730,7 +13780,7 @@ async function pollMcp(session) {
     if (session.mapId !== map.id) return stopMcp();
     if (Date.now() - last > (connected ? 90000 : 300000)) {
       stopMcp('连接超时，请重新开启并检查 Codex 配置和浏览器本地网络权限。');
-      if (!$('mcp-dialog').open) $('mcp-dialog').showModal();
+      if (!$('key-dialog').open) openDialog('key-dialog', true);
       return;
     }
     try {
@@ -13743,12 +13793,12 @@ async function pollMcp(session) {
       if (mcpSession !== session || map.id !== session.mapId) return;
       if (proof !== code.slice(32)) return stopMcp('配对失败，请重新开启');
       last = Date.now();
-      if (!connected || $('mcp-badge').textContent === 'MCP 重连中') {
+      if (!connected || $('mcp-open').dataset.state !== '已连接') {
         connected = true;
         $('mcp-prompt').value = '';
         $('mcp-prompt').hidden = $('mcp-start').hidden = true;
         $('mcp-state').textContent = '已连接，可关闭此窗口。每批修改都可以撤销。';
-        $('mcp-badge').textContent = '● MCP 已连接';
+        setMcpState('已连接');
       }
       reply = {};
       if (request) {
@@ -13760,7 +13810,7 @@ async function pollMcp(session) {
     } catch {
       if (controller.signal.aborted) return;
       if (connected) {
-        $('mcp-badge').textContent = 'MCP 重连中';
+        setMcpState('连接中');
         $('mcp-state').textContent = '连接中断，正在重试。若已重启 Codex，请断开并重新配对。';
       }
     }
@@ -13771,21 +13821,108 @@ async function pollMcp(session) {
 $('mcp-start').onclick = async () => {
   const prompt = $('mcp-prompt');
   if (!mcpSession) {
+    $('mcp-setup').open = false;
     const code = Array.from(crypto.getRandomValues(new Uint8Array(32)), n => n.toString(16).padStart(2, '0')).join('');
     mcpSession = { code, mapId: map.id, controller: new AbortController() };
     prompt.value = '请使用 cuba MCP 的 pair 工具连接，code 为 ' + code +
       '。然后调用 read_canvas 读取脑图，等我说明要做的修改。';
-    prompt.hidden = $('mcp-stop').hidden = $('mcp-badge').hidden = false;
-    $('mcp-badge').textContent = 'MCP 等待连接';
+    prompt.hidden = $('mcp-stop').hidden = false;
+    setMcpState('连接中');
     $('mcp-start').textContent = '重新复制';
     pollMcp(mcpSession);
   }
   const session = mcpSession;
   try {
     await navigator.clipboard.writeText(prompt.value);
-    if (session === mcpSession) $('mcp-state').textContent = '已复制，请在 5 分钟内粘贴给本机 Codex。仅发给可信助手，并允许浏览器访问本地网络。';
+    if (session === mcpSession && !prompt.hidden) $('mcp-state').textContent = '已复制，请在 5 分钟内粘贴给本机 Codex。仅发给可信助手，并允许浏览器访问本地网络。';
   } catch {
+    if (session !== mcpSession || prompt.hidden) return;
     prompt.select();
     $('mcp-state').textContent = '请手动复制下方指令，5 分钟内发给可信的本机助手。';
   }
 };
+
+function showMcpProgress(text, count, total) {
+  clearTimeout(mcpProgressTimer);
+  const progress = $('mcp-progress').querySelector('progress');
+  progress.max = Math.max(1, total);
+  progress.value = count;
+  $('mcp-activity').textContent = text;
+  $('mcp-progress').hidden = false;
+  mcpProgressTimer = setTimeout(() => { $('mcp-progress').hidden = true; }, 2200);
+}
+
+// Animate only rendering items. The workspace, undo history and MCP reads
+// always see the complete batch, even if an interaction skips the motion.
+function finishMcpMotion() {
+  if (!mcpMotion) return;
+  const { changes, frame } = mcpMotion;
+  cancelAnimationFrame(frame);
+  mcpMotion = null;
+  for (const { item, node, routeKey } of changes) {
+    item.node = node;
+    item.routeKey = routeKey;
+    item.element.style.left = node.x - item.width / 2 + 'px';
+    item.element.style.top = node.y - item.height / 2 + 'px';
+    item.element.removeAttribute('data-mcp-moving');
+  }
+  $('mcp-progress').hidden = true;
+  draw();
+}
+for (const event of ['pointerdown', 'wheel', 'keydown', 'resize']) {
+  window.addEventListener(event, finishMcpMotion, { capture: true, passive: true });
+}
+
+function playMcpChanges(original, actions) {
+  const before = new Map(original.nodes.map(node => [node.id, node]));
+  const parents = new Map(map.edges.filter(edge => edge.branch).map(edge => [edge.to, edge.from]));
+  const changes = [];
+  for (const node of map.nodes) {
+    const old = before.get(node.id);
+    const item = nodes.get(node.id);
+    if (!item || !isVisible(node.id) || photoOwner(node) || node.arrowLabel) continue;
+    if (old && old.x === node.x && old.y === node.y && old.title === node.title &&
+        old.content === node.content && old.appearance === node.appearance) continue;
+    const start = old ?? before.get(parents.get(node.id)) ?? node;
+    const x = (start.x * original.view.scale + original.view.x - view.x) / view.scale;
+    const y = (start.y * original.view.scale + original.view.y - view.y) / view.scale;
+    changes.push({ item, node, routeKey: item.routeKey, x, y });
+  }
+  const total = changes.length;
+  const done = total ? '助手已调整 ' + total + ' 个节点' : '助手已执行 ' + actions.length + ' 项操作';
+  if (!total || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    showMcpProgress(done, 1, 1);
+    return;
+  }
+  const flow = actions.findLast(a => a.op === 'layout')?.direction === 'down' ? 'y' : 'x';
+  changes.sort((a, b) => a.node[flow] - b.node[flow]);
+  const spread = Math.min(1800, (total - 1) * 95);
+  const start = performance.now();
+  const motion = mcpMotion = { changes };
+  for (const { item, node } of changes) item.node = { ...node };
+  function tick(now) {
+    if (mcpMotion !== motion) return;
+    let placed = 0;
+    for (const [index, { item, node, x, y }] of changes.entries()) {
+      const delay = spread * index / Math.max(1, total - 1);
+      const t = clamp((now - start - delay) / 620, 0, 1);
+      if (t === 1) placed++;
+      const ease = t * t * (3 - 2 * t);
+      item.node.x = x + (node.x - x) * ease;
+      item.node.y = y + (node.y - y) * ease;
+      item.routeKey = 'mcp/' + item.node.x + '/' + item.node.y;
+      item.element.style.left = item.node.x - item.width / 2 + 'px';
+      item.element.style.top = item.node.y - item.height / 2 + 'px';
+      item.element.toggleAttribute('data-mcp-moving', t > 0 && t < 1);
+    }
+    if (placed === total) {
+      finishMcpMotion();
+      showMcpProgress(done, total, total);
+      return;
+    }
+    showMcpProgress('助手正在整理 · ' + placed + ' / ' + total, placed, total);
+    draw();
+    motion.frame = requestAnimationFrame(tick);
+  }
+  tick(start);
+}
