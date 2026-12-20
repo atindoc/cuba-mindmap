@@ -9195,11 +9195,12 @@ function selectPlace(place) {
 
 function visitPlace(place, index) {
   const byNumber = index !== undefined;
-  index ??= place.active ?? 0;
-  const area = place.regions[index] ?? place.regions[0];
+  const active = place.regions[place.active] ? place.active : 0;
+  index ??= active;
+  const area = place.regions[index];
   selectPlace(byNumber ? null : place);
   if (!area) return;
-  place.active = place.regions.indexOf(area);
+  place.active = index;
   const buttons = atlasCards.get(place).querySelectorAll('.atlas-areas button');
   buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === place.active)));
   if (byNumber) buttons[place.active].focus({ preventScroll: true });
@@ -9220,6 +9221,7 @@ function visitPlace(place, index) {
   const nearbyPan = scale === view.scale &&
     Math.hypot(x - view.x, y - view.y) <= .55 * Math.hypot(width, height);
   moveCamera(x, y, nearbyPan ? 240 : 360, scale);
+  if (index !== active) saveAtlas(false);
 }
 
 function updateAreaButtons(place, card) {
@@ -9323,6 +9325,12 @@ function renderAtlas() {
     card.tabIndex = -1;
     card.setAttribute('role', 'button');
     card.setAttribute('aria-pressed', 'false');
+    // Pointer clicks are handled on release after distinguishing clicks from drags.
+    card.onclick = event => {
+      if (event.detail === 0 && !event.target.closest('button,textarea,[contenteditable],.comment-card')) {
+        visitPlace(place);
+      }
+    };
     updateAtlasComment(place, card);
     card.classList.toggle('text-box', Boolean(place.text));
     const label = document.createElement('span');
