@@ -147,7 +147,22 @@
           </div>
           <input id="workspace-file" type="file" accept=".cuba,.json,application/json,.md,.markdown,text/markdown" hidden>
           <input id="source-folder" type="file" webkitdirectory multiple hidden>
-          <button id="mcp-open" type="button" aria-haspopup="dialog" aria-controls="mcp-dialog"><span data-icon="plug"></span><span id="mcp-label">MCP</span></button>
+          <button id="mcp-open" type="button" aria-expanded="false" aria-controls="mcp-panel"><span aria-hidden="true" class="ai-icon">AI</span><span id="mcp-label">MCP</span></button>
+          <section id="mcp-panel" class="management-panel" hidden aria-label="选择 Agent">
+            <div id="mcp-agents" role="group" aria-label="选择 Agent">
+              <button type="button" aria-pressed="true" title="Codex"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 26a7 7 0 0 1-3-13 11 11 0 0 1 21-1 7.5 7.5 0 0 1-2 14Z"/><path d="m10 13 4 4-4 4m7 0h5" fill="none" stroke="var(--tile)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Codex</button>
+              <button type="button" aria-pressed="false" title="Claude Code"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="m14 2 3-1 1 10 5-9 2 2-5 9 10-5 1 3-10 5 10 1-1 3-9-1 8 7-2 2-9-7 3 10-3 1-3-11-4 10-3-1 4-10-9 7-2-3 10-7-10-1v-3l11 1-9-7 2-2 9 7Z"/></svg>Claude</button>
+              <button type="button" aria-pressed="false" title="Cursor"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill-rule="evenodd" d="M16 1 29 8v16l-13 7-13-7V8Zm0 2L5 9h22Zm0 26 11-19-11 6L5 10l11 9Z"/></svg>Cursor</button>
+              <button type="button" aria-pressed="false" title="Gemini CLI"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 0Q17 14 32 16Q18 17 16 32Q14 18 0 16Q14 14 16 0"/></svg>Gemini</button>
+              <button type="button" aria-pressed="false" title="其他 MCP 助手"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="6" cy="16" r="2.5"/><circle cx="16" cy="16" r="2.5"/><circle cx="26" cy="16" r="2.5"/></svg>其他</button>
+            </div>
+            <textarea readonly id="mcp-prompt" aria-label="配对指令" rows="5" spellcheck="false"></textarea>
+            <div class="mcp-controls">
+              <button id="mcp-start" aria-live="polite" type="button">复制</button>
+              <button id="mcp-refresh" type="button">刷新</button>
+            </div>
+            <div id="mcp-state" role="status"></div>
+          </section>
           <button id="theme-menu" aria-expanded="false" aria-controls="theme-options"><span data-icon="paper"></span>主题</button>
           <div id="theme-options" class="management-panel" hidden>
             <div id="theme-list"></div>
@@ -250,9 +265,9 @@
         <p>命令适用于 macOS、Linux 和 PowerShell。其他支持 MCP 的助手请选择 stdio，命令填 node，参数填脚本绝对路径。</p>
       </details>
       <h3>1　连接当前脑图</h3>
-      <p>从左下角管理菜单点 MCP，复制配对指令，粘贴到助手的对话框并发送。浏览器询问时允许访问本地网络。</p>
+      <p>从左下角管理菜单点 MCP，选择 Agent，点「复制」，5 分钟内粘贴到对应助手的对话框并发送。浏览器询问时允许访问本地网络。</p>
       <h3>2　从主题生成，或整理已有内容</h3>
-      <p>新建空白脑图，在 MCP 连接窗口选择你喜欢的旧图，填入主题后复制配对指令。也可以配对后直接发主题。助手负责查资料和写内容，Cuba 按参考风格排版。</p>
+      <p>配对后，直接把主题发给助手。连接期间，Cuba 会在本机记住你手动调整的布局、形状和颜色，供下次生成时使用。只向助手提供偏好参数，不读取其他脑图。<button type="button" class="form-button" id="mcp-forget">清除排版偏好</button></p>
       <p>例如「村上春树，按阅读路线整理，附代表作、图片和出处」。选中带折叠标记的节点，按 <kbd id="mcp-fold-key">Q</kbd> 展开。已有内容时，可以发送下面的示例。</p>
       <p>配图可来自右上角搜索、助手自己的检索或生图工具。助手也能直接绘制图标。要导入本机配图，请把 PNG、JPEG 或 WebP 放在连接脚本旁的 mcp-images 文件夹，单张不超过 8 MiB。请只放允许助手使用的图片。</p>
       <p id="mcp-example">请用 Cuba MCP 读完整张脑图，按章节从左到右整理。把归属明确的代码片和图片收藏到对应节点，保留原文和连线。用 Map 创建章节导航。</p>
@@ -262,26 +277,6 @@
       <p>还可以让助手用荧光笔标重点、画箭头、添加文本框和评论，折叠次要分支，或用 Zen 模式聚焦一个章节。保持页面打开，完成后点击菜单中的「MCP · 已连接」断开。</p>
       <small>只发给可信助手。配对后可读写当前脑图和 Map，包括代码、评论和附件信息。内容可能发送给模型服务。助手使用右上角搜索时，关键词会发给维基百科。刷新配对指令会使旧连接失效。</small>
     </section>
-  </dialog>
-  <dialog id="mcp-dialog" aria-labelledby="mcp-heading">
-    <form method="dialog" class="dialog-heading"><h1 id="mcp-heading">MCP 连接</h1><button class="icon-button" aria-label="关闭" data-icon="close"></button></form>
-    <strong id="mcp-map"></strong>
-    <label id="mcp-topic-label">生成主题（可选）<input id="mcp-topic" maxlength="180" placeholder="例如，村上春树的作品与阅读路线" autocomplete="off"></label>
-    <details id="mcp-style">
-      <summary>参考我的脑图 · <span id="mcp-count"></span></summary>
-      <div id="mcp-samples"></div>
-      <small id="mcp-traits"></small>
-      <small>选项保存在本机。只分享统计特征，不分享参考图的标题、正文或图片。取消勾选即可停用。</small>
-    </details>
-    <p id="mcp-guide">5 分钟内发给可信的本机助手，配对后可读写当前脑图和 Map。</p>
-    <textarea readonly id="mcp-prompt" aria-label="配对指令" rows="5" spellcheck="false"></textarea>
-    <div class="mcp-controls">
-      <button id="mcp-start" aria-live="polite" class="form-button" type="button">复制配对指令</button>
-      <button id="mcp-refresh" class="form-button" type="button">刷新</button>
-      <button id="mcp-stop" class="form-button" type="button">断开</button>
-    </div>
-    <p id="mcp-state" role="status"></p>
-    <button id="mcp-how" type="button">MCP 说明</button>
   </dialog>
   <div id="mcp-progress" role="status" hidden><span data-icon="tidy"></span><span id="mcp-activity"></span><progress></progress></div>
 </body>

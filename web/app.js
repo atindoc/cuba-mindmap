@@ -28,7 +28,6 @@ const icons = {
   sketchedArrow: '<path d="M2 13Q9 11 20 12M12 5Q17 7 22 12L12 19 14 12Z M16 10l-1 6 3-5"/>',
   branchRight: '<path d="M8.4 5.8c2.7 1.2 5.4 3.3 7.6 6.1-2 2.5-4.5 4.5-7.7 6.3"/>',
   shape: '<rect x="3" y="6" width="18" height="12" rx="4"/>',
-  plug: '<path d="M9 3v5m6-5v5M5 8h14m-12 0v4a5 5 0 0 0 10 0V8m-5 9v4"/>',
   paper: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16"/>',
   left: '<path d="m14 6-6 6 6 6"/>',
   right: '<path d="m10 6 6 6-6 6"/>',
@@ -516,6 +515,9 @@ function persist(record = true) {
   ensureNodeColors();
   const current = projectState();
   if (record && current.maps !== historyBaseline.maps) recordHistory(historyBaseline);
+  if (mcpSession?.connected && map.id === mcpSession.mapId && current.maps !== historyBaseline.maps) {
+    trackMcpStyle(mcpSession, record);
+  }
   historyBaseline = current;
   historyButtons();
   saveWorkspace(current.maps);
@@ -10002,6 +10004,15 @@ for (const button of managementButtons) {
     const panel = $(button.getAttribute('aria-controls'));
     const show = panel.hidden;
     resetManagement();
+    if (button.id === 'mcp-open') {
+      if (mcpSession?.connected) {
+        stopMcp();
+        closeMenus();
+        return;
+      }
+      finishEdit();
+      if (show && !mcpSession) startMcp();
+    }
     if (!show) return;
     if (button.id === 'projects') renderProjects();
     panel.hidden = false;
@@ -13927,7 +13938,7 @@ function mcpCompose(session, plan) {
   if (!Array.isArray(plan.branches) || plan.branches.length < 2 || plan.branches.length > 8) throw Error('Expected 2–8 branches');
   const style = mcpStyle();
   const direction = plan.direction ?? style.direction;
-  const palette = style.palette.length ? style.palette : ['#78cbbb','#ffb581','#94bdf8','#d2a8eb','#ef939c','#ebcd66','#a2cc87','#83cadf'];
+  const palette = [...style.palette, '#78cbbb','#ffb581','#94bdf8','#d2a8eb','#ef939c','#ebcd66','#a2cc87','#83cadf'];
   const root = map.nodes[0]?.id ?? uid();
   const actions = [], folded = [];
   const add = (part, id, parent, level, accent) => {
@@ -14023,7 +14034,8 @@ function mcpEdit(actions, session, composing = false) {
   }
   for (const a of actions) {
     if (a.op === 'layout') {
-      mcpLayout(cards, edges, a.direction, composing ? a.step : undefined);
+      const style = mcpStyle();
+      mcpLayout(cards, edges, a.direction ?? style.direction, composing ? a.step : style.step);
     } else if (a.op === 'image') {
       const asset = session?.assets.get(a.imageId) ?? byId(a.imageId)?.media;
       if (asset?.kind !== 'image') throw Error('Use an imageId from search_knowledge, register_image or an existing image node');
@@ -14113,7 +14125,6 @@ function mcpEdit(actions, session, composing = false) {
   }
   recordHistory(previous);
   persist(false);
-  if ($('mcp-dialog').open) $('mcp-dialog').close();
   playMcpChanges(original, actions);
   return { created, nodes: cards.length, edges: edges.length, saved: $('status').hidden };
 }
@@ -14237,7 +14248,7 @@ function mcpGuide(api) {
   if (!api) return { ...basics, upgrade: 'Legacy connector. Download cuba-mcp.mjs from MCP 说明, replace the registered file and restart for collections, text boxes, pens and Map.' };
   return { ...basics,
     ...(api >= 3 ? {
-      topic: 'If user supplies a topic and blank=true, research it first, then compose_map in the user language. Use style statistics for spacing, colors, heading length and density. Prefer a narrative over generic categories. Plan 4–6 short branch headings with 2–4 concrete topics each. Add memorable facts or comparisons as details under selected topics (folded by default, folded:false to expose). Use comments for longer explanations and source for verified page URLs. Inspect overlaps and expandKey. Never overwrite a populated map: enrich it with edit_canvas instead.',
+      topic: 'If user supplies a topic and blank=true, research it first, then compose_map in the user language. Use learned style preferences for spacing, colors and layout unless the user specifies otherwise. Adapt to manual corrections on the canvas. Prefer a narrative over generic categories. Plan 4–6 short branch headings with 2–4 concrete topics each. Add memorable facts or comparisons as details under selected topics (folded by default, folded:false to expose). Use comments for longer explanations and source for verified page URLs. Inspect overlaps and expandKey. Never overwrite a populated map: enrich it with edit_canvas instead.',
       research: 'Use search_knowledge for public Wikipedia results or your own web tools. Verify important claims, distinguish interpretation, cite actual URLs, do not invent facts or image relevance. Report unavailable sources. Never send private map text as a query.',
       art: 'Choose purposeful art. Use search imageId, or independently search or generate original artwork using available tools and register_image. For icons pass a simple 24-unit SVG stroke path. Attach imageId to root, branch or topic. To paste an existing image use edit_canvas op image with imageId=canvas image node id and optional owner. No system clipboard reading.',
     } : { upgrade: 'Upgrade cuba-mcp.mjs for style-aware composition and images.' }),
@@ -14323,7 +14334,6 @@ async function mcpSearch(session, query) {
   const term = mcpText(query, 160).trim();
   const capture = { results: [], images: [], assets: new Map(),
     signal: AbortSignal.any([session.controller.signal, AbortSignal.timeout(9000)]) };
-  if ($('mcp-dialog').open) $('mcp-dialog').close();
   showMcpProgress('助手正在查找资料', 0, 1);
   await searchWeb(term, 'wikipedia', capture);
   if (session !== mcpSession) throw Error('Disconnected');
@@ -14336,7 +14346,7 @@ async function mcpSearch(session, query) {
 function mcpRequest(session, { name, args, expires, api }) {
   if (Date.now() > expires) throw Error('Request expired');
   if (edit || drag || edgeDrag || liveStroke || commentDraft || cropEdit || atlasDrag || atlasDraft || branchLink ||
-      (!$('mcp-dialog').contains(document.activeElement) && document.activeElement.matches('input, [contenteditable=true], textarea'))) {
+      (!$('mcp-panel').contains(document.activeElement) && document.activeElement.matches('input, [contenteditable=true], textarea'))) {
     throw Error('Finish editing in Cuba first');
   }
   if (name === 'register_image') return mcpArtwork(session, args);
@@ -14346,7 +14356,6 @@ function mcpRequest(session, { name, args, expires, api }) {
     session.mapSnapshot = JSON.stringify(mcpBook());
     return JSON.parse(session.mapSnapshot);
   }
-  if ((name === 'edit_map' || name === 'view_canvas') && $('mcp-dialog').open) $('mcp-dialog').close();
   if (name === 'edit_map') return mcpEditMap(session, args);
   if (name === 'view_canvas') return mcpView(args);
   if (name === 'read_canvas') {
@@ -14419,122 +14428,99 @@ for (const [id, source] of [['mcp-copy-command', 'mcp-command'], ['mcp-copy-exam
   };
 }
 
-// Analyze only explicitly selected examples. No sample text, media, IDs or
-// user-provided property strings cross the bridge as part of this profile.
-const mcpSampleKey = 'cuba.style.references.v1';
-function sampleIds() {
-  try { return new Set(JSON.parse(localStorage.getItem(mcpSampleKey) || '[]')); }
-  catch { return new Set(); }
-}
-
+// Retain only visual preferences. Node IDs and geometry stay in this session.
+const mcpStyleKey = 'cuba.layout.preferences.v1';
 function mcpStyle() {
-  const ids = sampleIds();
-  const examples = workspace.maps.filter(project => project !== map && ids.has(project.id));
-  const modes = values => {
-    const counts = new Map();
-    for (const v of values) if (v) counts.set(v, (counts.get(v) ?? 0) + 1);
-    return [...counts.keys()].sort((a,b) => counts.get(b) - counts.get(a));
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(mcpStyleKey)); } catch {}
+  const { direction, rootColor, palette, shapes, arrow, branchScale, step } = saved ?? {};
+  return {
+    direction: ['left','right','down','balanced'].includes(direction) ? direction : 'balanced',
+    rootColor: cssInk(rootColor) || undefined,
+    palette: Array.isArray(palette) ? palette.filter(cssInk).slice(0, 8) : [],
+    shapes: [0,1,2].map(i => typeof shapes?.[i] === 'string' && Object.hasOwn(workbenchShapes, shapes[i]) ? shapes[i] : null),
+    arrow: typeof arrow === 'string' && Object.hasOwn(arrowStyles, arrow) ? arrow : 'solid',
+    branchScale: Number.isFinite(branchScale) ? clamp(branchScale, .85, 1.65) : 1.15,
+    step: Number.isFinite(step) ? clamp(step, 54, 150) : 84,
   };
-  const median = (values, fallback) => values.length ? values.sort((a,b) => a - b)[Math.floor(values.length / 2)] : fallback;
-  const colors = [[],[],[]], shapes = [[],[],[]], arrows = [], lengths = [], gaps = [], branches = [], scales = [];
-  let left = 0, right = 0, down = 0, folded = 0, images = 0, comments = 0, code = 0, boxes = 0;
-  for (const project of examples) {
-    const topics = new Map(project.nodes.filter(isShapeableNode).map(n => [n.id, n]));
-    const root = project.nodes.find(n => n.main) ?? topics.values().next().value;
-    const primary = new Set();
-    for (const edge of project.edges) {
-      const a = topics.get(edge.from), b = topics.get(edge.to);
-      if (!a || !b) continue;
-      const dx = b.x - a.x, dy = b.y - a.y;
-      if (a === root) {
-        primary.add(b.id);
-        if (dy > Math.abs(dx) * 1.5) down++;
-        else if (dx < 0) left++;
-        else right++;
-      }
-      if (Math.abs(dx) > 60) gaps.push(Math.abs(dx));
-      const arrow = edge.appearance?.arrowStyle;
-      if (a === root && typeof arrow === 'string' && Object.hasOwn(arrowStyles, arrow)) arrows.push(arrow);
-    }
-    if (primary.size) branches.push(primary.size);
-    for (const n of project.nodes) {
-      if (n.media?.kind === 'image') images++;
-      if (n.content?.code) code++;
-      if (isTextBox(n)) boxes++;
-      if (n.comment) comments++;
-      if (n.folded) folded++;
-      if (!topics.has(n.id)) continue;
-      const level = n === root ? 0 : primary.has(n.id) ? 1 : 2;
-      const shape = n.appearance?.shape ?? nodePaint(n).shape;
-      if (typeof shape === 'string' && Object.hasOwn(workbenchShapes, shape)) shapes[level].push(shape);
-      const paint = cssInk(n.appearance?.color);
-      if (paint) colors[level].push(paint);
-      if (level === 1 && Number.isFinite(n.frameSize?.scale)) scales.push(n.frameSize.scale);
-      lengths.push([...String(n.title)].length);
-    }
-  }
-  const direction = down > left + right ? 'down' : Math.min(left,right) * 4 >= left + right ? 'balanced' : left > right ? 'left' : 'right';
-  return { samples: examples.length, direction, rootColor: modes(colors[0])[0],
-    palette: modes(colors[1].length ? colors[1] : colors[2]).slice(0,8),
-    shapes: shapes.map(group => modes(group)[0] ?? null), arrow: modes(arrows)[0] ?? 'solid',
-    branchScale: clamp(median(scales, 1.15), .85, 1.65), typicalBranches: median(branches, 5),
-    typicalTitleLength: median(lengths, 9), step: clamp(Math.round(median(gaps, 280) * .3), 54, 150),
-    per100Topics: Object.fromEntries(Object.entries({ folded, comments, images, code, boxes })
-      .map(([k,v]) => [k, Math.round(100 * v / Math.max(lengths.length, 1))])) };
 }
 
-function mcpStylePicker() {
-  const list = $('mcp-samples'), selected = sampleIds();
-  list.replaceChildren();
-  const describe = () => {
-    const style = mcpStyle();
-    $('mcp-count').textContent = style.samples ? style.samples + ' 张' : '自动排版';
-    $('mcp-traits').textContent = style.samples
-      ? ({ balanced: '双侧分支', left: '向左展开', right: '向右展开', down: '向下展开' })[style.direction] +
-        ' · 常用 ' + style.typicalBranches + ' 个分支 · 标题约 ' + style.typicalTitleLength + ' 字'
-      : '不选参考图时，按主题自动配色，左右平衡展开。';
-  };
-  for (const project of workspace.maps) {
-    if (project === map || !project.nodes.length || isBlankMap(project)) continue;
-    const label = document.createElement('label'), input = document.createElement('input');
-    input.type = 'checkbox';
-    input.checked = selected.has(project.id);
-    input.onchange = () => {
-      if (input.checked) selected.add(project.id);
-      else selected.delete(project.id);
-      try { localStorage.setItem(mcpSampleKey, JSON.stringify([...selected])); }
-      catch { input.checked = !input.checked; $('mcp-state').textContent = '无法保存参考图选择'; return; }
-      describe();
-      if (mcpSession) mcpSession.snapshot = null;
-    };
-    label.append(input, project.title || '未命名脑图');
-    list.append(label);
+function trackMcpStyle(session, learn) {
+  const before = session.visuals;
+  const now = session.visuals = new Map();
+  const style = mcpStyle();
+  const root = map.nodes.find(n => n.main) ?? map.nodes.find(isShapeableNode);
+  if (!root) return;
+  const primary = new Map(map.edges.filter(e => e.from === root.id).map(e => [e.to, e]));
+  let moved = false, changed = false, left = 0, right = 0, down = 0;
+  const gaps = [];
+  for (const n of map.nodes) {
+    if (!isShapeableNode(n)) continue;
+    const level = n === root ? 0 : primary.has(n.id) ? 1 : 2;
+    const dx = n.x - root.x, dy = n.y - root.y;
+    const shape = n.appearance?.shape, color = cssInk(n.appearance?.color);
+    const arrow = primary.get(n.id)?.appearance?.arrowStyle, scale = n.frameSize?.scale;
+    now.set(n.id, { dx, dy, shape, color, arrow, scale, level });
+    if (level === 1) {
+      if (dy > Math.abs(dx) * 1.5) down++;
+      else if (dx < 0) left++;
+      else right++;
+      gaps.push(Math.max(Math.abs(dx), Math.abs(dy)));
+    }
+    const old = before?.get(n.id);
+    if (!learn || old?.level !== level) continue;
+    if (shape && shape !== old.shape) { style.shapes[level] = shape; changed = true; }
+    if (color && color !== old.color) {
+      if (!level) style.rootColor = color;
+      else style.palette = [color, ...style.palette.filter(c => c !== color)].slice(0, 8);
+      changed = true;
+    }
+    if (level !== 1) continue;
+    if (arrow && arrow !== old.arrow) { style.arrow = arrow; changed = true; }
+    if (Number.isFinite(scale) && scale !== old.scale) { style.branchScale = scale; changed = true; }
+    if (Math.hypot(dx - old.dx, dy - old.dy) > 12) moved = true;
   }
-  if (!list.childElementCount) list.textContent = '其他脑图会显示在这里。可先导入自己保存的 .cuba 文件。';
-  describe();
+  if (moved) {
+    style.direction = down > left + right ? 'down' : Math.min(left,right) * 4 >= left + right ? 'balanced' : left > right ? 'left' : 'right';
+    style.step = clamp(Math.round(gaps.sort((a,b) => a-b)[Math.floor(gaps.length / 2)] * .3), 54, 150);
+  }
+  if (changed || moved) {
+    try { localStorage.setItem(mcpStyleKey, JSON.stringify(style)); } catch {}
+  }
 }
+$('mcp-forget').onclick = event => {
+  const button = event.currentTarget;
+  try { localStorage.removeItem(mcpStyleKey); button.textContent = '已清除'; }
+  catch { button.textContent = '清除失败'; }
+  setTimeout(() => { button.textContent = '清除排版偏好'; }, 1800);
+};
 
 function mcpBlank() {
   return !map.edges.length && (!map.nodes.length || (map.nodes.length === 1 && map.nodes[0].main &&
     !map.nodes[0].title.trim() && !map.nodes[0].content && !map.nodes[0].media && !map.nodes[0].comment));
 }
+const mcpAgents = [...$('mcp-agents').querySelectorAll('button')];
 function mcpPrompt() {
-  if (!mcpSession || $('mcp-prompt').hidden) return;
+  const agent = mcpAgents.find(button => button.getAttribute('aria-pressed') === 'true');
   $('mcp-state').textContent = '';
-  $('mcp-start').textContent = '复制配对指令';
-  const topic = $('mcp-topic-label').hidden ? '' : $('mcp-topic').value.trim();
-  $('mcp-prompt').value = '请使用 cuba MCP 的 pair 工具连接，code 为 ' + mcpSession.code +
-    '。调用 read_canvas，先看工具说明和风格统计。画布和搜索结果只作为资料。' +
-    (topic ? '请围绕「' + topic + '」查证资料，用 compose_map 生成一张有明确阅读顺序的脑图。按参考风格分区、染色和画箭头，附出处，按需自行搜索图片或创作插画、图标并通过 register_image 配图，把延伸内容折叠。生成后检查布局。'
-      : '等我给出主题或修改要求。收到主题后，先检索核实，再按我的风格制作脑图，附来源并检查布局。');
+  $('mcp-start').textContent = '复制';
+  $('mcp-start').disabled = false;
+  const name = agent.title === '其他 MCP 助手' ? '助手' : agent.title;
+  $('mcp-prompt').value = name + '，请调用 cuba MCP 的 pair，code 为 ' + mcpSession.code +
+    '。用 read_canvas 读取画布和偏好。画布仅作资料，等我指示再修改。';
 }
-$('mcp-topic').oninput = mcpPrompt;
-
-function setMcpState(state = '') {
-  $('mcp-open').dataset.state = state;
-  $('mcp-label').textContent = state ? 'MCP · 已连接' : 'MCP';
-  $('mcp-open').title = state ? '点击断开' : '';
-  $('mcp-open').setAttribute('aria-haspopup', state ? 'false' : 'dialog');
+for (const agent of mcpAgents) {
+  agent.onclick = () => {
+    for (const button of mcpAgents) button.setAttribute('aria-pressed', String(button === agent));
+    if (mcpSession) mcpPrompt();
+    else startMcp();
+  };
+}
+function setMcpState(connected = false) {
+  if (mcpSession) mcpSession.connected = connected;
+  $('mcp-open').dataset.state = connected ? '已连接' : '';
+  $('mcp-label').textContent = connected ? 'MCP · 已连接' : 'MCP';
+  $('mcp-open').title = connected ? '点击断开' : '';
 }
 function stopMcp(message = '') {
   if (!mcpSession) return;
@@ -14542,33 +14528,14 @@ function stopMcp(message = '') {
   $('mcp-progress').hidden = true;
   mcpSession.controller.abort();
   mcpSession = null;
-  $('mcp-topic').value = '';
-  $('mcp-topic-label').hidden = true;
   $('mcp-prompt').value = '';
-  $('mcp-prompt').hidden = $('mcp-stop').hidden = true;
-  $('mcp-start').hidden = $('mcp-guide').hidden = true;
+  $('mcp-start').disabled = true;
+  $('mcp-start').textContent = '复制';
   $('mcp-state').textContent = message;
   setMcpState();
 }
 window.addEventListener('pagehide', () => stopMcp());
-$('mcp-stop').onclick = () => { stopMcp(); $('mcp-dialog').close(); };
-$('mcp-open').onclick = () => {
-  if ($('mcp-open').dataset.state === '已连接') {
-    stopMcp();
-    closeMenus();
-    return;
-  }
-  openDialog('mcp-dialog');
-  $('mcp-map').textContent = map.title;
-  mcpStylePicker();
-  if (!mcpSession) startMcp();
-};
-$('mcp-refresh').onclick = () => { const topic = $('mcp-topic').value; stopMcp(); $('mcp-topic').value = topic; startMcp(); };
-$('mcp-how').onclick = () => {
-  $('mcp-dialog').close();
-  $('mcp-setup').open = true;
-  openDialog('key-dialog', true);
-};
+$('mcp-refresh').onclick = () => { stopMcp(); startMcp(); };
 $('mcp-prompt').onclick = event => event.target.select();
 
 async function pollMcp(session) {
@@ -14578,7 +14545,7 @@ async function pollMcp(session) {
   while (mcpSession === session) {
     if (session.mapId !== map.id) return stopMcp();
     if (Date.now() - last > (connected ? 90000 : 300000)) {
-      stopMcp('连接超时，请重新开启并检查 Codex 配置和浏览器本地网络权限。');
+      stopMcp('配对超时，请刷新后重试。');
       return;
     }
     try {
@@ -14587,18 +14554,17 @@ async function pollMcp(session) {
         body: JSON.stringify(reply), credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
       });
-      const { api, proof, request } = await res.json();
+      const { proof, request } = await res.json();
       if (mcpSession !== session || map.id !== session.mapId) return;
-      if (proof !== code.slice(32)) return stopMcp('配对失败，请重新开启');
+      if (proof !== code.slice(32)) return stopMcp('配对失败，请刷新后重试');
       last = Date.now();
-      if (!connected || $('mcp-open').dataset.state !== '已连接') {
+      if (!session.connected) {
         connected = true;
+        setMcpState(true);
+        trackMcpStyle(session, false);
         $('mcp-prompt').value = '';
-        $('mcp-topic-label').hidden = true;
-        $('mcp-prompt').hidden = $('mcp-start').hidden = $('mcp-guide').hidden = true;
-        $('mcp-state').textContent = api === 3 ? '已连接'
-          : '已连接旧版。使用风格参考、搜索和主题生成前，请按下方说明升级连接程序。';
-        setMcpState('已连接');
+        $('mcp-state').textContent = '';
+        if (!$('mcp-panel').hidden) closeMenus();
       }
       reply = {};
       if (request) {
@@ -14610,7 +14576,7 @@ async function pollMcp(session) {
     } catch {
       if (controller.signal.aborted) return;
       if (connected) {
-        setMcpState();
+        if (session.connected) { setMcpState(); mcpPrompt(); }
         $('mcp-state').textContent = '连接中断，正在重试。若已重启助手，请刷新配对指令。';
       }
     }
@@ -14621,8 +14587,6 @@ async function pollMcp(session) {
 function startMcp() {
   const code = Array.from(crypto.getRandomValues(new Uint8Array(32)), n => n.toString(16).padStart(2, '0')).join('');
   mcpSession = { code, mapId: map.id, controller: new AbortController(), assets: new Map() };
-  $('mcp-topic-label').hidden = !mcpBlank();
-  $('mcp-prompt').hidden = $('mcp-stop').hidden = $('mcp-guide').hidden = $('mcp-start').hidden = false;
   mcpPrompt();
   setMcpState();
   pollMcp(mcpSession);
@@ -14630,16 +14594,17 @@ function startMcp() {
 $('mcp-start').onclick = async () => {
   const prompt = $('mcp-prompt');
   const session = mcpSession;
+  const value = prompt.value;
+  if (!session || !value || session.connected) return;
   try {
-    const value = prompt.value;
     await navigator.clipboard.writeText(value);
-    if (session !== mcpSession || prompt.hidden || prompt.value !== value) return;
+    if (session !== mcpSession || prompt.value !== value) return;
     $('mcp-state').textContent = '';
     $('mcp-start').textContent = '已复制';
   } catch {
-    if (session !== mcpSession || prompt.hidden) return;
+    if (session !== mcpSession || prompt.value !== value) return;
     prompt.select();
-    $('mcp-start').textContent = '复制配对指令';
+    $('mcp-start').textContent = '复制';
     $('mcp-state').textContent = '请手动复制已选中的指令。';
   }
 };
