@@ -9122,10 +9122,12 @@ function visitPlace(place, index) {
   const x = width / 2 - region.x * scale;
   const y = height / 2 - region.y * scale;
   let duration = 360;
-  if (byNumber && scale === view.scale) {
+  if (scale === view.scale) {
     const distance = Math.hypot(x - view.x, y - view.y);
-    const shortSide = Math.max(1, Math.min(width, height));
-    duration = 150 + 210 * Math.min(distance / shortSide, 1);
+    // Keep nearby Map jumps quick, then ease back to the full travel time.
+    const diagonal = Math.max(1, Math.hypot(width, height));
+    const t = clamp((distance / diagonal - .4) / .25, 0, 1);
+    duration = 150 + 210 * t * t * (3 - 2 * t);
   }
   moveCamera(x, y, duration, scale);
 }
