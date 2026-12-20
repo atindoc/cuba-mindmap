@@ -9194,18 +9194,15 @@ function visitPlace(place, index) {
   const narrow = matchMedia('(max-width: 760px)').matches;
   const width = narrow ? viewport.width : bounds.left;
   const height = narrow ? bounds.top : viewport.height;
-  const fit = Math.min((width - 52) / region.width, (height - 96) / region.height);
-  const scale = view.scale < readingThreshold ? clamp(fit, view.scale, editingScale) : view.scale;
+  const scale = view.scale < readingThreshold
+    ? clamp(frameFocusScale(region, width, height), view.scale, .6)
+    : view.scale;
   const x = width / 2 - region.x * scale;
   const y = height / 2 - region.y * scale;
-  let duration = 360;
-  if (scale === view.scale) {
-    const distance = Math.hypot(x - view.x, y - view.y);
-    // Keep nearby Map jumps quick, then ease back to the full travel time.
-    const diagonal = Math.max(1, Math.hypot(width, height));
-    const t = clamp((distance / diagonal - .4) / .25, 0, 1);
-    duration = 150 + 210 * t * t * (3 - 2 * t);
-  }
+  // Measure the target on screen before zooming, independent of the map origin.
+  const distance = Math.hypot(view.x + region.x * view.scale - width / 2,
+    view.y + region.y * view.scale - height / 2);
+  const duration = distance <= .55 * Math.hypot(width, height) ? 150 : 360;
   moveCamera(x, y, duration, scale);
 }
 
@@ -11079,9 +11076,8 @@ const readingThreshold = 0.55;
 const editingScale = 1.08;
 const focusDuration = 320;
 
-function frameFocusScale(item) {
-  return zoomScale(Math.min(0.78 * viewport.width / item.width,
-    0.78 * viewport.height / item.height));
+function frameFocusScale(item, width = viewport.width, height = viewport.height) {
+  return zoomScale(Math.min(0.78 * width / item.width, 0.78 * height / item.height));
 }
 
 function largeTextFrame(item) {
