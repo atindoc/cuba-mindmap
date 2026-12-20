@@ -1956,10 +1956,6 @@ body[data-theme="graffiti"] .atlas-areas button { border-radius: 48% 54% 46% 52%
 #management #mcp-open { white-space: nowrap; }
 #management #mcp-open[data-state="已连接"] { background: #000; color: #fff; }
 #mcp-state:empty { display: none; }
-#management .ai-icon {
-  width: var(--map-icon-size); text-align: center; font: 1000 19px/1 Arial, sans-serif;
-  letter-spacing: -1px; -webkit-text-stroke: .8px; color: inherit;
-}
 #management #mcp-panel {
   width: min(360px, calc(100vw - 260px)); padding: 15px; color: #111; background: #fff;
   border: 1px solid #bbb; border-radius: 12px; box-shadow: 0 5px 22px #0002; z-index: 3;

@@ -28,6 +28,7 @@ const icons = {
   sketchedArrow: '<path d="M2 13Q9 11 20 12M12 5Q17 7 22 12L12 19 14 12Z M16 10l-1 6 3-5"/>',
   branchRight: '<path d="M8.4 5.8c2.7 1.2 5.4 3.3 7.6 6.1-2 2.5-4.5 4.5-7.7 6.3"/>',
   shape: '<rect x="3" y="6" width="18" height="12" rx="4"/>',
+  plug: '<path stroke-width="2" d="M8.5 2.5V8m7-5.5V8M4 8h16M6 8v4.5a5 5 0 0 0 5 5h2a5 5 0 0 0 5-5V8m-6 9.5v4"/>',
   paper: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16"/>',
   left: '<path d="m14 6-6 6 6 6"/>',
   right: '<path d="m10 6 6 6-6 6"/>',
