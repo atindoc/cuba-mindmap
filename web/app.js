@@ -137,7 +137,6 @@ Object.assign(themes, {
 const defaultTheme = 'brutalist';
 const newTextFrame = { minWidth: 154, minHeight: 66, scale: 1.45 };
 const autoCodeCardMaxHeight = 480;
-const codePreviewLift = 10;
 const STORAGE = 'cuba.workspace.v2';
 const LEGACY = 'cuba.map.v1';
 const colors = ['#a36937', '#547e72', '#845c91', '#ae6658', '#57758f'];
@@ -3333,7 +3332,6 @@ function layoutPhotos() {
     item.element.classList.toggle('attachment-selected', isResizableAttachment(item) &&
       (item.node.id === selected || multiple.has(item.node.id)));
     item.element.classList.toggle('code-previewed', previewed);
-    if (!previewed) item.element.style.translate = '';
     if (collected && code) {
       item.element.setAttribute('aria-controls', codePreview.id);
       item.element.setAttribute('aria-expanded', String(previewed));
@@ -3411,11 +3409,8 @@ function layoutPhotos() {
         photo.element.style.transform = 'scale(' + scale + ')';
         photo.element.style.zIndex = open ? '30' : previewed ? '5' : '2';
         if (previewed) anchor.element.style.zIndex = '6';
-        // Keep the lower edge tucked behind the owner, even on small cards.
-        const lift = previewed ? Math.min(codePreviewLift, index === 0 ? Math.max(0, tuck - 1) * .3 : height * .07) : 0;
-        if (previewed) photo.element.style.translate = '0 -' + lift + 'px';
         const left = center - width / 2, right = center + width / 2;
-        let visibleBottom = imageBottom - Math.max(tuck, lift);
+        let visibleBottom = imageBottom - tuck;
         if (code && tuck) {
           // Cut out only the owner overlap. A wide row can extend past either side.
           const ownerScale = nodeFeedback.get(anchor)?.current ?? 1;
@@ -3424,19 +3419,18 @@ function layoutPhotos() {
           const halfWidth = (anchor.width / 2 - 2 + stroke) * ownerScale;
           const ownerLeft = x + shift - halfWidth, ownerRight = x + shift + halfWidth;
           const ownerTop = y + shift - (anchor.height / 2 - nodeOutlineInsetY + stroke) * ownerScale;
-          const cardBottom = imageBottom - lift;
-          visibleBottom = left < ownerLeft || right > ownerRight ? cardBottom : Math.min(cardBottom, ownerTop);
+          visibleBottom = left < ownerLeft || right > ownerRight ? imageBottom : Math.min(imageBottom, ownerTop);
           // Use local coordinates and leave room for the card shadow.
           const edge = photo.width + 20;
           const cutLeft = clamp((ownerLeft - left) / scale, -20, edge);
           const cutRight = clamp((ownerRight - left) / scale, -20, edge);
-          const cutTop = (ownerTop - imageTop + lift) / scale;
+          const cutTop = (ownerTop - imageTop) / scale;
           const base = height / scale + 20;
           photo.element.style.clipPath = `polygon(-20px -20px, ${edge}px -20px, ${edge}px ${base}px,
             ${cutRight}px ${base}px, ${cutRight}px ${cutTop}px, ${cutLeft}px ${cutTop}px,
             ${cutLeft}px ${base}px, -20px ${base}px)`;
         } else photo.element.style.clipPath = '';
-        photo.photoBounds = { left, right, top: imageTop - lift, bottom: visibleBottom };
+        photo.photoBounds = { left, right, top: imageTop, bottom: visibleBottom };
         top = Math.min(top, imageTop);
       }
       bottom = top - gap;
@@ -6894,11 +6888,6 @@ function drawResizeFrame(paintAngles = false) {
   item?.element.classList.toggle('attachment-edge-active', activeAttachment);
   board.classList.toggle('resizing-attachment', Boolean(activeAttachment && resize));
   if (activeAttachment) {
-    const scale = attachment ? (attachment.right - attachment.left) / item.width : 1;
-    if (item.node.content?.code) {
-      item.element.dataset.resizeCorner = grip.corner;
-      item.element.style.setProperty('--attachment-marker-size', 4 / (view.scale * scale) + 'px');
-    }
     board.dataset.attachmentResizeSide = grip.side;
   } else delete board.dataset.attachmentResizeSide;
   const nib = visible && isNib(item.node);
@@ -6938,10 +6927,7 @@ function attachmentResizeHit(event) {
   const collected = Boolean(item.photoBounds);
   const bounds = item.element.getBoundingClientRect();
   const side = attachmentBorderSide(bounds, event, collected);
-  const corner = collected ? 'ne' :
-    (event.clientY <= (bounds.top + bounds.bottom) / 2 ? 'n' : 's') +
-    (event.clientX < (bounds.left + bounds.right) / 2 ? 'w' : 'e');
-  return side ? { item, side, corner } : null;
+  return side ? { item, side } : null;
 }
 
 // Accept the painted contour as well as the rectangular selection handles.
@@ -6971,7 +6957,7 @@ function contourSide(event) {
 board.addEventListener('pointermove', event => {
   if (activeWorkbenchMode() || drag || edgeDrag) return;
   const next = attachmentResizeHit(event);
-  if (next?.item !== resizeHover?.item || next?.corner !== resizeHover?.corner || next?.side !== resizeHover?.side) {
+  if (next?.item !== resizeHover?.item || next?.side !== resizeHover?.side) {
     resizeHover = next;
     drawResizeFrame();
   }
@@ -7157,7 +7143,7 @@ board.addEventListener('pointerdown', event => {
     cameraMotion = null;
     const { node, width, height } = item;
     drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY, scale: view.scale,
-      resize: { item, side, corner: attachmentHit?.corner, width, height, x: node.x, y: node.y,
+      resize: { item, side, width, height, x: node.x, y: node.y,
         previous: node.media ? { width: node.media.width, height: node.media.height, captionWidth: node.media.captionWidth } : node.frameSize } };
     if (!handle && node.appearance?.shape === 'sector') drag.resize.sectorEdge = true;
     if (isTextBox(node)) drag.resize.textStyle = node.content.textBox;
