@@ -173,7 +173,7 @@ const keys = {
   findNode: { label: '在脑图中查找节点', bind: 'F' },
   branchLeft: { label: '分支向左', bind: 'ArrowLeft' },
   branchRight: { label: '分支向右', bind: 'ArrowRight' },
-  arrow: { label: '箭头', bind: 'A' },
+  arrow: { label: '打开 / 关闭箭头工具', bind: 'A' },
   lasso: { label: '套索', bind: 'L' },
   sticky: { label: '文本框（选中图片或箭头时添加标注）', bind: 'W' },
   exclamation: { label: '选中节点添加感叹号（！），再按取消', bind: 'Shift+1' },
@@ -371,6 +371,11 @@ function sameGestureKey(a, b) {
 }
 
 function upgradeShortcuts(shortcuts) {
+  // Release the old lasso binding only if both new defaults are available.
+  if (shortcuts.lasso === keys.arrow.bind && shortcuts.arrow === undefined &&
+      !Object.values(shortcuts).includes(keys.lasso.bind)) {
+    delete shortcuts.lasso;
+  }
   // The old combined shortcut now controls region creation. Reserve its former default for viewing.
   if (shortcuts.atlas === 'M' && shortcuts.atlasToggle === undefined) delete shortcuts.atlas;
   // Prefer explicit click bindings when merging the former four mouse shortcuts.
@@ -7908,9 +7913,9 @@ function keyFor(action) {
 }
 
 const keyGroups = [
-  { title: '常用快捷键', actions: [...Object.keys(gestures), 'atlas', 'atlasToggle'] },
+  { title: '常用快捷键', actions: ['arrow', 'lasso', ...Object.keys(gestures), 'atlas', 'atlasToggle'] },
   { title: '项目', actions: ['newMap', 'importProject', 'save', 'openFolder'] },
-  { title: '画布', actions: ['organize', 'fold', 'zen', 'workbench', 'arrow', 'sticky', 'branchLeft', 'branchRight', 'lasso'] },
+  { title: '画布', actions: ['organize', 'fold', 'zen', 'workbench', 'sticky', 'branchLeft', 'branchRight'] },
   { title: '节点', actions: ['edit', 'child', 'childLeft', 'childRight', 'exclamation', 'toCode', 'parent', 'source', 'comment', 'search', 'findNode'] },
   { title: '编辑', actions: ['selectAll', 'copy', 'cut', 'paste', 'remove'] },
 ];
