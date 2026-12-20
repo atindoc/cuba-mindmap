@@ -1485,11 +1485,8 @@ body[data-theme]:is([data-theme="brutalist"], [data-theme="macintosh"]) {
     font-family: var(--theme-font);
     font-weight: var(--ui-weight);
   }
-  & #workbench-tools { animation-fill-mode: backwards; }
   & #workbench-tools button {
-    gap: 5px; padding-inline: 2px;
-    font: var(--ui-weight) 14px/18px "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
-    font-synthesis: none;
+    font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   }
   & :is(.menu-items, .management-panel, #selection-choices, #theme-options, #sidebar-body,
     #workbench-tools, #workbench-panel, dialog, .crop-inline-tools) {
@@ -1561,7 +1558,7 @@ body[data-theme="macintosh"] {
     --workbench-row-gap: 6px;
   }
   & #workbench-tools { padding: 7px; }
-  & #workbench-tools button { gap: 6px; padding-inline: 4px; }
+  & #workbench-tools button { gap: 9px; padding-inline: 9px; }
   & #workbench-panel {
     width: min(256px, calc(100vw - var(--panel-left) - 18px));
     padding: 12px; gap: 14px;
