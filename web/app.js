@@ -877,21 +877,29 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
 }
 
 function wrapMapEllipse(minHeight) {
+  // Measure before the default 22em cap so a long title doesn't suddenly
+  // become narrower when it crosses the probe's normal wrap boundary.
+  labelProbe.style.maxWidth = 'none';
   const width = labelProbe.getBoundingClientRect().width;
-  if (width + 26 <= 3.2 * Math.max(minHeight, labelProbe.offsetHeight + 18)) return;
+  if (width + 26 <= 3.2 * Math.max(minHeight, labelProbe.offsetHeight + 18)) {
+    labelProbe.style.maxWidth = '';
+    return;
+  }
 
   // For n lines, width / n ≈ 2.5 * n * lineHeight. Keep ordinary words
   // intact, but allow a single oversized token to wrap like continuous CJK.
   const style = getComputedStyle(labelProbe);
   const em = parseFloat(style.fontSize);
-  const target = Math.sqrt(2.5 * width * parseFloat(style.lineHeight));
+  const lines = Math.max(2, Math.round(Math.sqrt(width / (2.5 * parseFloat(style.lineHeight)))));
+  // Leave room for a wide glyph at a break to avoid a very short last line.
+  const target = width / lines + .75 * em;
   labelProbe.style.width = 'min-content';
   labelProbe.style.overflowWrap = 'normal';
   const word = labelProbe.getBoundingClientRect().width;
   labelProbe.style.width = '';
   labelProbe.style.overflowWrap = '';
-  const limit = word + 26 <= 3.2 * minHeight ? Math.max(word, target) : target;
-  labelProbe.style.maxWidth = Math.ceil(limit) / em + 'em';
+  const limit = word < width ? Math.max(word, target) : target;
+  labelProbe.style.maxWidth = 'min(22em, ' + Math.ceil(limit) / em + 'em)';
 }
 
 function fitMapEllipseLabel(size) {
