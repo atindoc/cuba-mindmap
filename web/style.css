@@ -1953,7 +1953,10 @@ body[data-theme="graffiti"] .atlas-areas button { border-radius: 48% 54% 46% 52%
   text-align: right;
 }
 
-#management #mcp-open { padding-left: calc(8px + var(--map-icon-size) + 8px); white-space: nowrap; }
+#management #mcp-open { white-space: nowrap; }
+#management #mcp-open[data-state="已连接"] { background: #000; color: #fff; }
+#mcp-state:empty { display: none; }
+#mcp-start { min-width: calc(6em + 28px); }
 #key-dialog { height: min(780px, 90dvh); }
 #keys-page, #mcp-help { flex: 1; min-height: 0; }
 #keys-page { display: flex; flex-direction: column; }

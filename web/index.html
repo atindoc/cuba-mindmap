@@ -147,7 +147,7 @@
           </div>
           <input id="workspace-file" type="file" accept=".cuba,.json,application/json,.md,.markdown,text/markdown" hidden>
           <input id="source-folder" type="file" webkitdirectory multiple hidden>
-          <button id="mcp-open" type="button" aria-haspopup="dialog" aria-controls="mcp-dialog">MCP</button>
+          <button id="mcp-open" type="button" aria-haspopup="dialog" aria-controls="mcp-dialog"><span data-icon="plug"></span><span id="mcp-label">MCP</span></button>
           <button id="theme-menu" aria-expanded="false" aria-controls="theme-options"><span data-icon="paper"></span>主题</button>
           <div id="theme-options" class="management-panel" hidden>
             <div id="theme-list"></div>
@@ -257,22 +257,22 @@
       <button id="mcp-copy-example" type="button" class="form-button">复制示例</button>
       <h3>3　检查整理结果</h3>
       <p>点击收藏的图片或代码片查看详情。打开 Map，点击导航节点跳转到对应区域。画布和 Map 各有独立的撤销记录。</p>
-      <p>还可以让助手用荧光笔标重点、画箭头、添加文本框和评论，折叠次要分支，或用 Zen 模式聚焦一个章节。保持页面打开，完成后在 MCP 中断开。</p>
+      <p>还可以让助手用荧光笔标重点、画箭头、添加文本框和评论，折叠次要分支，或用 Zen 模式聚焦一个章节。保持页面打开，完成后点击菜单中的「MCP · 已连接」断开。</p>
+      <small>只发给可信助手。配对后可读写当前脑图和 Map，包括代码、评论和附件信息。内容可能发送给模型服务。刷新配对指令会使旧连接失效。</small>
     </section>
   </dialog>
   <dialog id="mcp-dialog" aria-labelledby="mcp-heading">
     <form method="dialog" class="dialog-heading"><h1 id="mcp-heading">MCP 连接</h1><button class="icon-button" aria-label="关闭" data-icon="close"></button></form>
     <strong id="mcp-map"></strong>
-    <p id="mcp-guide">复制下方指令，5 分钟内发给本机的 Codex 或其他 MCP 助手。浏览器询问时允许访问本地网络。</p>
+    <p id="mcp-guide">5 分钟内发给可信的本机助手，配对后可读写当前脑图和 Map。</p>
     <textarea readonly id="mcp-prompt" aria-label="配对指令" rows="5" spellcheck="false"></textarea>
     <div class="mcp-controls">
-      <button id="mcp-start" class="form-button" type="button">复制配对指令</button>
+      <button id="mcp-start" aria-live="polite" class="form-button" type="button">复制配对指令</button>
       <button id="mcp-refresh" class="form-button" type="button">刷新</button>
       <button id="mcp-stop" class="form-button" type="button">断开</button>
     </div>
     <p id="mcp-state" role="status"></p>
-    <small>只发给可信助手。配对后可读写当前脑图和 Map，包括代码、评论和附件信息。内容可能发送给模型服务。刷新配对指令会使旧连接失效。</small>
-    <button id="mcp-how" type="button">首次使用或升级？查看 MCP 说明</button>
+    <button id="mcp-how" type="button">MCP 说明</button>
   </dialog>
   <div id="mcp-progress" role="status" hidden><span data-icon="tidy"></span><span id="mcp-activity"></span><progress></progress></div>
 </body>
