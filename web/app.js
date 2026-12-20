@@ -9052,7 +9052,7 @@ function visitPlace(place, index) {
   if (byNumber && scale === view.scale) {
     const distance = Math.hypot(x - view.x, y - view.y);
     const shortSide = Math.max(1, Math.min(width, height));
-    duration = 280 + 80 * Math.min(distance / shortSide, 1);
+    duration = 240 + 120 * Math.min(distance / shortSide, 1);
   }
   moveCamera(x, y, duration, scale);
 }
