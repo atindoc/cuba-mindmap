@@ -173,6 +173,7 @@ const keys = {
   findNode: { label: '在脑图中查找节点', bind: 'F' },
   branchLeft: { label: '分支向左', bind: 'ArrowLeft' },
   branchRight: { label: '分支向右', bind: 'ArrowRight' },
+  arrow: { label: '箭头', bind: 'A' },
   lasso: { label: '套索', bind: 'L' },
   sticky: { label: '文本框（选中图片或箭头时添加标注）', bind: 'W' },
   exclamation: { label: '选中节点添加感叹号（！），再按取消', bind: 'Shift+1' },
@@ -5264,6 +5265,11 @@ function setWorkbenchOpen(open, mode = open ? lastWorkbenchMode : '') {
 function updateWorkbenchShortcut() {
   const mapKey = keyFor('atlasToggle');
   $('open-atlas').title = mapKey ? `打开 / 关闭 Map（${mapKey}）` : '打开 / 关闭 Map';
+  const arrowButton = workbenchTools.querySelector('[data-tool="arrow"]');
+  const arrowKey = keyFor('arrow');
+  arrowButton.dataset.hint ??= arrowButton.title;
+  arrowButton.title = arrowButton.dataset.hint + (arrowKey ? '（' + arrowKey + '）' : '');
+  arrowButton.setAttribute('aria-keyshortcuts', arrowKey);
   const textButton = workbenchTools.querySelector('[data-tool="text"]');
   const shortcut = keyFor('sticky');
   textButton.title = '单击输入自由文本，拖动创建自动换行的文本框' + (shortcut ? '（' + shortcut + '）' : '');
@@ -7890,7 +7896,7 @@ function keyFor(action) {
   if (onlineEdition && action === 'source') return '';
   if (action === 'exclamation' && workspace.shortcuts.exclamation === undefined &&
       Object.values(workspace.shortcuts).includes(keys.exclamation.bind)) return '';
-  if ((action === 'atlas' || action === 'atlasToggle') && workspace.shortcuts[action] === undefined &&
+  if ((action === 'atlas' || action === 'atlasToggle' || action === 'arrow') && workspace.shortcuts[action] === undefined &&
       Object.values(workspace.shortcuts).includes(keys[action].bind)) return '';
   // Keep existing custom bindings when introducing the default B shortcut.
   if (action === 'workbench' && workspace.shortcuts.workbench === undefined &&
@@ -7901,7 +7907,7 @@ function keyFor(action) {
 const keyGroups = [
   { title: '常用快捷键', actions: [...Object.keys(gestures), 'atlas', 'atlasToggle'] },
   { title: '项目', actions: ['newMap', 'importProject', 'save', 'openFolder'] },
-  { title: '画布', actions: ['organize', 'fold', 'zen', 'workbench', 'sticky', 'branchLeft', 'branchRight', 'lasso'] },
+  { title: '画布', actions: ['organize', 'fold', 'zen', 'workbench', 'arrow', 'sticky', 'branchLeft', 'branchRight', 'lasso'] },
   { title: '节点', actions: ['edit', 'child', 'childLeft', 'childRight', 'exclamation', 'toCode', 'parent', 'source', 'comment', 'search', 'findNode'] },
   { title: '编辑', actions: ['selectAll', 'copy', 'cut', 'paste', 'remove'] },
 ];
@@ -8237,6 +8243,11 @@ const actions = {
     syncSearchBar(true);
   },
   atlas: openAtlas,
+  arrow() {
+    const activate = activeWorkbenchMode() !== 'arrow';
+    workbenchChoices.arrow ??= 'solid';
+    setWorkbenchOpen(activate && !document.body.classList.contains('shortcut-mode'), activate ? 'arrow' : '');
+  },
   lasso: () => activateSelection('lasso', true),
   sticky() {
     if (editAttachedLabel()) return;
@@ -8360,9 +8371,13 @@ document.addEventListener('keydown', event => {
     if (!event.repeat) toggleWorkbench();
     return;
   }
-  if (combination === keyFor('sticky') && !edit && !drag && !event.target.closest('input, textarea, select, [contenteditable]')) {
+  const toolAction = combination === keyFor('arrow') ? 'arrow' : combination === keyFor('sticky') ? 'sticky' : null;
+  if (toolAction && !edit && !drag && !event.target.closest('input, textarea, select, [contenteditable]')) {
     event.preventDefault();
-    if (!event.repeat) actions.sticky();
+    if (!event.repeat) {
+      actions[toolAction]();
+      if (toolAction === 'arrow') focusBoard();
+    }
     return;
   }
   if (workbench.contains(event.target)) return;
@@ -9852,6 +9867,9 @@ atlas.onkeydown = event => {
   }
   else if (key === 'PageUp' || key === 'PageDown') panAtlas(atlasLeft, atlasTop + (key === 'PageUp' ? -1 : 1) * atlasScroll.clientHeight / atlasScale);
   else if (key === keyFor('workbench')) toggleWorkbench();
+  else if (key === keyFor('arrow')) {
+    if (!event.repeat) actions.arrow();
+  }
   else if (key === keyFor('sticky')) setWorkbenchOpen(true, 'text');
   else if (['Delete', 'Backspace', keyFor('remove')].includes(key)) {
     if (!event.repeat) removeAtlasSelection(event.target);
