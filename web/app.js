@@ -3303,6 +3303,7 @@ function positionNode(item, text) {
   if (paint.shape === 'sector' && isShapeableNode(node)) {
     element.style.setProperty('--sector-offset', (width / 2 - 7) * sectorLabel.x + 'px ' + (height / 2 - 7) * sectorLabel.y + 'px');
   } else element.style.removeProperty('--sector-offset');
+  element.toggleAttribute('data-ellipse-label', paint.shape === 'ellipse' && isShapeableNode(node));
   const triangleLabel = isShapeableNode(node) && (paint.shape === 'triangle' || paint.shape === 'invertedTriangle');
   element.toggleAttribute('data-triangle-label', triangleLabel);
   if (triangleLabel) {
