@@ -7702,6 +7702,8 @@ function drawShortcuts() {
     ['节点连线（画布和 Map）', 'Shift + 单击另一节点', '先选中起点，再按住 Shift 单击终点。'],
     ['拖动连线（画布）', 'Shift + 拖动节点', '将起点拖到目标节点上松开，起点会回到原位。'],
     ['新建画布节点', '双击空白处'],
+    ['缩放 Map', '滚轮', '以鼠标位置为中心缩放（70%～160%），拖动空白处平移。'],
+    ['重置 Map 视图', 'Home'],
     ['重命名 Map', '双击标签页'],
   ]) {
     const row = document.createElement('div');
@@ -8526,9 +8528,10 @@ function renderProjects() {
 const atlas = $('atlas'), atlasScroll = $('atlas-scroll');
 const atlasPlane = $('atlas-plane'), atlasLines = $('atlas-lines'), atlasMenu = $('atlas-menu');
 const atlasCards = new Map(), atlasOffsets = new Map();
-const atlasWidth = 720;
+// Keep text readable even when the sidebar gets narrower.
+const atlasBaseScale = .85, atlasMinScale = atlasBaseScale * .7, atlasMaxScale = atlasBaseScale * 1.6;
 let atlasBook, atlasGraph, atlasHistory, atlasDrag, atlasCurrent, atlasEdge, atlasDraft;
-let atlasOwnsTools = false, atlasScale = 1, atlasLeft = 0, atlasTop = 0;
+let atlasOwnsTools = false, atlasScale = atlasBaseScale, atlasLeft = 0, atlasTop = 0;
 
 function storeAtlas() {
   // Keep empty working tabs and unfinished drafts out of autosaves and exports.
@@ -8624,7 +8627,7 @@ $('open-atlas').addEventListener('click', openAtlas);
 function closeAtlas() {
   if (atlasDrag) return;
   if (atlas.contains(document.activeElement)) document.activeElement.blur();
-  if (atlasGraph) atlasOffsets.set(atlasGraph.id, { left: atlasLeft, top: atlasTop });
+  if (atlasGraph) atlasOffsets.set(atlasGraph.id, { left: atlasLeft, top: atlasTop, scale: atlasScale });
   atlasWheel = null;
   atlasMenu.open = false;
   atlas.hidden = true;
@@ -8724,22 +8727,22 @@ function takeAtlasDraft() {
 function showAtlasTab(tab, { record = false, keepTabs = false } = {}) {
   atlasMenu.open = false;
   const pending = atlasDraft?.regions.length ? takeAtlasDraft() : null;
-  if (atlasGraph && atlasGraph !== tab) atlasOffsets.set(atlasGraph.id, { left: atlasLeft, top: atlasTop });
+  if (atlasGraph) atlasOffsets.set(atlasGraph.id, { left: atlasLeft, top: atlasTop, scale: atlasScale });
   atlasGraph = tab;
   atlasBook.current = tab?.id ?? null;
   if (tab) delete tab.closed;
   saveAtlas(record);
   if (!keepTabs) drawAtlasTabs();
   markAtlasTab();
-  ({ left: atlasLeft, top: atlasTop } = atlasOffsets.get(tab?.id) ?? { left: 0, top: 0 });
+  ({ left: atlasLeft, top: atlasTop, scale: atlasScale } = atlasOffsets.get(tab?.id) ?? atlasHome());
   renderAtlas();
   if (!tab) {
     if (pending) mappedSelection = null;
     return;
   }
   if (!atlasOffsets.has(tab.id) && tab.places.length &&
-      !tab.places.some(p => p.x >= 0 && p.x <= atlasWidth && p.y >= 0 && p.y * atlasScale <= atlasScroll.clientHeight)) {
-    panAtlas(tab.places[0].x - atlasWidth / 2, tab.places[0].y - atlasScroll.clientHeight / (2 * atlasScale));
+      !tab.places.some(p => p.x >= atlasLeft && p.x <= atlasScroll.clientWidth / atlasScale + atlasLeft && p.y >= 0 && p.y * atlasScale <= atlasScroll.clientHeight)) {
+    panAtlas(tab.places[0].x - atlasScroll.clientWidth / (2 * atlasScale), tab.places[0].y - atlasScroll.clientHeight / (2 * atlasScale));
   }
   if (pending) addAtlasPlace(null, { label: pending.label, regions: pending.regions });
 }
@@ -8768,6 +8771,11 @@ $('atlas-tabs').onwheel = event => {
 
 // The viewport moves independently of the node and link coordinates.
 let atlasWheel = null, positionAtlasFormat = null;
+function atlasHome() {
+  // Existing maps were centered at x = 360 in the original 720-unit plane.
+  return { left: 360 - atlasScroll.clientWidth / (2 * atlasBaseScale), top: 0, scale: atlasBaseScale };
+}
+
 function panAtlas(left, top, scrolling = false) {
   if (!scrolling) atlasWheel = null;
   atlasLeft = left;
@@ -8787,27 +8795,32 @@ function revealAtlasElement(element) {
 atlasScroll.addEventListener('wheel', event => {
   if (event.target.closest('textarea') && !event.ctrlKey && !event.metaKey) return;
   event.preventDefault();
-  if (!atlasGraph || event.ctrlKey || event.metaKey || atlasDrag) return;
-  const unit = event.deltaMode === 1 ? 20 : event.deltaMode === 2 ? atlasScroll.clientHeight : 1;
-  const horizontal = event.shiftKey && !event.deltaX;
-  const dx = horizontal ? event.deltaY : event.deltaX, dy = horizontal ? 0 : event.deltaY;
-  const x = dx * unit / atlasScale, y = dy * unit / atlasScale;
-  if (reducedMotion.matches) return panAtlas(atlasLeft + x, atlasTop + y);
-  if (!atlasWheel) {
-    const motion = atlasWheel = { x: atlasLeft, y: atlasTop, time: performance.now() };
-    function tick(now) {
-      if (atlasWheel !== motion) return;
-      const fraction = 1 - Math.exp(-Math.max(1, now - motion.time) / 46);
-      motion.time = now;
-      const dx = motion.x - atlasLeft, dy = motion.y - atlasTop;
-      if (Math.hypot(dx, dy) < .25) return panAtlas(motion.x, motion.y);
-      panAtlas(atlasLeft + fraction * dx, atlasTop + fraction * dy, true);
-      requestAnimationFrame(tick);
-    }
-    requestAnimationFrame(tick);
+  if (!atlasGraph || atlasDrag || !event.deltaY) return;
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? atlasScroll.clientHeight : 1;
+  const target = clamp((atlasWheel?.target ?? atlasScale) * Math.exp(-event.deltaY * unit * .0015),
+    atlasMinScale, atlasMaxScale);
+  const rect = atlasScroll.getBoundingClientRect();
+  const anchor = { x: event.clientX - rect.left, y: event.clientY - rect.top, target };
+  if (atlasWheel) {
+    Object.assign(atlasWheel, anchor);
+    return;
   }
-  atlasWheel.x += x;
-  atlasWheel.y += y;
+  const motion = atlasWheel = { ...anchor, time: performance.now() };
+  function tick(now) {
+    if (atlasWheel !== motion) return;
+    const fraction = 1 - Math.exp(-Math.max(1, now - motion.time) / 46);
+    motion.time = now;
+    const { target } = motion;
+    const done = reducedMotion.matches || Math.abs(target - atlasScale) < .001;
+    const scale = done ? target : atlasScale + (target - atlasScale) * fraction;
+    // Keep the same map point under the pointer throughout the animation.
+    const delta = 1 / atlasScale - 1 / scale;
+    atlasScale = scale;
+    panAtlas(atlasLeft + motion.x * delta, atlasTop + motion.y * delta, !done);
+    if (!done) requestAnimationFrame(tick);
+  }
+  if (reducedMotion.matches) tick(motion.time);
+  else requestAnimationFrame(tick);
 }, { passive: false });
 
 function atlasPoint(event) {
@@ -8816,7 +8829,8 @@ function atlasPoint(event) {
 }
 
 function nextAtlasSlot() {
-  const cx = atlasLeft + atlasWidth / 2, cy = atlasTop + atlasScroll.clientHeight / (2 * atlasScale);
+  const halfWidth = atlasScroll.clientWidth / (2 * atlasScale);
+  const cx = atlasLeft + halfWidth, cy = atlasTop + atlasScroll.clientHeight / (2 * atlasScale);
   // Search outwards from the viewport center. Manual placement is unrestricted.
   const boxes = [...atlasCards].map(([p, card]) => ({
     x: p.x, y: p.y, w: card.offsetWidth / 2 + 60, h: card.offsetHeight / 2 + (p.regions.length > 1 ? 68 : 40),
@@ -8825,7 +8839,7 @@ function nextAtlasSlot() {
     const y = cy + Math.ceil(row / 2) * 95 * (row % 2 ? 1 : -1);
     for (let col = 0; ; col++) {
       const dx = Math.ceil(col / 2) * 130 * (col % 2 ? 1 : -1);
-      if (Math.abs(dx) > atlasWidth / 2 - 60) break;
+      if (Math.abs(dx) > Math.max(0, halfWidth - 60)) break;
       const x = cx + dx;
       if (!boxes.some(p => Math.abs(p.x - x) < p.w && Math.abs(p.y - y) < p.h)) return { x, y };
     }
@@ -9106,7 +9120,7 @@ function paintAtlasCard(place, card) {
   if (place.text) return;
   const canvas = card.querySelector('canvas');
   const { width: w, height: h, node } = card.atlasItem;
-  const ratio = Math.min(2, Math.max(1, devicePixelRatio));
+  const ratio = Math.min(2, Math.max(1, devicePixelRatio) * atlasMaxScale);
   const active = place === atlasCurrent;
   const signature = [workspace.theme, active, place.shape, place.color, w, h, ratio].join('/');
   if (canvas.dataset.paint === signature) return;
@@ -9128,7 +9142,6 @@ function paintAtlasCard(place, card) {
 
 function layoutAtlas() {
   if (atlas.hidden || !atlasGraph || !atlasScroll.clientWidth) return;
-  atlasScale = atlasScroll.clientWidth / atlasWidth;
   panAtlas(atlasLeft, atlasTop);
   for (const [place, card] of atlasCards) layoutAtlasCard(place, card);
   drawAtlasLinks();
@@ -9481,7 +9494,11 @@ atlas.onkeydown = event => {
   } else if (key === keyFor('atlas')) {
     beginAtlasKey(event);
   } else if (atlasMenu.contains(event.target)) return;
-  else if (key === 'Home') panAtlas(0, 0);
+  else if (key === 'Home') {
+    const home = atlasHome();
+    atlasScale = home.scale;
+    panAtlas(home.left, home.top);
+  }
   else if (key === 'PageUp' || key === 'PageDown') panAtlas(atlasLeft, atlasTop + (key === 'PageUp' ? -1 : 1) * atlasScroll.clientHeight / atlasScale);
   else if (key === keyFor('workbench')) toggleWorkbench();
   else if (key === keyFor('sticky')) setWorkbenchOpen(true, 'text');
