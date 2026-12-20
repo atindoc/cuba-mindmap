@@ -4264,7 +4264,10 @@ function positionArrowLabel(item, edge) {
       positionNode(item, edit?.id === node.id ? edit.text : undefined);
     }
     node.x = bounds ? (bounds.left + bounds.right) / 2 : arrow.x;
-    node.y = (bounds ? bounds.top : arrow.y - owner.height / 2) - 8 - item.height / 2;
+    // Plain captions already have 14 units of padding below the text.
+    const options = textOptions(node);
+    const gap = options.border === false && !boxFilled(options) ? 0 : 8;
+    node.y = (bounds ? bounds.top : arrow.y - owner.height / 2) - gap - item.height / 2;
     element.style.left = node.x - item.width / 2 + 'px';
     element.style.top = node.y - item.height / 2 + 'px';
     return;
