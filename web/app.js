@@ -5922,7 +5922,7 @@ function drawInkSelection({ node, width, height }, maskDimensions = false) {
   ctx.restore();
 }
 
-function strokeAt(event, forgiving) {
+function strokeAt(event, forgiving, arrowsOnly = false) {
   const { x, y } = worldPoint(event);
   const margin = forgiving ? 6 / view.scale : 0;
   const items = [...nodes.values()];
@@ -5932,6 +5932,7 @@ function strokeAt(event, forgiving) {
   ctx.setLineDash([]);
   for (let index = items.length - 1; index >= 0; index--) {
     const { node, width, height, element } = items[index];
+    if (arrowsOnly && !isFreeArrow(node)) continue;
     if (!isInkNode(node) || element.hidden || Math.abs(x - node.x) > width / 2 + margin ||
         Math.abs(y - node.y) > height / 2 + margin) continue;
     const scale = inkScale(node);
@@ -5955,6 +5956,13 @@ function strokeAt(event, forgiving) {
 
 function pointerNodeId(event) {
   const id = event.target.closest('[data-node]')?.dataset.node;
+  // Canvas arrows sit above text boxes but do not receive DOM pointer events.
+  const node = nodes.get(id)?.node;
+  if (isTextBox(node) && !node.arrowLabel && edit?.id !== id && !selectionMode && !branchLink) {
+    const arrow = strokeAt(event, true, true);
+    if (arrow) return arrow;
+    if (edgeAt(event)) return undefined;
+  }
   if (id && !event.ctrlKey && !event.metaKey) return id;
   return strokeAt(event, !id) ?? id;
 }
