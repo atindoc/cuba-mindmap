@@ -822,6 +822,9 @@ body { --sidebar-width: min(456px, calc(100vw - 82px)); }
 .map-node:not(.media) > span { width: var(--label-width); max-width: 100%; }
 .map-node:not(.media) > .node-input { width: max(2.25em, calc(var(--label-width) + 4px)); max-width: 100%; }
 .map-node[data-triangle-label] { padding-block: 0; }
+.map-node[data-ellipse-label] {
+  padding-block: 0; grid-template-rows: minmax(0, 1fr);
+}
 .map-node[data-fitted-label] { grid-template-columns: minmax(0, 1fr); padding-block: 0; }
 .map-node[data-fitted-label]:not(.media) > :is(span, .node-input) { max-width: none; scale: var(--label-scale); }
 .map-node[data-single-line] > :is(span, .node-input) { white-space: pre; }
