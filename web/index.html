@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#fdfbf6">
   <title>Cuba</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=b5e060e29b80">
+  <link rel="stylesheet" href="./style.css?v=2c029fa36bbe">
   <link rel="stylesheet" href="./theme/scenes.css">
   <script src="./theme/presets.js" defer></script>
   <script src="./theme/custom.js" defer></script>
@@ -14,7 +14,7 @@
   <script src="./theme/cosmos.js" defer></script>
   <script src="./theme/atlas.js" defer></script>
   <script src="./vendor/hls.light.min.js" defer></script>
-  <script src="./app.js?v=a63a82bf4bc0" defer></script>
+  <script src="./app.js?v=2e4d88827542" defer></script>
 </head>
 <body>
   <main id="board" class="board" aria-label="Cuba 思维导图" tabindex="0">
@@ -245,26 +245,29 @@
       </div>
     </section>
     <section id="mcp-help" hidden aria-labelledby="mcp-tab">
-      <ol>
-        <li>打开左上角菜单，点「MCP」→「复制」。</li>
-        <li>5 分钟内，把指令发给同一台电脑上的可信助手。</li>
-        <li>如有提示，允许访问本地网络。看到「已连接」即可。</li>
-      </ol>
-      <details id="mcp-setup">
+      <div class="mcp-memory">
+        <label><input type="checkbox" id="mcp-remember" autocomplete="off">让助手记住我的排版偏好</label>
+        <button type="button" class="form-button" id="mcp-forget">清除偏好</button>
+        <p class="mcp-location">勾选后，连接时的手动排版会记入脚本同目录的 <code>cuba-preferences.json</code>。</p>
+        <span id="mcp-memory-status" role="status"></span>
+      </div>
+      <details id="mcp-setup" open>
         <summary>首次配置</summary>
+        <p>升级时，用下方文件替换原脚本，再重启助手。</p>
         <ol>
           <li>安装 Node.js 20 或更高版本。<button type="button" class="form-button" id="mcp-download">下载 cuba-mcp.mjs</button></li>
           <li>使用 Codex CLI 时，在脚本所在文件夹运行<code id="mcp-command">codex mcp add cuba -- node "$PWD/cuba-mcp.mjs"</code><button type="button" class="form-button" id="mcp-copy-command">复制命令</button>
             <p>其他助手添加 stdio 服务 cuba，命令填 node，参数填脚本完整路径。</p>
           </li>
-          <li>重启助手，按上方步骤连接。</li>
+          <li>重启助手，按下方步骤连接。</li>
         </ol>
       </details>
-      <div class="mcp-memory">
-        <label><input type="checkbox" id="mcp-remember" autocomplete="off">让助手记住我的排版偏好</label>
-        <button type="button" class="form-button" id="mcp-forget">清除偏好</button>
-        <span id="mcp-memory-status" role="status"></span>
-      </div>
+      <h2>连接画布</h2>
+      <ol>
+        <li>打开左上角菜单，点「MCP」→「复制」。</li>
+        <li>5 分钟内，把指令发给同一台电脑上的可信助手。</li>
+        <li>如有提示，允许访问本地网络。看到「已连接」即可。</li>
+      </ol>
     </section>
   </dialog>
   <div id="mcp-progress" role="status" hidden><span data-icon="tidy"></span><span id="mcp-activity"></span><progress></progress></div>

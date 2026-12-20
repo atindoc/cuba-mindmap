@@ -1987,11 +1987,12 @@ body[data-theme="graffiti"] .atlas-areas button { border-radius: 48% 54% 46% 52%
 #key-dialog h1 span, #key-dialog h1 button[aria-pressed="false"] { opacity: .6; font-weight: 400; }
 #key-dialog h1 button:hover { text-decoration: underline; opacity: 1; }
 #mcp-help { min-height: 0; overflow: auto; padding: 0 6px 4px 0; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
-#key-dialog:has(#mcp-tab[aria-pressed="true"]) { height: fit-content; max-height: 90dvh; }
-#key-dialog #mcp-help { flex: 0 1 auto; }
-#mcp-help > ol { margin: 0 0 14px; }
+#mcp-help > ol { margin: 8px 0 14px; }
+#mcp-help h2 { font-size: 14px; margin: 14px 0 0; }
+#mcp-help .mcp-location { font-size: 13px; margin: 0; flex-basis: 100%; }
+#mcp-memory-status { font-size: 13px; }
 #mcp-help p { margin: 4px 0 10px; }
-#mcp-help .mcp-memory { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 14px 0 0; }
+#mcp-help .mcp-memory { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 14px; }
 #mcp-help .mcp-memory label { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
 #mcp-help #mcp-remember { width: 17px; height: 17px; margin: 0; accent-color: var(--ink); cursor: pointer; }
 #mcp-help #mcp-forget { margin-left: auto; padding: 4px 8px; font-size: 13px; }
