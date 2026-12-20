@@ -9035,7 +9035,15 @@ function visitPlace(place, index) {
   const height = narrow ? bounds.top : viewport.height;
   const fit = Math.min((width - 52) / region.width, (height - 96) / region.height);
   const scale = view.scale < readingThreshold ? clamp(fit, view.scale, editingScale) : view.scale;
-  moveCamera(width / 2 - region.x * scale, height / 2 - region.y * scale, 360, scale);
+  const x = width / 2 - region.x * scale;
+  const y = height / 2 - region.y * scale;
+  let duration = 360;
+  if (byNumber && scale === view.scale) {
+    const distance = Math.hypot(x - view.x, y - view.y);
+    const shortSide = Math.max(1, Math.min(width, height));
+    duration = 280 + 80 * Math.min(distance / shortSide, 1);
+  }
+  moveCamera(x, y, duration, scale);
 }
 
 function updateAreaButtons(place, card) {
