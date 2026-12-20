@@ -155,7 +155,8 @@ const keys = {
   importProject: { label: '导入项目', bind: 'Ctrl+O' },
   save: { label: '导出当前脑图', bind: 'Ctrl+S' },
   openFolder: { label: '打开脑图保存文件夹', bind: 'Ctrl+Shift+O' },
-  atlas: { label: '打开 / 关闭 Map', bind: 'M' },
+  atlas: { label: '框选 Map', bind: '3' },
+  atlasToggle: { label: '打开 / 关闭 Map', bind: 'M' },
   organize: { label: '一键整理', bind: 'I' },
   fold: { label: '折叠／展开子节点', bind: 'Q' },
   zen: { label: 'Zen mode', bind: 'Z' },
@@ -368,6 +369,8 @@ function sameGestureKey(a, b) {
 }
 
 function upgradeShortcuts(shortcuts) {
+  // The old combined shortcut now controls region creation. Reserve its former default for viewing.
+  if (shortcuts.atlas === 'M' && shortcuts.atlasToggle === undefined) delete shortcuts.atlas;
   // Prefer explicit click bindings when merging the former four mouse shortcuts.
   for (const [legacy, action, other] of [['areaSelect', 'multiSelect', 'clickLink'], ['dragLink', 'clickLink', 'multiSelect']]) {
     if (shortcuts[legacy] && shortcuts[action] === undefined &&
@@ -5122,7 +5125,7 @@ function setWorkbenchOpen(open, mode = open ? lastWorkbenchMode : '') {
 }
 
 function updateWorkbenchShortcut() {
-  const mapKey = keyFor('atlas');
+  const mapKey = keyFor('atlasToggle');
   $('open-atlas').title = mapKey ? `打开 / 关闭 Map（${mapKey}）` : '打开 / 关闭 Map';
   const textButton = workbenchTools.querySelector('[data-tool="text"]');
   const shortcut = keyFor('sticky');
@@ -7646,7 +7649,7 @@ function endDrag(event, cancel = false) {
     if (Math.hypot(dx, dy) > 2) moveCamera(view.x + dx, view.y + dy, 210);
   }
   render();
-  if (mapBox && !cancel && multiple.size) openAtlas();
+  if (mapBox && !cancel && multiple.size) openAtlas({ fromSelection: true });
 }
 window.addEventListener('pointermove', event => {
   if (drag?.id === event.pointerId && (drag.node || drag.resize?.attachment) && event.pointerType === 'mouse' && !(event.buttons & 1)) {
@@ -7746,7 +7749,8 @@ function keyFor(action) {
   if (onlineEdition && action === 'source') return '';
   if (action === 'exclamation' && workspace.shortcuts.exclamation === undefined &&
       Object.values(workspace.shortcuts).includes(keys.exclamation.bind)) return '';
-  if (action === 'atlas' && workspace.shortcuts.atlas === undefined && Object.values(workspace.shortcuts).includes('M')) return '';
+  if ((action === 'atlas' || action === 'atlasToggle') && workspace.shortcuts[action] === undefined &&
+      Object.values(workspace.shortcuts).includes(keys[action].bind)) return '';
   // Keep existing custom bindings when introducing the default B shortcut.
   if (action === 'workbench' && workspace.shortcuts.workbench === undefined &&
       Object.keys(keys).some(name => name !== 'source' && workspace.shortcuts[name] === keys.workbench.bind)) return '';
@@ -7754,7 +7758,7 @@ function keyFor(action) {
 }
 
 const keyGroups = [
-  { title: '常用快捷键', actions: [...Object.keys(gestures), 'atlas'] },
+  { title: '常用快捷键', actions: [...Object.keys(gestures), 'atlas', 'atlasToggle'] },
   { title: '项目', actions: ['newMap', 'importProject', 'save', 'openFolder'] },
   { title: '画布', actions: ['organize', 'fold', 'zen', 'workbench', 'sticky', 'branchLeft', 'branchRight', 'lasso'] },
   { title: '节点', actions: ['edit', 'child', 'childLeft', 'childRight', 'exclamation', 'toCode', 'parent', 'source', 'comment', 'search', 'findNode'] },
@@ -8200,9 +8204,8 @@ document.addEventListener('keydown', event => {
   if (document.querySelector('dialog[open]')) return;
   const combination = emptyEnter ? 'Enter' : emptyBackspace ? 'Backspace' : shortcut(event);
   if (!combination) return;
-  if (combination === keyFor('atlas') && !event.target.closest('input, textarea, select, [contenteditable]')) {
+  if (!event.target.closest('input, textarea, select, [contenteditable]') && handleAtlasKey(event, combination)) {
     event.preventDefault();
-    beginAtlasKey(event);
     return;
   }
   if (combination === keyFor('workbench') && !drag?.moved &&
@@ -8317,7 +8320,7 @@ document.addEventListener('keydown', event => {
     render();
     return;
   }
-  if (drag?.moved || (event.repeat && [keyFor('fold'), keyFor('zen'), keyFor('atlas'), keyFor('exclamation')].includes(combination))) return;
+  if (drag?.moved || (event.repeat && [keyFor('fold'), keyFor('zen'), keyFor('exclamation')].includes(combination))) return;
   if (event.key === '?' && !event.ctrlKey && !event.metaKey) {
     event.preventDefault();
     drawShortcuts();
@@ -8699,30 +8702,37 @@ function atlasRegion(ids) {
   if (left !== Infinity) return { x: (left + right) / 2, y: (top + bottom) / 2, width: right - left, height: bottom - top };
 }
 
-// A tap toggles Map. A drag consumes the same key press even if released mid-drag.
+// A drag consumes the selection key even if it is released mid-drag.
 let atlasKey = null;
-function beginAtlasKey(event) {
+function handleAtlasKey(event, key) {
+  if (key === keyFor('atlasToggle')) {
+    if (!event.repeat && !atlasKey) openAtlas();
+    return true;
+  }
+  if (key !== keyFor('atlas')) return false;
   if (!event.repeat && !drag && !atlasDrag && !edit && !commentDraft && !cropEdit) {
     atlasKey = { code: event.code || event.key, used: false };
   }
+  return true;
 }
 window.addEventListener('keyup', event => {
   if (!atlasKey || atlasKey.code !== (event.code || event.key)) return;
   const { used } = atlasKey;
   atlasKey = null;
-  if (!used) openAtlas();
+  if (!used) openAtlas({ fromSelection: true });
 });
 window.addEventListener('blur', () => { atlasKey = null; });
 window.addEventListener('keydown', event => {
   if (event.repeat && atlasKey && atlasKey.code === (event.code || event.key)) event.preventDefault();
 }, true);
 
-function openAtlas() {
+function openAtlas({ fromSelection = false } = {}) {
   if (drag || edgeDrag || liveStroke || cropEdit || edit || commentDraft || atlasDrag) return;
   closeMenus();
   const ids = [...multiple];
-  const region = selectionPaths.length && mappedSelection !== selectionPaths ? atlasRegion(ids) : null;
-  if (!atlas.hidden && !region) return closeAtlas();
+  const region = fromSelection && selectionPaths.length && mappedSelection !== selectionPaths ? atlasRegion(ids) : null;
+  if (fromSelection && !region) return;
+  if (!atlas.hidden && !fromSelection) return closeAtlas();
   if (panelMode) hideSidebar(false);
   setSelectionMode(false);
   if (atlas.hidden) {
@@ -8743,7 +8753,7 @@ function openAtlas() {
     addAtlasPlace(null, { regions: [{ ids, region }] });
   }
 }
-$('open-atlas').addEventListener('click', openAtlas);
+$('open-atlas').addEventListener('click', () => openAtlas());
 
 function closeAtlas() {
   if (atlasDrag) return;
@@ -9644,8 +9654,9 @@ atlas.onkeydown = event => {
   if (!key) return;
   if ((key === 'Tab' || key === 'Shift+Tab') && atlasScroll.contains(event.target) && atlasGraph?.places.length) {
     cycleAtlasNode(event.target, event.shiftKey);
-  } else if (key === keyFor('atlas')) {
-    beginAtlasKey(event);
+  } else if (handleAtlasKey(event, key)) {
+    event.preventDefault();
+    return;
   } else if (atlasMenu.contains(event.target)) return;
   else if (key === 'Home') {
     const home = atlasHome();
