@@ -652,8 +652,17 @@ body { --sidebar-width: min(456px, calc(100vw - 82px)); }
   width: 16px; height: 16px; stroke-width: 2.25; color: var(--inactive-tool); transition: color .15s ease;
 }
 #branch-direction button:is(:hover, :focus-visible, [aria-pressed="true"]) svg { color: var(--canvas-tool); }
-#sidebar-body[data-mode="browser"] { padding: 0; background: var(--paper); }
-#sidebar-body[data-mode="browser"] iframe { display: block; width: 100%; height: min(74dvh, 690px); border: 0; background: white; }
+#sidebar:has(#sidebar-body[data-mode="web-search"], #sidebar-body[data-mode="browser"]) {
+  bottom: 3px; max-height: none;
+}
+#sidebar-body:is([data-mode="web-search"], [data-mode="browser"]) { flex: 1; min-height: 0; }
+#sidebar-body[data-mode="browser"] {
+  display: flex; flex-direction: column; padding: 0; background: var(--paper);
+}
+#sidebar-body[data-mode="browser"] > :is(form, details) { flex: none; }
+#sidebar-body[data-mode="browser"] iframe {
+  display: block; flex: 1; min-height: 0; width: 100%; border: 0; background: white;
+}
 .browser-tools {
   display: flex; align-items: center; gap: 3px; padding: 6px 7px;
   position: sticky; top: 0; z-index: 1;
@@ -829,6 +838,9 @@ body { --sidebar-width: min(456px, calc(100vw - 82px)); }
 .map-node[data-fitted-label]:not(.media) > :is(span, .node-input) { max-width: none; scale: var(--label-scale); }
 .map-node[data-single-line] > :is(span, .node-input) { white-space: pre; }
 .map-node:not(.media) > :is(span, .node-input) { translate: var(--sector-offset, none); }
+.label-probe[data-ellipse-label],
+.atlas-card[data-ellipse-label] > :is(span, .node-input) { text-wrap: balance; }
+.map-node.atlas-card[data-ellipse-label] > .node-input { width: var(--label-width); }
 .atlas-card[data-ellipse-label] > :is(span, .node-input) { translate: 0 var(--map-label-drop, 0px); }
 .map-node[data-triangle-label] > :is(span, .node-input) { translate: 0 var(--triangle-label-offset); }
 .node-input { letter-spacing: inherit; overflow-wrap: anywhere; }
@@ -1619,14 +1631,6 @@ body[data-theme="macintosh"] {
   body[data-theme]:is([data-theme="brutalist"], [data-theme="macintosh"]) .toolbar { top: 11px; left: 11px; }
 }
 
-/* A URL has a separate action so Enter can still preview the page. */
-body[data-theme] #sidebar #generate-page {
-  display: inline-flex; align-items: center; justify-content: center; flex: none;
-  gap: 3px; width: auto; padding-inline: 8px; white-space: nowrap; font-size: 13px;
-  background: var(--ui-action, var(--theme-surface)); color: var(--ink);
-}
-#generate-page svg { width: 16px; height: 16px; }
-body[data-theme] #sidebar #generate-page:hover { background: var(--ink); color: white; }
 button[aria-busy="true"] { cursor: progress; }
 button[aria-busy="true"] svg { display: none; }
 button[aria-busy="true"]::before {
@@ -1635,10 +1639,6 @@ button[aria-busy="true"]::before {
   animation: page-load .7s linear infinite;
 }
 @keyframes page-load { to { transform: rotate(360deg); } }
-@media (max-width: 420px) {
-  body[data-theme] #sidebar #generate-page { padding-inline: 5px; font-size: 12px; }
-  #generate-page [data-icon] { display: none; }
-}
 .site-initial {
   display: grid; place-items: center; width: 100%; height: 100%; border-radius: 22%;
   font: bold 50px/1 system-ui; background: var(--theme-ink); color: var(--theme-paper);

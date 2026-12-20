@@ -775,6 +775,8 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
   const key = [mapAppearance().theme, usesRootStyle(node), shape, fitShape, Boolean(node.draft), fixedWidth, manualWidth, manualHeight, minWidth, minHeight, scale, font, value].join('\0');
   const saved = labelSizes.get(node);
   if (saved?.key === key) return saved.size;
+  const mapEllipse = node.mapLabel && shape === 'ellipse';
+  labelProbe.toggleAttribute('data-ellipse-label', mapEllipse);
   labelProbe.classList.toggle('main', usesRootStyle(node));
   setNodeFont(labelProbe, font);
   // A zero-width space also measures the empty final line while typing.
@@ -829,11 +831,11 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
   }
   labelProbe.style.setProperty('--content-scale', contentScale);
   labelProbe.style.maxWidth = manualWidth ? Math.floor((manualWidth - 26) / factor) + 'px' : '';
+  if (mapEllipse && !manualWidth) wrapMapEllipse(manualHeight || minHeight);
   let textWidth = Math.max(1, Math.ceil(labelProbe.getBoundingClientRect().width));
   let textHeight = labelProbe.offsetHeight;
   // Let a short overflowing word or final character share the preceding line.
   // The label is scaled into the contour below, so its unscaled width may exceed the frame.
-  const mapEllipse = node.mapLabel && shape === 'ellipse';
   if (fitShape && manualWidth && textWidth >= manualWidth - 27 && !mapEllipse) {
     labelProbe.style.maxWidth = Math.floor(manualWidth * 1.4) + 'px';
     if (labelProbe.offsetHeight < textHeight) {
@@ -858,7 +860,6 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
       size.contentScale = contentScale * minFont / em;
       labelProbe.style.setProperty('--content-scale', size.contentScale);
       if (!manualWidth) {
-        labelProbe.style.maxWidth = '';
         size.width = Math.max(size.width, Math.ceil((labelProbe.offsetWidth + 5) / .8 + 14));
       }
       labelProbe.style.maxWidth = Math.max(40, Math.floor((size.width - 14) * .8) - 4) + 'px';
@@ -873,6 +874,24 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
   }
   labelSizes.set(node, { key, size });
   return size;
+}
+
+function wrapMapEllipse(minHeight) {
+  const width = labelProbe.getBoundingClientRect().width;
+  if (width + 26 <= 3.2 * Math.max(minHeight, labelProbe.offsetHeight + 18)) return;
+
+  // For n lines, width / n ≈ 2.5 * n * lineHeight. Keep ordinary words
+  // intact, but allow a single oversized token to wrap like continuous CJK.
+  const style = getComputedStyle(labelProbe);
+  const em = parseFloat(style.fontSize);
+  const target = Math.sqrt(2.5 * width * parseFloat(style.lineHeight));
+  labelProbe.style.width = 'min-content';
+  labelProbe.style.overflowWrap = 'normal';
+  const word = labelProbe.getBoundingClientRect().width;
+  labelProbe.style.width = '';
+  labelProbe.style.overflowWrap = '';
+  const limit = word + 26 <= 3.2 * minHeight ? Math.max(word, target) : target;
+  labelProbe.style.maxWidth = Math.ceil(limit) / em + 'em';
 }
 
 function fitMapEllipseLabel(size) {
@@ -10948,7 +10967,6 @@ function syncSearchBar(focus = false) {
 }
 
 function updateSearchLine() {
-  $('generate-page').hidden = panelMode === 'node-search' || panelMode === 'content' || !pageAddress(search.value);
   searchForm.classList.toggle('has-query', Boolean(search.value.trim()));
 }
 
@@ -11542,6 +11560,9 @@ function openWebPreview(url) {
   if (!safeURL(url)) return;
   if (openNativeBrowser(url)) return;
   imageSearch?.abort();
+  const results = panelMode === 'web-search' ? {
+    nodes: [...sidebar.childNodes], scroll: sidebar.scrollTop, term: search.value,
+  } : null;
   const body = sidebarContent('browser');
   previewSourceURL = url;
 
@@ -11565,29 +11586,72 @@ function openWebPreview(url) {
   const original = actionButton('打开原网页', () => openOriginal(session.current()), 'external');
   original.classList.add('browser-external');
 
+  // Cross-origin article links stay inside the iframe. Only traverse shared
+  // history for new entries observed after the requested page has loaded.
+  let historyLength, traversalTimer, depth = 0, forwardDepth = 0, pending = 0;
   const session = {
     entries: [url], index: 0,
-    current() { return this.entries[this.index] || url; },
-    go(step) {
-      const target = this.entries[this.index + step];
-      if (target) { this.index += step; this.load(target, 'none'); }
+    current() { return this.entries[this.index]; },
+    sync() {
+      previous.disabled = Boolean(pending) || (!depth && !this.index && !results);
+      forward.disabled = Boolean(pending) || (!forwardDepth && this.index === this.entries.length - 1);
     },
-    reload() { this.load(this.current(), 'none'); },
-    // Pages open exactly as the site serves them, so the panel is a real
-    // browser view instead of a rewritten copy of the article.
-    load(target, mode = 'push') {
-      if (mode === 'push') {
-        this.entries = this.entries.slice(0, this.index + 1);
-        this.entries.push(target);
-        this.index = this.entries.length - 1;
+    go(step) {
+      if (step < 0 ? depth : forwardDepth) {
+        pending = step;
+        this.sync();
+        // Same-document navigation can finish without an iframe load event.
+        traversalTimer = setTimeout(() => {
+          depth = forwardDepth = pending = 0;
+          this.sync();
+        }, 5000);
+        history.go(step);
+      } else if (this.entries[this.index + step]) {
+        this.index += step;
+        this.reload();
+      } else if (step < 0 && results) {
+        previewSourceURL = '';
+        setSearchValue(results.term);
+        sidebarContent('web-search').append(...results.nodes);
+        sidebar.scrollTop = results.scroll;
       }
-      address.value = target;
-      previewSourceURL = target;
+    },
+    reload() {
+      const target = this.current();
+      clearTimeout(traversalTimer);
+      historyLength = undefined;
+      depth = forwardDepth = pending = 0;
+      address.value = previewSourceURL = target;
+      body.querySelector('.preview-image-tray')?.remove();
       frame.src = target;
       frame.hidden = false;
-      if (/wikipedia\.org$/i.test(new URL(target).hostname)) addWikipediaPreviewImage(body, frame, target);
+      addWikipediaPreviewImage(body, frame, target);
+      this.sync();
+    },
+    load(target) {
+      this.entries.length = this.index + 1;
+      this.entries.push(target);
+      this.index++;
+      this.reload();
     },
   };
+  frame.addEventListener('load', () => {
+    if (pending) {
+      clearTimeout(traversalTimer);
+      depth += pending;
+      forwardDepth -= pending;
+      pending = 0;
+    } else if (historyLength !== undefined && history.length > historyLength) {
+      depth++;
+      forwardDepth = 0;
+      session.entries.length = session.index + 1;
+    } else if (historyLength !== undefined) {
+      // A replacement or browser-level traversal has no reliable direction.
+      depth = forwardDepth = 0;
+    }
+    historyLength = history.length;
+    session.sync();
+  });
 
   tools.append(previous, forward, address, reload, original);
   tools.addEventListener('submit', event => {
@@ -11599,17 +11663,7 @@ function openWebPreview(url) {
   });
   body.append(tools, frame);
 
-  const syncHistory = () => {
-    previous.disabled = session.index <= 0;
-    forward.disabled = session.index >= session.entries.length - 1;
-  };
-  const navigate = session.load.bind(session);
-  session.load = (target, mode) => {
-    navigate(target, mode);
-    if (frame.isConnected) syncHistory();
-  };
-  syncHistory();
-  session.load(url, 'none');
+  session.reload();
 }
 
 function providerSearchURL(engine, term) {
@@ -12092,36 +12146,29 @@ function revealPage(node, size) {
   draw();
 }
 
-async function generatePageNode(button, address, card = null) {
+async function generatePageNode(button, address, node) {
   const url = pageAddress(address);
   if (!url || button.disabled) return;
   const project = map;
-  const original = card?.content?.web;
+  const original = node.content.web;
   button.disabled = true;
   button.setAttribute('aria-busy', 'true');
   try {
     const { title, description, logo } = await pageDetails(url);
-    if (map !== project || !button.isConnected || (card && card.content?.web !== original)) return;
-    if (!card && (button.hidden || pageAddress(search.value) !== url)) return;
+    if (map !== project || !button.isConnected || node.content?.web !== original) return;
     if (edit || commentDraft || drag) return;
-    const node = card ?? { id: uid(), color: map.nodes.length % colors.length };
     const caption = original?.hasCaption && node.title;
-    const savedTitle = original && (original.sourceTitle || card.title);
+    const savedTitle = original.sourceTitle || node.title;
     node.title = caption || (title === new URL(url).hostname.replace(/^www\./, '') && savedTitle) || title;
     node.content = { ...node.content, pageURL: url };
     node.comment ||= description || original?.text?.slice(0, 280) || '';
     node.frameSize = { minWidth: 288, minHeight: 54 };
-    if (card) delete card.content.web;
+    delete node.content.web;
     const size = pageFootprint(node);
-    const center = card ? { x: card.x, y: card.y + size.offset } :
-      { x: (viewport.width / 2 - view.x) / view.scale, y: (viewport.height / 2 - view.y) / view.scale };
-    const slot = openNodeSlot(center, size, nodeObstacles(card));
+    const center = { x: node.x, y: node.y + size.offset };
+    const slot = openNodeSlot(center, size, nodeObstacles(node));
     node.x = slot.x;
     node.y = slot.y - size.offset;
-    if (!card) {
-      map.nodes.push(node);
-      hideSidebar();
-    }
     shownComment = node.id;
     // dropMedia persists both records together so one Undo removes the pair.
     dropMedia(map.id, node, [{ kind: 'image', title: node.title, url: logo, source: url,
@@ -12347,7 +12394,6 @@ function submitSearch(value, commit = true) {
   else searchWeb(term);
 }
 if (nativeBrowser) window.cubaDesktopSearch = submitSearch;
-$('generate-page').addEventListener('click', event => generatePageNode(event.currentTarget, search.value));
 searchForm.addEventListener('submit', event => {
   event.preventDefault();
   if (search.value.trim()) submitSearch(search.value);
