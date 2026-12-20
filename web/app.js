@@ -9206,11 +9206,10 @@ function visitPlace(place, index) {
     : view.scale;
   const x = width / 2 - region.x * scale;
   const y = height / 2 - region.y * scale;
-  // Measure the target on screen before zooming, independent of the map origin.
-  const distance = Math.hypot(view.x + region.x * view.scale - width / 2,
-    view.y + region.y * view.scale - height / 2);
-  const duration = distance <= .55 * Math.hypot(width, height) ? 240 : 360;
-  moveCamera(x, y, duration, scale);
+  // Only shorten nearby pans. Zooming needs the full animation even when centered.
+  const nearbyPan = scale === view.scale &&
+    Math.hypot(x - view.x, y - view.y) <= .55 * Math.hypot(width, height);
+  moveCamera(x, y, nearbyPan ? 240 : 360, scale);
 }
 
 function updateAreaButtons(place, card) {
