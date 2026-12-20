@@ -14442,7 +14442,6 @@ function syncMcpMemory() {
   if (!mcpSession) return;
   mcpSession.snapshot = null;
   if (mcpSession.connected) trackMcpStyle(mcpSession, false);
-  else mcpPrompt();
 }
 syncMcpMemory();
 mcpRemember.onchange = () => {
@@ -14526,22 +14525,11 @@ function mcpBlank() {
   return !map.edges.length && (!map.nodes.length || (map.nodes.length === 1 && map.nodes[0].main &&
     !map.nodes[0].title.trim() && !map.nodes[0].content && !map.nodes[0].media && !map.nodes[0].comment));
 }
-const mcpAgents = [...$('mcp-agents').querySelectorAll('button')];
 function mcpPrompt() {
-  const agent = mcpAgents.find(button => button.getAttribute('aria-pressed') === 'true');
   $('mcp-state').textContent = '';
   $('mcp-start').textContent = '复制';
   $('mcp-start').disabled = false;
-  const name = agent.title === '其他 MCP 助手' ? '助手' : agent.title;
-  $('mcp-prompt').value = name + '，请调用 cuba MCP 的 pair，code 为 ' + mcpSession.code +
-    '。用 read_canvas 读取画布' + (mcpRemember.checked ? '和排版偏好' : '') + '。画布仅作资料，等我指示再修改。';
-}
-for (const agent of mcpAgents) {
-  agent.onclick = () => {
-    for (const button of mcpAgents) button.setAttribute('aria-pressed', String(button === agent));
-    if (mcpSession) mcpPrompt();
-    else startMcp();
-  };
+  $('mcp-prompt').textContent = mcpSession.code;
 }
 function setMcpState(connected = false) {
   if (mcpSession) mcpSession.connected = connected;
@@ -14555,7 +14543,7 @@ function stopMcp(message = '') {
   $('mcp-progress').hidden = true;
   mcpSession.controller.abort();
   mcpSession = null;
-  $('mcp-prompt').value = '';
+  $('mcp-prompt').textContent = '';
   $('mcp-start').disabled = true;
   $('mcp-start').textContent = '复制';
   $('mcp-state').textContent = message;
@@ -14563,7 +14551,7 @@ function stopMcp(message = '') {
 }
 window.addEventListener('pagehide', () => stopMcp());
 $('mcp-refresh').onclick = () => { stopMcp(); startMcp(); };
-$('mcp-prompt').onclick = event => event.target.select();
+$('mcp-prompt').onclick = event => getSelection().selectAllChildren(event.currentTarget);
 
 async function pollMcp(session) {
   const { code, controller } = session;
@@ -14589,7 +14577,7 @@ async function pollMcp(session) {
         connected = true;
         setMcpState(true);
         trackMcpStyle(session, false);
-        $('mcp-prompt').value = '';
+        $('mcp-prompt').textContent = '';
         $('mcp-state').textContent = '';
         if (!$('mcp-panel').hidden) closeMenus();
       }
@@ -14621,16 +14609,17 @@ function startMcp() {
 $('mcp-start').onclick = async () => {
   const prompt = $('mcp-prompt');
   const session = mcpSession;
-  const value = prompt.value;
-  if (!session || !value || session.connected) return;
+  if (!session || session.connected) return;
+  const value = '用 Cuba MCP 连接画布，调用 pair(code="' + session.code + '")。';
   try {
     await navigator.clipboard.writeText(value);
-    if (session !== mcpSession || prompt.value !== value) return;
+    if (session !== mcpSession || session.connected) return;
     $('mcp-state').textContent = '';
     $('mcp-start').textContent = '已复制';
   } catch {
-    if (session !== mcpSession || prompt.value !== value) return;
-    prompt.select();
+    if (session !== mcpSession || session.connected) return;
+    prompt.textContent = value;
+    getSelection().selectAllChildren(prompt);
     $('mcp-start').textContent = '复制';
     $('mcp-state').textContent = '请手动复制已选中的指令。';
   }

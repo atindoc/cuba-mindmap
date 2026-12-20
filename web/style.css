@@ -1956,35 +1956,26 @@ body[data-theme="graffiti"] .atlas-areas button { border-radius: 48% 54% 46% 52%
 #management #mcp-open { white-space: nowrap; }
 #management #mcp-open[data-state="已连接"] { background: #000; color: #fff; }
 #mcp-state:empty { display: none; }
-#management #mcp-panel {
-  width: min(360px, calc(100vw - 260px)); padding: 15px; color: #111; background: #fff;
-  border: 1px solid #bbb; border-radius: 12px; box-shadow: 0 5px 22px #0002; z-index: 3;
+#management #mcp-panel { width: min(286px, calc(100vw - 260px)); }
+#mcp-prompt {
+  display: block; width: 32.5ch; max-width: 100%; margin: 5px auto 8px;
+  font: 13px/1.5 ui-monospace, monospace; overflow-wrap: anywhere; user-select: all;
 }
-#management #mcp-agents { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px; }
-#management #mcp-panel button {
-  --tile: #fff; justify-content: center; padding: 8px 0; color: #111; background: var(--tile);
-  font: 600 14px/1.25 system-ui,sans-serif; border: 1px solid #ddd; border-radius: 7px; box-shadow: none;
+.mcp-controls {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 3px;
+  border-top: 1px solid var(--line); padding-top: 4px;
 }
-#management #mcp-agents button { flex-direction: column; gap: 5px; font-size: 11px; }
-#management #mcp-agents svg { width: 25px; height: 25px; fill: currentColor; stroke: none; }
-#management #mcp-panel button:hover { --tile: #eee; }
-#management #mcp-panel :is(button[aria-pressed="true"],#mcp-start) { --tile: #090909; color: white; border-color: #090909; }
-#management #mcp-panel #mcp-start:hover { --tile: #333; }
-#management #mcp-prompt {
-  display: block; width: 100%; padding: 10px; margin: 12px 0; resize: none; background: #f7f7f7;
-  border: 1px solid #e4e4e4; border-radius: 7px; color: #222; font: 13px/1.55 system-ui,sans-serif;
+.mcp-controls button { justify-content: center; padding: 5px 7px; font-size: 12px; font-weight: 600; }
+#management #mcp-start:not(:disabled) {
+  background: var(--ui-active, var(--ink)); color: var(--ui-active-text, var(--surface));
 }
-#management .mcp-controls { display: flex; justify-content: flex-end; gap: 8px; }
-#management .mcp-controls button { width: 76px; }
-#mcp-state:not(:empty) { margin-top: 8px; font-size: 13px; }
-@media (max-width: 580px), (max-height: 280px) {
-  #management #mcp-panel { position: static; width: 100%; padding: 9px; margin-block: 4px; }
+#mcp-state:not(:empty) { margin: 5px; font-size: 13px; }
+@media (max-width: 540px), (max-height: 280px) {
+  #management #mcp-panel { position: static; width: 100%; margin-block: 4px; }
   #management > .menu-items:has(#mcp-open[aria-expanded="true"]) {
-    width: min(360px, calc(100vw - 40px)); max-height: calc(100dvh - 84px); overflow: auto;
+    width: min(310px, calc(100vw - 40px)); max-height: calc(100dvh - 84px); overflow: auto;
   }
-  #management #mcp-prompt { height: 9.5em; }
-  #management #mcp-agents { gap: 3px; }
-  #management #mcp-agents button { font-size: 10px; }
+  #mcp-prompt { font-size: 12px; }
 }
 #key-dialog { height: min(780px, 90dvh); }
 #keys-page, #mcp-help { flex: 1; min-height: 0; }

@@ -148,15 +148,8 @@
           <input id="workspace-file" type="file" accept=".cuba,.json,application/json,.md,.markdown,text/markdown" hidden>
           <input id="source-folder" type="file" webkitdirectory multiple hidden>
           <button id="mcp-open" type="button" aria-expanded="false" aria-controls="mcp-panel"><span data-icon="plug"></span><span id="mcp-label">MCP</span></button>
-          <section id="mcp-panel" class="management-panel" hidden aria-label="选择 Agent">
-            <div id="mcp-agents" role="group" aria-label="选择 Agent">
-              <button type="button" aria-pressed="true" title="Codex"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 26a7 7 0 0 1-3-13 11 11 0 0 1 21-1 7.5 7.5 0 0 1-2 14Z"/><path d="m10 13 4 4-4 4m7 0h5" fill="none" stroke="var(--tile)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Codex</button>
-              <button type="button" aria-pressed="false" title="Claude Code"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="m14 2 3-1 1 10 5-9 2 2-5 9 10-5 1 3-10 5 10 1-1 3-9-1 8 7-2 2-9-7 3 10-3 1-3-11-4 10-3-1 4-10-9 7-2-3 10-7-10-1v-3l11 1-9-7 2-2 9 7Z"/></svg>Claude</button>
-              <button type="button" aria-pressed="false" title="Cursor"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill-rule="evenodd" d="M16 1 29 8v16l-13 7-13-7V8Zm0 2L5 9h22Zm0 26 11-19-11 6L5 10l11 9Z"/></svg>Cursor</button>
-              <button type="button" aria-pressed="false" title="Gemini CLI"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 0Q17 14 32 16Q18 17 16 32Q14 18 0 16Q14 14 16 0"/></svg>Gemini</button>
-              <button type="button" aria-pressed="false" title="其他 MCP 助手"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="6" cy="16" r="2.5"/><circle cx="16" cy="16" r="2.5"/><circle cx="26" cy="16" r="2.5"/></svg>其他</button>
-            </div>
-            <textarea readonly id="mcp-prompt" aria-label="配对指令" rows="5" spellcheck="false"></textarea>
+          <section id="mcp-panel" class="management-panel" hidden aria-label="连接画布">
+            <code id="mcp-prompt" aria-label="画布配对码" dir="ltr"></code>
             <div class="mcp-controls">
               <button id="mcp-start" aria-live="polite" type="button">复制</button>
               <button id="mcp-refresh" type="button">刷新</button>
@@ -271,7 +264,7 @@
         <p>命令适用于 macOS、Linux 和 PowerShell。其他支持 MCP 的助手请选择 stdio，命令填 node，参数填脚本绝对路径。</p>
       </details>
       <h3>1　连接当前脑图</h3>
-      <p>从左下角管理菜单点 MCP，选择 Agent，点「复制」，5 分钟内粘贴到对应助手的对话框并发送。浏览器询问时允许访问本地网络。</p>
+      <p>从左下角管理菜单点 MCP，再点「复制」。5 分钟内将带配对码的连接指令粘贴给助手并发送。浏览器询问时允许访问本地网络。</p>
       <h3>2　从主题生成，或整理已有内容</h3>
       <p>配对后，直接把主题发给助手。你也可以在对话中指定本次的排版和配色。</p>
       <p>例如「村上春树，按阅读路线整理，附代表作、图片和出处」。选中带折叠标记的节点，按 <kbd id="mcp-fold-key">Q</kbd> 展开。已有内容时，可以发送下面的示例。</p>
