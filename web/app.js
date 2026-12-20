@@ -8848,6 +8848,39 @@ function atlasRegion(ids) {
   if (left !== Infinity) return { x: (left + right) / 2, y: (top + bottom) / 2, width: right - left, height: bottom - top };
 }
 
+// A crossing stroke may extend far beyond the selected area. Track movement
+// using cards when possible, and strokes for drawing-only destinations.
+function atlasAnchor(ids) {
+  const cards = ids.filter(id => nodes.has(id) && !isInkNode(nodes.get(id).node));
+  return atlasRegion(cards.length ? cards : ids);
+}
+
+function atlasSelectionArea(ids) {
+  const anchor = atlasAnchor(ids);
+  if (!anchor) return;
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const path of selectionPaths) {
+    for (const { x, y } of path) {
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
+  }
+  if (right <= left || bottom <= top) return;
+  const region = { x: (left + right) / 2, y: (top + bottom) / 2, width: right - left, height: bottom - top };
+  return { ids, region, anchor: { x: anchor.x, y: anchor.y } };
+}
+
+function atlasDestination(area) {
+  const current = atlasAnchor(area.ids);
+  if (!current) return area.region;
+  const { anchor, region } = area;
+  // Older places only stored the bounds of the selected nodes.
+  if (!Number.isFinite(anchor?.x) || !Number.isFinite(anchor?.y)) return current;
+  return { ...region, x: region.x + current.x - anchor.x, y: region.y + current.y - anchor.y };
+}
+
 // A drag consumes the selection key even if it is released mid-drag.
 let atlasKey = null;
 function handleAtlasKey(event, key) {
@@ -8875,9 +8908,9 @@ window.addEventListener('keydown', event => {
 function openAtlas({ fromSelection = false } = {}) {
   if (drag || edgeDrag || liveStroke || cropEdit || edit || commentDraft || atlasDrag) return;
   closeMenus();
-  const ids = [...multiple];
-  const region = fromSelection && selectionPaths.length && mappedSelection !== selectionPaths ? atlasRegion(ids) : null;
-  if (fromSelection && !region) return;
+  const area = fromSelection && selectionPaths.length && mappedSelection !== selectionPaths
+    ? atlasSelectionArea([...multiple]) : null;
+  if (fromSelection && !area) return;
   if (!atlas.hidden && !fromSelection) return closeAtlas();
   if (panelMode) hideSidebar(false);
   setSelectionMode(false);
@@ -8893,10 +8926,10 @@ function openAtlas({ fromSelection = false } = {}) {
     $('open-atlas').setAttribute('aria-pressed', 'true');
     showAtlasTab(atlasBook.tabs.find(tab => tab.id === atlasBook.current));
   }
-  if (region) {
+  if (area) {
     if (!atlasGraph) createAtlasTab();
     mappedSelection = selectionPaths;
-    addAtlasPlace(null, { regions: [{ ids, region }] });
+    addAtlasPlace(null, { regions: [area] });
   }
 }
 $('open-atlas').addEventListener('click', () => openAtlas());
@@ -9353,7 +9386,7 @@ function visitPlace(place, index) {
   clearMultiple();
   selected = activeEdge = clickAnchor = shownComment = pulledPhoto = null;
   render();
-  const region = atlasRegion(area.ids) ?? area.region;
+  const region = atlasDestination(area);
   const bounds = atlas.getBoundingClientRect();
   const narrow = matchMedia('(max-width: 760px)').matches;
   const width = narrow ? viewport.width : bounds.left;
