@@ -7732,7 +7732,7 @@ function drawShortcuts() {
   }
   const gestures = document.createElement('section');
   gestures.className = 'shortcut-group';
-  addHeading(gestures, '鼠标操作', 'h2').className = 'shortcut-group-title';
+  addHeading(gestures, '鼠标操作与固定快捷键', 'h2').className = 'shortcut-group-title';
   for (const [label, gesture, note] of [
     ['框选 / 套索', 'Ctrl + 拖动空白处', '使用左上角菜单中选定的工具。Mac 可按住 ⌘。'],
     ['多选或取消选中', 'Ctrl + 单击节点'],
@@ -7742,6 +7742,7 @@ function drawShortcuts() {
     ['缩放 Map', '滚轮', '以鼠标位置为中心缩放（70%～160%），拖动空白处平移。'],
     ['重置 Map 视图', 'Home'],
     ['重命名 Map', '双击标签页'],
+    ['退出 Map', 'Esc'],
   ]) {
     const row = document.createElement('div');
     row.className = 'shortcut-row';
