@@ -5100,6 +5100,7 @@ function openDialog(id) {
   finishEdit();
   closeMenus();
   $(id).showModal();
+  if (id === 'key-dialog') $('key-list').scrollTop = 0;
 }
 
 const controls = '[contenteditable], #text-format, #node-resize-frame, .toolbar, #workbench, #map-tags, .comment-card, .crop-inline-stage, textarea, input, video, iframe, button';
@@ -7753,8 +7754,7 @@ function keyFor(action) {
 }
 
 const keyGroups = [
-  { title: '鼠标快捷键', actions: Object.keys(gestures) },
-  { title: 'Map', actions: ['atlas'] },
+  { title: '常用快捷键', actions: [...Object.keys(gestures), 'atlas'] },
   { title: '项目', actions: ['newMap', 'importProject', 'save', 'openFolder'] },
   { title: '画布', actions: ['organize', 'fold', 'zen', 'workbench', 'sticky', 'branchLeft', 'branchRight', 'lasso'] },
   { title: '节点', actions: ['edit', 'child', 'childLeft', 'childRight', 'exclamation', 'toCode', 'parent', 'source', 'comment', 'search', 'findNode'] },
