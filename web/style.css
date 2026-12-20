@@ -1020,7 +1020,7 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
 .map-node.code-card > .code-content {
   width: 100%; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4;
 }
-/* Paint the outline on press, before the click moves the card to the preview layer. */
+/* Paint the outline on press, before the click starts the preview animation. */
 .map-node.code-card:is(.collected-photo:active, .code-previewed, .attachment-selected) {
   outline: 2px solid #000;
 }

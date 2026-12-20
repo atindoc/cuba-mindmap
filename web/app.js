@@ -3360,8 +3360,8 @@ function layoutPhotos() {
     const open = collected && !code && pulledPhoto === item.node.id;
     const previewed = collected && code && pulledPhoto === item.node.id;
     if (previewed) preview = item.node;
-    // Keep text boxes below both canvas surfaces and collected attachments.
-    const destination = isTextBox(item.node) ? boxLayer : collected && !open && !previewed ? photoLayer : layer;
+    // Lift collected code within the attachment layer so arrows stay above it.
+    const destination = isTextBox(item.node) ? boxLayer : collected && !open ? photoLayer : layer;
     if (item.element.parentNode !== destination) {
       // Preserve the slide transition when switching between stacking layers.
       if (destination.moveBefore && item.element.isConnected) destination.moveBefore(item.element, null);
