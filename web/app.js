@@ -864,9 +864,39 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
       size.height = Math.max(manualHeight || minHeight, Math.ceil(labelProbe.offsetHeight / available + 14));
       size.labelScale = shapeLabelScale(shape, size, labelProbe.offsetHeight);
     }
+    fitMapEllipseLabel(size);
   }
   labelSizes.set(node, { key, size });
   return size;
+}
+
+function fitMapEllipseLabel(size) {
+  // Reuse the existing wrap and frame. Only the outer half-leading can be
+  // reclaimed without reducing the space between lines.
+  const line = parseFloat(getComputedStyle(labelProbe).lineHeight);
+  const height = labelProbe.offsetHeight;
+  let width = size.textWidth;
+  let imbalance = 0;
+  if (Math.abs(height - 2 * line) <= 1) {
+    // A soft wrap can leave a separate space fragment on the first line.
+    const range = document.createRange();
+    range.selectNodeContents(labelProbe);
+    const middle = labelProbe.getBoundingClientRect().top + height / 2;
+    let top = 0, bottom = 0;
+    for (const rect of range.getClientRects()) {
+      if (rect.top + rect.height / 2 < middle) top += rect.width;
+      else bottom += rect.width;
+    }
+    if (top && bottom) {
+      width = Math.max(top, bottom);
+      // Balance the visual weight of a longer first line.
+      imbalance = Math.max(0, 1 - bottom / top);
+    }
+  }
+  const fit = 1 / Math.hypot((width + 2) / (size.width - 10),
+    (height - line * .24) / (size.height - 10));
+  size.labelScale = Math.min(size.labelScale * 1.15, fit);
+  size.labelDrop = Math.min(2.5, line * size.labelScale * .18 * imbalance);
 }
 
 function roughness(id) {
@@ -3304,6 +3334,7 @@ function positionNode(item, text) {
     element.style.setProperty('--sector-offset', (width / 2 - 7) * sectorLabel.x + 'px ' + (height / 2 - 7) * sectorLabel.y + 'px');
   } else element.style.removeProperty('--sector-offset');
   element.toggleAttribute('data-ellipse-label', paint.shape === 'ellipse' && isShapeableNode(node));
+  if (node.mapLabel) element.style.setProperty('--map-label-drop', (size.labelDrop ?? 0) + 'px');
   const triangleLabel = isShapeableNode(node) && (paint.shape === 'triangle' || paint.shape === 'invertedTriangle');
   element.toggleAttribute('data-triangle-label', triangleLabel);
   if (triangleLabel) {

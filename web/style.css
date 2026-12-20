@@ -829,6 +829,7 @@ body { --sidebar-width: min(456px, calc(100vw - 82px)); }
 .map-node[data-fitted-label]:not(.media) > :is(span, .node-input) { max-width: none; scale: var(--label-scale); }
 .map-node[data-single-line] > :is(span, .node-input) { white-space: pre; }
 .map-node:not(.media) > :is(span, .node-input) { translate: var(--sector-offset, none); }
+.atlas-card[data-ellipse-label] > :is(span, .node-input) { translate: 0 var(--map-label-drop, 0px); }
 .map-node[data-triangle-label] > :is(span, .node-input) { translate: 0 var(--triangle-label-offset); }
 .node-input { letter-spacing: inherit; overflow-wrap: anywhere; }
 .board[data-theme]:not([data-theme="cuba"]) { --canvas-ink: var(--theme-ink); }
