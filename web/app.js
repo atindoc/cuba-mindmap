@@ -9944,7 +9944,21 @@ function activateSelection(tool, toggle = false, fromMenu = false) {
 }
 $('select-box').addEventListener('click', () => activateSelection('box', false, true));
 $('select-lasso').addEventListener('click', () => activateSelection('lasso', false, true));
+$('mcp-open').addEventListener('click', () => {
+  closeSubmenu('selection-choices', 'selection-menu');
+  if (mcpSession?.connected) {
+    stopMcp();
+    closeMenus();
+    return;
+  }
+  if (!$('mcp-panel').hidden) return closeSubmenu('mcp-panel', 'mcp-open');
+  finishEdit();
+  if (!mcpSession) startMcp();
+  $('mcp-panel').hidden = false;
+  $('mcp-open').setAttribute('aria-expanded', 'true');
+});
 $('selection-menu').addEventListener('click', () => {
+  closeSubmenu('mcp-panel', 'mcp-open');
   if (menuSelection) { closeSubmenu('selection-choices', 'selection-menu'); return; }
   const choices = $('selection-choices');
   activateSelection(selectionTool, false, true);
@@ -10010,15 +10024,6 @@ for (const button of managementButtons) {
     const panel = $(button.getAttribute('aria-controls'));
     const show = panel.hidden;
     resetManagement();
-    if (button.id === 'mcp-open') {
-      if (mcpSession?.connected) {
-        stopMcp();
-        closeMenus();
-        return;
-      }
-      finishEdit();
-      if (show && !mcpSession) startMcp();
-    }
     if (!show) return;
     if (button.id === 'projects') renderProjects();
     panel.hidden = false;
@@ -10070,7 +10075,10 @@ $('management-trigger').addEventListener('click', () => {
   resetManagement();
 });
 menu.addEventListener('toggle', () => {
-  if (!menu.open) closeSubmenu('selection-choices', 'selection-menu');
+  if (!menu.open) {
+    closeSubmenu('selection-choices', 'selection-menu');
+    closeSubmenu('mcp-panel', 'mcp-open');
+  }
 });
 management.addEventListener('toggle', () => {
   if (!management.open) resetManagement();

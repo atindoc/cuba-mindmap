@@ -1953,26 +1953,27 @@ body[data-theme="graffiti"] .atlas-areas button { border-radius: 48% 54% 46% 52%
   text-align: right;
 }
 
-#management #mcp-open { white-space: nowrap; }
-#management #mcp-open[data-state="已连接"] { background: #000; color: #fff; }
+#menu #mcp-open { white-space: nowrap; }
+#menu #mcp-open[data-state="已连接"] { background: #000; color: #fff; }
 #mcp-state:empty { display: none; }
-#management #mcp-panel { width: min(286px, calc(100vw - 260px)); }
+#menu #mcp-panel { grid-row: 2 / 3; top: 0; width: 286px; }
 #mcp-prompt {
-  display: block; width: 32.5ch; max-width: 100%; margin: 5px auto 8px;
+  display: block; width: 32.5ch; max-width: 100%; margin: 6px auto 3px;
   font: 13px/1.5 ui-monospace, monospace; overflow-wrap: anywhere; user-select: all;
 }
 .mcp-controls {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 3px;
-  border-top: 1px solid var(--line); padding-top: 4px;
+  display: grid; grid-template-columns: 1fr 5em 5em; gap: 3px; align-items: center;
+  border-bottom: 1px solid var(--line); padding-bottom: 4px; font-size: 12px;
 }
+.mcp-controls span { padding-left: 7px; font-weight: 600; }
 .mcp-controls button { justify-content: center; padding: 5px 7px; font-size: 12px; font-weight: 600; }
-#management #mcp-start:not(:disabled) {
+#menu #mcp-start:not(:disabled) {
   background: var(--ui-active, var(--ink)); color: var(--ui-active-text, var(--surface));
 }
 #mcp-state:not(:empty) { margin: 5px; font-size: 13px; }
-@media (max-width: 540px), (max-height: 280px) {
-  #management #mcp-panel { position: static; width: 100%; margin-block: 4px; }
-  #management > .menu-items:has(#mcp-open[aria-expanded="true"]) {
+@media (max-width: 540px), (max-height: 520px) {
+  #menu #mcp-panel { position: static; grid-row: auto; width: 100%; margin-block: 4px; }
+  #menu > .menu-items:has(#mcp-open[aria-expanded="true"]) {
     width: min(310px, calc(100vw - 40px)); max-height: calc(100dvh - 84px); overflow: auto;
   }
   #mcp-prompt { font-size: 12px; }

@@ -112,6 +112,16 @@
         <summary id="main-menu-trigger" class="icon-button" aria-label="编辑工具" title="编辑工具" data-icon="more"></summary>
         <div class="menu-items" role="group" aria-label="画布操作">
           <button id="open-atlas" aria-pressed="false" aria-controls="atlas"><span data-icon="atlas"></span>Map</button>
+          <button id="mcp-open" type="button" aria-expanded="false" aria-controls="mcp-panel"><span data-icon="plug"></span><span id="mcp-label">MCP</span></button>
+          <section id="mcp-panel" class="management-panel" hidden aria-label="连接画布">
+            <div class="mcp-controls">
+              <span>pair code:</span>
+              <button id="mcp-start" aria-live="polite" type="button">复制</button>
+              <button id="mcp-refresh" type="button">刷新</button>
+            </div>
+            <code id="mcp-prompt" aria-label="画布配对码" dir="ltr"></code>
+            <div id="mcp-state" role="status"></div>
+          </section>
           <button id="selection-menu" aria-expanded="false" aria-controls="selection-choices"><span data-icon="select"></span>框选</button>
           <div id="selection-choices" hidden><button id="select-box" aria-pressed="false"><span data-icon="select"></span>框选</button><button id="select-lasso" aria-pressed="false"><span data-icon="lasso"></span>套索</button></div>
           <button id="focus-mode" aria-pressed="false"><span data-icon="focusView"></span>Zen mode</button>
@@ -147,15 +157,6 @@
           </div>
           <input id="workspace-file" type="file" accept=".cuba,.json,application/json,.md,.markdown,text/markdown" hidden>
           <input id="source-folder" type="file" webkitdirectory multiple hidden>
-          <button id="mcp-open" type="button" aria-expanded="false" aria-controls="mcp-panel"><span data-icon="plug"></span><span id="mcp-label">MCP</span></button>
-          <section id="mcp-panel" class="management-panel" hidden aria-label="连接画布">
-            <code id="mcp-prompt" aria-label="画布配对码" dir="ltr"></code>
-            <div class="mcp-controls">
-              <button id="mcp-start" aria-live="polite" type="button">复制</button>
-              <button id="mcp-refresh" type="button">刷新</button>
-            </div>
-            <div id="mcp-state" role="status"></div>
-          </section>
           <button id="theme-menu" aria-expanded="false" aria-controls="theme-options"><span data-icon="paper"></span>主题</button>
           <div id="theme-options" class="management-panel" hidden>
             <div id="theme-list"></div>
@@ -264,7 +265,7 @@
         <p>命令适用于 macOS、Linux 和 PowerShell。其他支持 MCP 的助手请选择 stdio，命令填 node，参数填脚本绝对路径。</p>
       </details>
       <h3>1　连接当前脑图</h3>
-      <p>从左下角管理菜单点 MCP，再点「复制」。5 分钟内将带配对码的连接指令粘贴给助手并发送。浏览器询问时允许访问本地网络。</p>
+      <p>从左上角编辑工具菜单点 Map 下方的 MCP，再点「复制」。5 分钟内将带配对码的连接指令粘贴给助手并发送。浏览器询问时允许访问本地网络。</p>
       <h3>2　从主题生成，或整理已有内容</h3>
       <p>配对后，直接把主题发给助手。你也可以在对话中指定本次的排版和配色。</p>
       <p>例如「村上春树，按阅读路线整理，附代表作、图片和出处」。选中带折叠标记的节点，按 <kbd id="mcp-fold-key">Q</kbd> 展开。已有内容时，可以发送下面的示例。</p>
