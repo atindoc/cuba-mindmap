@@ -167,7 +167,7 @@ const keys = {
   branchLeft: { label: '分支向左', bind: 'ArrowLeft' },
   branchRight: { label: '分支向右', bind: 'ArrowRight' },
   lasso: { label: '套索', bind: 'L' },
-  sticky: { label: '文本框', bind: 'W' },
+  sticky: { label: '文本框（选中图片或箭头时添加标注）', bind: 'W' },
   exclamation: { label: '选中节点添加感叹号（！），再按取消', bind: 'Shift+1' },
   toCode: { label: '转换为代码块', bind: String.fromCharCode(96) },
   selectAll: { label: '全选可见节点', bind: 'Ctrl+A' },
@@ -287,6 +287,13 @@ function newAtlasTab(index) {
   return { id: uid(), title: 'Map ' + index, places: [], links: [] };
 }
 
+function populatedAtlas(book) {
+  const tabs = book.tabs.filter(tab => tab.places.length || tab.links.length);
+  if (!tabs.length) return;
+  const current = tabs.find(tab => !tab.closed && tab.id === book.current) ?? tabs.find(tab => !tab.closed);
+  return { tabs, current: current?.id ?? null };
+}
+
 function normalizeAtlas(book) {
   if (!book) return;
   // A pre-tab map becomes the first tab. Retain its links and destinations.
@@ -320,8 +327,9 @@ function normalizeAtlas(book) {
     tab.places = tab.places.filter(place => {
       if (typeof place?.id !== 'string' || ids.has(place.id) || typeof place.label !== 'string' ||
           !Number.isFinite(place.x) || !Number.isFinite(place.y)) return false;
-      if (!(place.width >= 44 && place.width <= 572)) delete place.width;
-      if (!(place.height >= 32 && place.height <= 900)) delete place.height;
+      if (!(place.width >= 44 && place.width <= 2400)) delete place.width;
+      if (!(place.height >= 32 && place.height <= 2400)) delete place.height;
+      if (!Number.isFinite(place.scale) || place.scale < .4 || place.scale > 8) delete place.scale;
       place.regions = (Array.isArray(place.regions) ? place.regions : []).filter(area => {
         const r = area?.region;
         return Array.isArray(area?.ids) && r && [r.x, r.y, r.width, r.height].every(Number.isFinite);
@@ -335,10 +343,7 @@ function normalizeAtlas(book) {
       .filter(link => valid(link?.from) && valid(link?.to));
     return true;
   });
-  if (!book.tabs.some(tab => tab.id === book.current && !tab.closed)) {
-    book.current = book.tabs.find(tab => !tab.closed)?.id ?? null;
-  }
-  return book;
+  return populatedAtlas(book);
 }
 
 function normalizePackEdges(project) {
@@ -944,8 +949,8 @@ function shapeLabelScale(shape, { width, height, textWidth }, textHeight) {
   return fit;
 }
 
-function cardOutlineWidth(node, theme) {
-  if (theme === themes.macintosh && nodeIsActive(node)) return 3.2;
+function cardOutlineWidth(node, theme, active = nodeIsActive(node)) {
+  if (theme === themes.macintosh && active) return 3.2;
   return theme?.outline ?? (usesRootStyle(node) ? nodeIsActive(node) ? 2 : 1.6 : 1.25);
 }
 
@@ -1981,7 +1986,7 @@ function applyTheme() {
       if (!edit && !drag) render();
     }).catch(() => {}); // Keep the local fallback when offline.
   }
-  document.body.dataset.theme = board.dataset.theme = id;
+  document.body.dataset.theme = board.dataset.theme = $('atlas').dataset.theme = id;
   const trigger = $('main-menu-trigger');
   const menuIcon = theme?.menuIcon ?? (id === 'steampunk' ? 'gear' : 'more');
   if (trigger.dataset.icon !== menuIcon) {
@@ -2265,11 +2270,11 @@ function drawNodeContact({ node, width, height }, scale, paint, theme) {
   pen.restore();
 }
 
-function drawThemeMarks(finish, node, paint, width, height) {
+function drawThemeMarks(finish, node, paint, width, height, ctx) {
   if (!finish) return;
   const { x, y } = node;
   ctx.save();
-  outlineNode(paint.shape, x, y, width, height);
+  outlineNode(paint.shape, x, y, width, height, 0, ctx);
   ctx.clip();
   ctx.strokeStyle = paint.color;
   if (finish === 'terminal') {
@@ -2309,17 +2314,17 @@ function drawThemeMarks(finish, node, paint, width, height) {
   ctx.restore();
 }
 
-function nodeSurface(theme, paint, node, width, height) {
+function nodeSurface(theme, paint, node, width, height, pen = ctx) {
   const { x, y } = node;
   if (paint.custom) return paint.brush;
   if (theme?.pipe) {
-    const metal = ctx.createLinearGradient(x, y - height / 2, x, y + height / 2);
+    const metal = pen.createLinearGradient(x, y - height / 2, x, y + height / 2);
     for (const [stop, color] of [[0, '#151f1e'], [.09, '#54625d'], [.16, '#334440'],
       [.74, '#23312f'], [.9, '#17211f'], [1, '#0d1413']]) metal.addColorStop(stop, color);
     return metal;
   }
   if (theme?.glow || theme?.finish === 'wash' || theme?.finish === 'impasto') {
-    const ground = ctx.createLinearGradient(x - width / 2, y - height / 2, x + width / 2, y + height / 2);
+    const ground = pen.createLinearGradient(x - width / 2, y - height / 2, x + width / 2, y + height / 2);
     ground.addColorStop(0, theme.glow ? '#24506a' : theme.finish === 'wash' ? '#d4e6cf' : '#e8b746');
     ground.addColorStop(.48, paint.brush);
     ground.addColorStop(1, theme.glow ? '#0b1026' : theme.finish === 'wash' ? '#e4d8ea' : '#efd78d');
@@ -2337,7 +2342,7 @@ function foldedBorder(fill) {
 }
 
 // Keep the same bends on every frame, including during pan and zoom.
-function sketchCard(node, paint, width, height) {
+function sketchCard(node, paint, width, height, ctx) {
   const w = width / 2 - 2, h = height / 2 - nodeOutlineInsetY;
   const seed = roughness(node.id), root = usesRootStyle(node);
   ctx.save();
@@ -2399,12 +2404,11 @@ function sketchCard(node, paint, width, height) {
   ctx.restore();
 }
 
-function drawNode({ node, width, height, shadow, shift, element }, paint, theme, liftable) {
+function drawNode({ node, width, height, shadow, shift, element }, paint, theme, liftable, pen = ctx, active = nodeIsActive(node)) {
   const { x, y } = node;
   const brutalist = theme === themes.brutalist;
-  const active = nodeIsActive(node);
   const classic = theme === themes.macintosh;
-  if (brutalist || classic) ctx.lineJoin = 'miter';
+  if (brutalist || classic) pen.lineJoin = 'miter';
   const branch = branchNodes.has(node.id);
   const underline = y + height * .33;
   const left = x - width * .44, right = x + width * .44;
@@ -2413,148 +2417,148 @@ function drawNode({ node, width, height, shadow, shift, element }, paint, theme,
   // decorations: that is what makes it read as plain text until it is clicked.
   if (!node.media && !node.content?.web && !node.content?.code && !isTextCard(node) && !node.draft) {
     if (theme?.glow) {
-      ctx.strokeStyle = paint.color;
-      ctx.globalAlpha = .14;
-      ctx.lineWidth = 5;
-      outlineNode(paint.shape, x, y, width, height, 2);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
+      pen.strokeStyle = paint.color;
+      pen.globalAlpha = .14;
+      pen.lineWidth = 5;
+      outlineNode(paint.shape, x, y, width, height, 2, pen);
+      pen.stroke();
+      pen.globalAlpha = 1;
     }
     if (theme?.shadow && paint.shape !== 'plain') {
       const offset = shadow ?? theme.shadow;
-      ctx.fillStyle = brutalist && (shift < 0 || (active && paint.custom)) ? neo.pink : paint.shadow;
-      outlineNode(paint.shape, x + offset, y + offset, width, height);
-      ctx.fill();
+      pen.fillStyle = brutalist && (shift < 0 || (active && paint.custom)) ? neo.pink : paint.shadow;
+      outlineNode(paint.shape, x + offset, y + offset, width, height, 0, pen);
+      pen.fill();
     }
     const sketch = theme?.sketch && paint.shape === 'round';
-    if (sketch) sketchCard(node, paint, width, height);
+    if (sketch) sketchCard(node, paint, width, height, pen);
     else if (paint.fill === 'solid') {
-      ctx.fillStyle = brutalist && active && !paint.custom ? neo.lime : nodeSurface(theme, paint, node, width, height);
+      pen.fillStyle = brutalist && active && !paint.custom ? neo.lime : nodeSurface(theme, paint, node, width, height, pen);
       // The shadow must not show through the face as a second color.
-      ctx.globalAlpha = brutalist ? 1 : theme?.fillOpacity ?? (canvasPaper() === 'dark' ? .24 : .45);
-      outlineNode(paint.shape, x, y, width, height);
-      ctx.fill();
-      ctx.globalAlpha = 1;
+      pen.globalAlpha = brutalist ? 1 : theme?.fillOpacity ?? (canvasPaper() === 'dark' ? .24 : .45);
+      outlineNode(paint.shape, x, y, width, height, 0, pen);
+      pen.fill();
+      pen.globalAlpha = 1;
     } else if (brushVisible) {
-      ctx.strokeStyle = paint.brush;
-      ctx.globalAlpha = canvasPaper() === 'dark' ? .26 : paint.custom ? .25 : active ? .7 : .5;
-      ctx.lineWidth = height * (paint.shape === 'diamond' ? .30 : .47);
+      pen.strokeStyle = paint.brush;
+      pen.globalAlpha = canvasPaper() === 'dark' ? .26 : paint.custom ? .25 : active ? .7 : .5;
+      pen.lineWidth = height * (paint.shape === 'diamond' ? .30 : .47);
       const span = paint.shape === 'diamond' ? width * .26 : width * .44 - 7;
-      ctx.beginPath();
-      ctx.moveTo(x - span, y + 3);
-      ctx.quadraticCurveTo(x - 3, y - 1 + roughness(node.id) * 2, x + span, y + 3);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
+      pen.beginPath();
+      pen.moveTo(x - span, y + 3);
+      pen.quadraticCurveTo(x - 3, y - 1 + roughness(node.id) * 2, x + span, y + 3);
+      pen.stroke();
+      pen.globalAlpha = 1;
     }
-    drawThemeMarks(theme?.finish, node, paint, width, height);
-    ctx.strokeStyle = usesRootStyle(node) && !theme && !paint.custom && (mapAppearance().palette ?? 'original') === 'original'
+    drawThemeMarks(theme?.finish, node, paint, width, height, pen);
+    pen.strokeStyle = usesRootStyle(node) && !theme && !paint.custom && (mapAppearance().palette ?? 'original') === 'original'
       ? canvasPaper() === 'dark' ? '#e1ab81' : '#976440' : paint.color;
     if (!sketch && paint.shape !== 'underline' && paint.shape !== 'plain') {
-      ctx.lineWidth = cardOutlineWidth(node, theme);
+      pen.lineWidth = cardOutlineWidth(node, theme, active);
       // A tall, single-line root has room for the classic window title stripes.
       if (classic && node.main && paint.shape === 'rect' && !paint.custom &&
           height >= 96 && element.hasAttribute('data-single-line')) {
-        ctx.fillStyle = theme.text;
+        pen.fillStyle = theme.text;
         for (let row = 0; row < 5; row++) {
-          ctx.fillRect(x - width / 2 + 7, y - height / 2 + 8 + row * 3, width - 14, 1);
+          pen.fillRect(x - width / 2 + 7, y - height / 2 + 8 + row * 3, width - 14, 1);
         }
       }
-      if (node.folded && !brutalist && theme !== themes.macintosh) ctx.strokeStyle = foldedBorder(paint.brush);
-      outlineNode(paint.shape, x, y, width, height);
-      ctx.stroke();
+      if (node.folded && !brutalist && theme !== themes.macintosh) pen.strokeStyle = foldedBorder(paint.brush);
+      outlineNode(paint.shape, x, y, width, height, 0, pen);
+      pen.stroke();
       if (theme?.trim === 'rivets') {
         // Fluted brass drums sit between two dark bearing caps.
         for (const side of [-1, 1]) {
           const axle = x + side * (width / 2 - 8);
           const top = y - height * .27, span = height * .54;
-          const brass = ctx.createLinearGradient(axle - 4, 0, axle + 4, 0);
+          const brass = pen.createLinearGradient(axle - 4, 0, axle + 4, 0);
           for (const [stop, tone] of [[0,'#30261e'],[.22,'#a57e3c'],[.48,'#f1d48a'],[.7,'#997643'],[1,'#332923']]) brass.addColorStop(stop, tone);
-          ctx.fillStyle = brass;
-          ctx.fillRect(axle - 3.8, top, 7.6, span);
-          ctx.fillStyle = '#3a3029';
-          for (let tick = top; tick < top + span; tick += 4) ctx.fillRect(axle - 3.8, tick, 7.6, 1.3);
+          pen.fillStyle = brass;
+          pen.fillRect(axle - 3.8, top, 7.6, span);
+          pen.fillStyle = '#3a3029';
+          for (let tick = top; tick < top + span; tick += 4) pen.fillRect(axle - 3.8, tick, 7.6, 1.3);
         }
-        ctx.lineWidth = 1.3;
-        ctx.strokeStyle = '#fff0b9';
-        outlineNode(paint.shape, x, y, width, height, -4);
-        ctx.stroke();
+        pen.lineWidth = 1.3;
+        pen.strokeStyle = '#fff0b9';
+        outlineNode(paint.shape, x, y, width, height, -4, pen);
+        pen.stroke();
         const oval = paint.shape === 'ellipse';
         for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
           const px = x + sx * (oval ? width * .32 : width / 2 - 10);
           const py = y + sy * (oval ? height * .29 : height / 2 - 10);
-          ctx.fillStyle = '#6b4428';
-          ctx.beginPath();
-          ctx.arc(px, py, 3.1, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.beginPath();
-          ctx.moveTo(px - 1.4, py + 1.2);
-          ctx.lineTo(px + 1.4, py - 1.2);
-          ctx.stroke();
+          pen.fillStyle = '#6b4428';
+          pen.beginPath();
+          pen.arc(px, py, 3.1, 0, Math.PI * 2);
+          pen.fill();
+          pen.beginPath();
+          pen.moveTo(px - 1.4, py + 1.2);
+          pen.lineTo(px + 1.4, py - 1.2);
+          pen.stroke();
         }
       } else if (theme?.glow && usesRootStyle(node)) {
-        ctx.save();
-        ctx.strokeStyle = '#9eeeff';
-        ctx.setLineDash([width * .18, 6, 2, 5]);
-        outlineNode(paint.shape, x, y, width, height, 4);
-        ctx.stroke();
-        ctx.restore();
+        pen.save();
+        pen.strokeStyle = '#9eeeff';
+        pen.setLineDash([width * .18, 6, 2, 5]);
+        outlineNode(paint.shape, x, y, width, height, 4, pen);
+        pen.stroke();
+        pen.restore();
       }
     } else if (paint.shape === 'underline') {
-      ctx.lineWidth = .95;
-      ctx.beginPath();
-      ctx.moveTo(left, underline);
-      ctx.quadraticCurveTo(x, underline + roughness(node.id) * 3, right, underline);
-      ctx.stroke();
+      pen.lineWidth = .95;
+      pen.beginPath();
+      pen.moveTo(left, underline);
+      pen.quadraticCurveTo(x, underline + roughness(node.id) * 3, right, underline);
+      pen.stroke();
       if (!branch && !node.pack && !active) {
         const parent = leafParents.get(node.id);
         const tip = parent?.x > x ? left - 6 : right + 6;
-        ctx.fillStyle = paint.brush;
-        ctx.beginPath();
-        ctx.arc(tip, underline, 2.25, 0, 2 * Math.PI);
-        ctx.fill();
-        ctx.stroke();
+        pen.fillStyle = paint.brush;
+        pen.beginPath();
+        pen.arc(tip, underline, 2.25, 0, 2 * Math.PI);
+        pen.fill();
+        pen.stroke();
       }
     }
   }
   if (active && node.draft && !isTextCard(node)) {
     // A selected draft gets one thin solid ring, not the double ring a card
     // gets, so it still reads as text waiting to be turned into a node.
-    ctx.save();
-    ctx.strokeStyle = theme?.selection ?? theme?.ink?.[0] ?? paint.brush;
-    ctx.globalAlpha = .72;
-    ctx.lineWidth = 1;
-    ctx.setLineDash([]);
-    outlineNode('round', x, y, width, height, 3);
-    ctx.stroke();
-    ctx.restore();
+    pen.save();
+    pen.strokeStyle = theme?.selection ?? theme?.ink?.[0] ?? paint.brush;
+    pen.globalAlpha = .72;
+    pen.lineWidth = 1;
+    pen.setLineDash([]);
+    outlineNode('round', x, y, width, height, 3, pen);
+    pen.stroke();
+    pen.restore();
   } else if (active && (node.content?.web || node.media?.kind === 'image' || node.content?.code || isTextCard(node))) {
     // Attachments paint selection on their own frames, at their displayed scale.
   } else if (active && !liftable) {
     const drift = theme?.rough === false ? 0 : roughness(node.id);
-    ctx.strokeStyle = theme?.selection ?? theme?.ink[1] ?? '#e6ad2c';
+    pen.strokeStyle = theme?.selection ?? theme?.ink[1] ?? '#e6ad2c';
     for (const distance of brutalist ? [5] : [3, 5]) {
-      ctx.globalAlpha = brutalist ? 1 : distance === 3 ? .88 : .3;
-      ctx.lineWidth = brutalist ? 3 : distance === 3 ? 1.95 : 1.35;
-      ctx.shadowColor = distance === 3 ? theme?.selection ?? '#ab761d42' : 'transparent';
-      ctx.shadowBlur = distance === 3 ? theme?.glow ? 12 : 4 : 0;
-      ctx.shadowOffsetY = distance === 3 ? 2 : 0;
-      outlineNode(node.media || node.content?.web || node.content?.code ? 'round' : paint.shape, x + drift, y, width, height, distance);
-      ctx.stroke();
+      pen.globalAlpha = brutalist ? 1 : distance === 3 ? .88 : .3;
+      pen.lineWidth = brutalist ? 3 : distance === 3 ? 1.95 : 1.35;
+      pen.shadowColor = distance === 3 ? theme?.selection ?? '#ab761d42' : 'transparent';
+      pen.shadowBlur = distance === 3 ? theme?.glow ? 12 : 4 : 0;
+      pen.shadowOffsetY = distance === 3 ? 2 : 0;
+      outlineNode(node.media || node.content?.web || node.content?.code ? 'round' : paint.shape, x + drift, y, width, height, distance, pen);
+      pen.stroke();
     }
-    ctx.globalAlpha = 1;
-    ctx.shadowColor = 'transparent';
-    ctx.shadowBlur = ctx.shadowOffsetY = 0;
+    pen.globalAlpha = 1;
+    pen.shadowColor = 'transparent';
+    pen.shadowBlur = pen.shadowOffsetY = 0;
   }
   if (node.folded && (brutalist || theme === themes.macintosh)) {
     // A compact disclosure mark, clear of the title.
     const px = x + width / 2 - 17, py = y - height / 2 + nodeOutlineInsetY;
-    ctx.fillStyle = theme.paper;
-    ctx.fillRect(px - 9, py - 9, 18, 18);
-    ctx.fillStyle = theme.text;
-    ctx.fillRect(px - 8, py - 8, 16, 16);
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(px - 5, py - 1, 10, 2);
-    ctx.fillRect(px - 1, py - 5, 2, 10);
+    pen.fillStyle = theme.paper;
+    pen.fillRect(px - 9, py - 9, 18, 18);
+    pen.fillStyle = theme.text;
+    pen.fillRect(px - 8, py - 8, 16, 16);
+    pen.fillStyle = '#fff';
+    pen.fillRect(px - 5, py - 1, 10, 2);
+    pen.fillRect(px - 1, py - 5, 2, 10);
   }
 }
 
@@ -2634,10 +2638,14 @@ function updateCardLift(item, enabled, now) {
 function updateNodeScale(item, liftable, theme, now) {
   const id = item.node.id;
   const active = liftable && (id === selected || multiple.has(id));
+  const animate = advanceNodeScale(item, active, drag?.target === id, theme, now, drag?.resize?.item === item);
+  if (animate && !feedbackFrame) feedbackFrame = requestAnimationFrame(() => { feedbackFrame = 0; draw(); });
+}
+
+function advanceNodeScale(item, active, dropTarget, theme, now, resizing) {
   const subtle = theme === themes.macintosh;
   const size = Math.max(item.width, item.height);
   const growth = subtle ? Math.min(.02, 5 / size) : Math.min(.085, 18 / size);
-  const dropTarget = drag?.target === id;
   const target = dropTarget && !subtle ? 1.065 : (active || dropTarget) ? 1 + growth : 1;
   let state = nodeFeedback.get(item);
   if (target === 1 && !state) return;
@@ -2648,12 +2656,12 @@ function updateNodeScale(item, liftable, theme, now) {
   const rising = target > state.from;
   // A changing frame updates the selection scale every move. Follow it
   // directly instead of restarting the selection animation on every frame.
-  const t = reducedMotion.matches || drag?.resize?.item === item ? 1
+  const t = reducedMotion.matches || resizing ? 1
     : Math.min(1, (now - state.start) / (rising ? 220 : 140));
   const remaining = rising && !subtle ? (1 - t) ** 2 * (1 - 3 * t) : (1 - t) ** 3;
   state.current = target + (state.from - target) * remaining;
-  if (t < 1 && !feedbackFrame) feedbackFrame = requestAnimationFrame(() => { feedbackFrame = 0; draw(); });
   if (t === 1 && target === 1) nodeFeedback.delete(item);
+  return t < 1;
 }
 
 const alignmentTolerance = 6;
@@ -2760,16 +2768,16 @@ function draw() {
     selectionOutline.forEach((point, index) => index ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y));
     ctx.closePath();
     const finished = boxFinishTimes.get(selectionOutline);
-    const progress = finished == null || reducedMotion.matches ? 1 : Math.min(1, (now - finished) / 180);
-    const pulse = progress < 1 ? Math.sin(Math.PI * progress) : 0;
+    const progress = finished == null || reducedMotion.matches ? 1 : Math.min(1, (now - finished) / 90);
+    const emphasis = finished == null ? 0 : Math.sin(Math.PI / 2 * progress);
     if (progress < 1 && !feedbackFrame) feedbackFrame = requestAnimationFrame(() => { feedbackFrame = 0; draw(); });
-    ctx.lineWidth = (1 + .4 * pulse) / view.scale;
+    ctx.lineWidth = (1 + .4 * emphasis) / view.scale;
     const accent = theme?.selection ?? theme?.ink[0] ?? '#725984';
     ctx.fillStyle = ctx.strokeStyle = accent;
     ctx.setLineDash((theme?.sketch ? [5, 4] : [3, 3]).map(length => length / view.scale));
     ctx.globalAlpha = .045;
     ctx.fill();
-    ctx.globalAlpha = .55 + .21 * pulse;
+    ctx.globalAlpha = .55 + .21 * emphasis;
     ctx.stroke();
     ctx.globalAlpha = 1;
     ctx.setLineDash([]);
@@ -2829,6 +2837,18 @@ function finishComment(cancel = false, showPreview = true) {
   draw();
 }
 
+function commentEditor(node) {
+  const element = document.createElement('div');
+  element.className = 'comment-card';
+  const input = document.createElement('textarea');
+  input.setAttribute('aria-label', '节点评论');
+  input.maxLength = Math.max(280, node.comment?.length ?? 0);
+  input.rows = 3;
+  input.value = node.comment ?? '';
+  element.append(input);
+  return { element, input };
+}
+
 function toggleComment(id = selected) {
   const open = commentDraft?.node.id === id;
   finishComment();
@@ -2837,14 +2857,7 @@ function toggleComment(id = selected) {
   const node = byId(id);
   if (!node) return;
   selectNode(id);
-  const element = document.createElement('div');
-  element.className = 'comment-card';
-  const input = document.createElement('textarea');
-  input.setAttribute('aria-label', '节点评论');
-  input.maxLength = 280;
-  input.rows = 3;
-  input.value = node.comment ?? '';
-  element.append(input);
+  const { element, input } = commentEditor(node);
   $('node-footer').append(element);
   commentDraft = { node, element, input };
   input.addEventListener('blur', () => { if (commentDraft?.input === input) finishComment(); });
@@ -4145,8 +4158,9 @@ boxProbe.setAttribute('aria-hidden', 'true');
 board.append(boxProbe);
 let boxSizes = new WeakMap();
 
-function editArrowLabel() {
-  const owner = activeEdge || (isFreeArrow(byId(selected)) && selected);
+function editAttachedLabel() {
+  const source = byId(selected);
+  const owner = activeEdge || ((isFreeArrow(source) || source?.media?.kind === 'image' || source?.content?.code) && selected);
   if (!owner || multiple.size) return false;
   const existing = map.nodes.find(node => node.arrowLabel === owner && isTextBox(node));
   const node = existing ?? { id: uid(), arrowLabel: owner, x: 0, y: 0, title: '', color: 0,
@@ -4239,6 +4253,22 @@ function positionArrowLabel(item, edge) {
   const { node, element } = item;
   const arrow = nodes.get(node.arrowLabel)?.node;
   let points, width, elbow;
+  if (arrow?.media?.kind === 'image' || arrow?.content?.code) {
+    const owner = nodes.get(arrow.id);
+    element.hidden = owner.element.hidden;
+    if (element.hidden) return;
+    const bounds = photoOwner(arrow) && owner.photoBounds;
+    const limit = Math.max(112, Math.round(bounds ? bounds.right - bounds.left : owner.width) + 32);
+    if (labelWidths.get(node) !== limit) {
+      labelWidths.set(node, limit);
+      positionNode(item, edit?.id === node.id ? edit.text : undefined);
+    }
+    node.x = bounds ? (bounds.left + bounds.right) / 2 : arrow.x;
+    node.y = (bounds ? bounds.top : arrow.y - owner.height / 2) - 8 - item.height / 2;
+    element.style.left = node.x - item.width / 2 + 'px';
+    element.style.top = node.y - item.height / 2 + 'px';
+    return;
+  }
   if (isFreeArrow(arrow) && isVisible(arrow.id)) {
     const stroke = arrow.content.ink, scale = inkScale(arrow);
     points = strokeGeometry(stroke).samples.map(p => ({ x: arrow.x + p.x * scale, y: arrow.y + p.y * scale }));
@@ -4521,13 +4551,17 @@ function followBoxCaret(input) {
   }
 }
 
+function boxInputValue(input, options) {
+  const parts = readBoxContent(input);
+  if (input.querySelector('b, i, strong, em, u, s, strike, ol, ul, font[color], [style*="color"]')) options.parts = parts;
+  else delete options.parts;
+  return boxPlainText(parts);
+}
+
 function updateBoxInput(item) {
   if (edit?.type !== 'box' || edit.id !== item.node.id) return;
   const { input, options } = edit;
-  const parts = readBoxContent(input);
-  edit.text = boxPlainText(parts);
-  if (input.querySelector('b, i, strong, em, u, s, strike, ol, ul, font[color], [style*="color"]')) options.parts = parts;
-  else delete options.parts;
+  edit.text = boxInputValue(input, options);
   reflowTextBox(item);
 }
 
@@ -4552,10 +4586,7 @@ function boxEditingKey(event) {
   document.execCommand(command);
 }
 
-function editTextBox(node, freshBox = false, pointer = null) {
-  const item = nodes.get(node.id);
-  // Pointer clicks already handle zoom, including the Alt-click opt-out.
-  if (!pointer) focusForReading(item);
+function createBoxEditor(node) {
   const input = document.createElement('div');
   input.className = 'inline-source';
   input.contentEditable = 'true';
@@ -4570,18 +4601,26 @@ function editTextBox(node, freshBox = false, pointer = null) {
       input.append(block);
     }
   } else renderBoxContent(input, node.content.note, node.content.textBox.parts);
-  edit = { id: node.id, type: 'box', text: node.content.note, input, inline: true, freshBox,
-    options: { ...node.content.textBox }, originalX: node.x, originalY: node.y,
-    left: node.x - item.width / 2, top: node.y - item.height / 2 };
-  item.element.classList.add('editing');
-  item.element.replaceChildren(input);
-  input.addEventListener('input', () => updateBoxInput(item));
   input.addEventListener('paste', event => {
     event.preventDefault();
     const text = event.clipboardData.getData('text/plain');
     if (text) document.execCommand('insertText', false, text);
   });
   input.addEventListener('keydown', boxEditingKey);
+  return input;
+}
+
+function editTextBox(node, freshBox = false, pointer = null) {
+  const item = nodes.get(node.id);
+  // Pointer clicks already handle zoom, including the Alt-click opt-out.
+  if (!pointer) focusForReading(item);
+  const input = createBoxEditor(node);
+  edit = { id: node.id, type: 'box', text: node.content.note, input, inline: true, freshBox,
+    options: { ...node.content.textBox }, originalX: node.x, originalY: node.y,
+    left: node.x - item.width / 2, top: node.y - item.height / 2 };
+  item.element.classList.add('editing');
+  item.element.replaceChildren(input);
+  input.addEventListener('input', () => updateBoxInput(item));
   input.addEventListener('blur', event => {
     if (edit?.input !== input || event.relatedTarget === textSize) return;
     if (edit.colorRange && workbenchPanel.contains(event.relatedTarget)) return;
@@ -4633,18 +4672,12 @@ window.addEventListener('pagehide', () => {
   if (edit?.type === 'box') finishEdit();
 });
 
-function positionTextFormat(reserveSpace = false) {
-  const item = nodes.get(selected);
-  textFormat.hidden = edit?.type !== 'box' || edit.id !== selected || !item || item.element.hidden ||
-    Boolean(workbenchMode || selectionMode || multiple.size || drag?.moved || branchLink);
-  if (textFormat.hidden) return;
-  const { node, width, height } = item;
-  const options = textOptions(node);
+function syncBoxControls(textFormat, textSize, options) {
   const size = options.size || 20;
   if (document.activeElement !== textSize) textSize.value = size;
   for (const button of textFormat.querySelectorAll('button')) {
     const key = button.dataset.format;
-    if (edit?.type === 'box' && ['bold', 'italic', 'strikeThrough', 'insertOrderedList', 'insertUnorderedList'].includes(key)) {
+    if (['bold', 'italic', 'strikeThrough', 'insertOrderedList', 'insertUnorderedList'].includes(key)) {
       button.setAttribute('aria-pressed', String(document.queryCommandState(key)));
       continue;
     }
@@ -4661,6 +4694,16 @@ function positionTextFormat(reserveSpace = false) {
     else button.setAttribute('aria-pressed', String(key === 'fill' ? boxFilled(options) :
       ['left', 'center', 'right'].includes(key) ? key === (options.align || 'left') : Boolean(options[key])));
   }
+}
+
+function positionTextFormat(reserveSpace = false) {
+  const item = nodes.get(selected);
+  textFormat.hidden = edit?.type !== 'box' || edit.id !== selected || !item || item.element.hidden ||
+    Boolean(workbenchMode || selectionMode || multiple.size || drag?.moved || branchLink);
+  if (textFormat.hidden) return;
+  const { node, width, height } = item;
+  const options = textOptions(node);
+  syncBoxControls(textFormat, textSize, options);
   const x = view.x + node.x * view.scale, y = view.y + node.y * view.scale;
   const cos = Math.abs(Math.cos(item.labelAngle || 0)), sin = Math.abs(Math.sin(item.labelAngle || 0));
   const w = (width * cos + height * sin) * view.scale / 2;
@@ -4734,6 +4777,17 @@ textSize.addEventListener('blur', event => {
   textSize.value = options.size || 20;
   if (edit?.type === 'box' && event.relatedTarget !== edit.input) finishEdit();
 });
+function changeBoxFormat(options, key) {
+  if (key === 'larger' || key === 'smaller') options.size = clamp((options.size || 20) + (key === 'larger' ? 2 : -2), 12, 72);
+  else if (['left', 'center', 'right'].includes(key)) options.align = key;
+  else if (key === 'border') {
+    options.fill = boxFilled(options);
+    const next = boxBorders[boxBorder(options)].next;
+    options.border = next === 'none' ? false : next;
+  } else if (key === 'fill') options.fill = !boxFilled(options);
+  else options[key] = !options[key];
+}
+
 textFormat.addEventListener('click', event => {
   const button = event.target.closest('button');
   const key = button?.dataset.format;
@@ -4747,14 +4801,7 @@ textFormat.addEventListener('click', event => {
     updateBoxInput(item);
     return;
   }
-  if (key === 'larger' || key === 'smaller') options.size = clamp((options.size || 20) + (key === 'larger' ? 2 : -2), 12, 72);
-  else if (['left', 'center', 'right'].includes(key)) options.align = key;
-  else if (key === 'border') {
-    options.fill = boxFilled(options);
-    const next = boxBorders[boxBorder(options)].next;
-    options.border = next === 'none' ? false : next;
-  } else if (key === 'fill') options.fill = !boxFilled(options);
-  else options[key] = !options[key];
+  changeBoxFormat(options, key);
   reflowTextBox(item);
   if (!edit) persist();
 });
@@ -6937,6 +6984,12 @@ board.addEventListener('pointerleave', () => {
 });
 
 function resizeFromBorder(state, dx, dy) {
+  resizeNodeGeometry(state, dx, dy);
+  positionNode(state.item);
+  draw();
+}
+
+function resizeNodeGeometry(state, dx, dy) {
   const { item, side, width, height, x, y } = state;
   const horizontal = side.includes('w') ? -1 : Number(side.includes('e'));
   const vertical = side.includes('n') ? -1 : Number(side.includes('s'));
@@ -6947,7 +7000,6 @@ function resizeFromBorder(state, dx, dy) {
     const rise = vertical * (bounds.bottom - bounds.top);
     const change = (run * dx + rise * dy) / (run * run + rise * rise);
     node.attachmentScale = collectedScale(collectedScale(previousScale) * (1 + change));
-    draw();
     return;
   }
   if (isInkNode(node)) {
@@ -7005,8 +7057,6 @@ function resizeFromBorder(state, dx, dy) {
   const size = measure(node);
   node.x = x + (horizontal || (isTextBox(node) ? 1 : 0)) * (size.width - width) / 2;
   node.y = y + (vertical || (isTextBox(node) ? 1 : 0)) * (size.height - height) / 2;
-  positionNode(item);
-  draw();
 }
 
 board.addEventListener('pointerdown', event => {
@@ -7366,7 +7416,12 @@ function moveDrag(event) {
     let moveX = dx / drag.scale, moveY = dy / drag.scale;
     if (drag.groupMove && drag.paths.length) {
       const mapped = mappedSelection === selectionPaths;
-      selectionPaths = drag.paths.map(path => path.map(point => ({ x: point.x + moveX, y: point.y + moveY })));
+      selectionPaths = drag.paths.map(path => {
+        const moved = path.map(point => ({ x: point.x + moveX, y: point.y + moveY }));
+        const finished = boxFinishTimes.get(path);
+        if (finished != null) boxFinishTimes.set(moved, finished);
+        return moved;
+      });
       if (mapped) mappedSelection = selectionPaths;
     }
     for (const position of drag.positions.values()) {
@@ -7476,7 +7531,7 @@ function endDrag(event, cancel = false) {
   if (lasso && moved && !cancel) {
     const added = multiple.size > base.size;
     selectionPaths = added ? [...paths, drag.box ?? drag.points] : paths;
-    if (added && drag.box && !reducedMotion.matches) boxFinishTimes.set(drag.box, performance.now());
+    if (added && drag.box) boxFinishTimes.set(drag.box, performance.now());
   }
   if (groupMove && cancel) {
     if (mappedSelection === selectionPaths) mappedSelection = paths;
@@ -7647,7 +7702,7 @@ function drawShortcuts() {
   gestures.className = 'shortcut-group';
   addHeading(gestures, '鼠标操作', 'h2').className = 'shortcut-group-title';
   for (const [label, gesture] of [['新建节点', '双击空白处'], ['区域选择', 'Ctrl + 拖动空白处'], ['多选节点', 'Ctrl + 单击节点'],
-    ['Map 连接节点', 'Shift + 点击节点'], ['Map 编辑评论', '右击节点'], ['Map 重命名', '双击标签页']]) {
+    ['连接节点（画布和 Map）', 'Shift + 点击另一节点'], ['Map 重命名', '双击标签页']]) {
     const row = document.createElement('div');
     row.className = 'shortcut-row';
     const term = document.createElement('span'), key = document.createElement('kbd');
@@ -7905,7 +7960,7 @@ const actions = {
   atlas: openAtlas,
   lasso: () => activateSelection('lasso', true),
   sticky() {
-    if (editArrowLabel()) return;
+    if (editAttachedLabel()) return;
     if (!selectionToTextBoxes()) {
       const activate = workbenchMode !== 'text';
       const showTools = activate && !document.body.classList.contains('shortcut-mode');
@@ -8465,12 +8520,15 @@ function renderProjects() {
 const atlas = $('atlas'), atlasScroll = $('atlas-scroll');
 const atlasPlane = $('atlas-plane'), atlasLines = $('atlas-lines'), atlasMenu = $('atlas-menu');
 const atlasCards = new Map(), atlasOffsets = new Map();
-const atlasWidth = 600;
+const atlasWidth = 720;
 let atlasBook, atlasGraph, atlasHistory, atlasDrag, atlasCurrent, atlasEdge, atlasDraft;
 let atlasOwnsTools = false, atlasScale = 1, atlasLeft = 0, atlasTop = 0;
 
 function storeAtlas() {
-  (workspace.atlases ??= {})[map.id] = atlasBook;
+  // Keep empty working tabs and unfinished drafts out of autosaves and exports.
+  const book = populatedAtlas(atlasBook);
+  if (book) (workspace.atlases ??= {})[map.id] = structuredClone(book);
+  else if (workspace.atlases) delete workspace.atlases[map.id];
   saveWorkspace(projectState().maps);
 }
 
@@ -8539,10 +8597,11 @@ function openAtlas() {
   setSelectionMode(false);
   if (atlas.hidden) {
     const first = newAtlasTab(1);
-    atlasBook = workspace.atlases?.[map.id] ?? { tabs: [first], current: first.id };
+    atlasBook = structuredClone(workspace.atlases?.[map.id]) ?? { tabs: [first], current: first.id };
     if (atlasHistory?.project !== map.id) {
-      atlasHistory = { project: map.id, undo: [], redo: [], current: JSON.stringify(atlasBook) };
+      atlasHistory = { project: map.id, undo: [], redo: [] };
     }
+    atlasHistory.current = JSON.stringify(atlasBook);
     atlas.hidden = false;
     document.body.classList.add('atlas-open');
     $('open-atlas').setAttribute('aria-pressed', 'true');
@@ -8558,8 +8617,9 @@ $('open-atlas').addEventListener('click', openAtlas);
 
 function closeAtlas() {
   if (atlasDrag) return;
-  atlas.querySelector('textarea, input')?.blur();
+  if (atlas.contains(document.activeElement)) document.activeElement.blur();
   if (atlasGraph) atlasOffsets.set(atlasGraph.id, { left: atlasLeft, top: atlasTop });
+  atlasWheel = null;
   atlasMenu.open = false;
   atlas.hidden = true;
   atlasOwnsTools = false;
@@ -8618,7 +8678,8 @@ function drawAtlasTabs() {
     };
     group.append(label);
     group.append(actionButton('关闭标签页', () => {
-      tab.closed = true;
+      if (tab.places.length || tab.links.length) tab.closed = true;
+      else atlasBook.tabs.splice(atlasBook.tabs.indexOf(tab), 1);
       showAtlasTab(tab === atlasGraph ? atlasBook.tabs.find(item => !item.closed) : atlasGraph);
     }, 'close'));
     tabs.append(group);
@@ -8700,11 +8761,14 @@ $('atlas-tabs').onwheel = event => {
 };
 
 // The viewport moves independently of the node and link coordinates.
-function panAtlas(left, top) {
+let atlasWheel = null, positionAtlasFormat = null;
+function panAtlas(left, top, scrolling = false) {
+  if (!scrolling) atlasWheel = null;
   atlasLeft = left;
   atlasTop = top;
   const x = -left * atlasScale, y = -top * atlasScale;
   atlasPlane.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + atlasScale + ')';
+  positionAtlasFormat?.();
 }
 
 function revealAtlasElement(element) {
@@ -8721,7 +8785,23 @@ atlasScroll.addEventListener('wheel', event => {
   const unit = event.deltaMode === 1 ? 20 : event.deltaMode === 2 ? atlasScroll.clientHeight : 1;
   const horizontal = event.shiftKey && !event.deltaX;
   const dx = horizontal ? event.deltaY : event.deltaX, dy = horizontal ? 0 : event.deltaY;
-  panAtlas(atlasLeft + dx * unit / atlasScale, atlasTop + dy * unit / atlasScale);
+  const x = dx * unit / atlasScale, y = dy * unit / atlasScale;
+  if (reducedMotion.matches) return panAtlas(atlasLeft + x, atlasTop + y);
+  if (!atlasWheel) {
+    const motion = atlasWheel = { x: atlasLeft, y: atlasTop, time: performance.now() };
+    function tick(now) {
+      if (atlasWheel !== motion) return;
+      const fraction = 1 - Math.exp(-Math.max(1, now - motion.time) / 46);
+      motion.time = now;
+      const dx = motion.x - atlasLeft, dy = motion.y - atlasTop;
+      if (Math.hypot(dx, dy) < .25) return panAtlas(motion.x, motion.y);
+      panAtlas(atlasLeft + fraction * dx, atlasTop + fraction * dy, true);
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+  atlasWheel.x += x;
+  atlasWheel.y += y;
 }, { passive: false });
 
 function atlasPoint(event) {
@@ -8730,15 +8810,18 @@ function atlasPoint(event) {
 }
 
 function nextAtlasSlot() {
-  // Start at the visible center, then search nearby rows without moving existing cards.
-  const center = atlasTop + atlasScroll.clientHeight / (2 * atlasScale);
+  const cx = atlasLeft + atlasWidth / 2, cy = atlasTop + atlasScroll.clientHeight / (2 * atlasScale);
+  // Search outwards from the viewport center. Manual placement is unrestricted.
+  const boxes = [...atlasCards].map(([p, card]) => ({
+    x: p.x, y: p.y, w: card.offsetWidth / 2 + 60, h: card.offsetHeight / 2 + (p.regions.length > 1 ? 68 : 40),
+  }));
   for (let row = 0; ; row++) {
-    const offset = Math.ceil(row / 2) * 126 * (row % 2 ? 1 : -1);
-    const y = center + offset;
-    for (const dx of [0, 146, -146, 219, -219, 73, -73]) {
-      const x = atlasLeft + atlasWidth / 2 + dx;
-      if (![...atlasCards].some(([p, card]) => Math.abs(p.x - x) < card.offsetWidth / 2 + 70 &&
-          Math.abs(p.y - y) < card.offsetHeight / 2 + 65)) return { x, y };
+    const y = cy + Math.ceil(row / 2) * 95 * (row % 2 ? 1 : -1);
+    for (let col = 0; ; col++) {
+      const dx = Math.ceil(col / 2) * 130 * (col % 2 ? 1 : -1);
+      if (Math.abs(dx) > atlasWidth / 2 - 60) break;
+      const x = cx + dx;
+      if (!boxes.some(p => Math.abs(p.x - x) < p.w && Math.abs(p.y - y) < p.h)) return { x, y };
     }
   }
 }
@@ -8754,16 +8837,125 @@ function addAtlasPlace(point, fields = {}) {
   editPlace(place);
 }
 
+function editAtlasBox(place, card) {
+  const item = card.atlasItem;
+  const input = createBoxEditor(item.node);
+  const options = item.node.content.textBox;
+  const left = place.x - item.width / 2, top = place.y - item.height / 2;
+  const toolbar = textFormat.cloneNode(true);
+  toolbar.id = 'atlas-format';
+  const size = toolbar.querySelector('input');
+  size.id = 'atlas-size';
+  const label = card.querySelector(':scope > span');
+  label.hidden = true;
+  card.classList.add('editing');
+  card.append(input);
+  atlas.append(toolbar);
+  toolbar.hidden = false;
+  let cancel = false;
+  function position() {
+    const rect = card.getBoundingClientRect(), bounds = atlas.getBoundingClientRect();
+    const scale = Math.min(1, (bounds.width - 16) / toolbar.offsetWidth);
+    const width = toolbar.offsetWidth * scale, height = toolbar.offsetHeight * scale;
+    toolbar.style.transform = 'scale(' + scale + ')';
+    toolbar.style.left = clamp(rect.left - bounds.left + rect.width / 2 - width / 2, 6, bounds.width - width - 8) + 'px';
+    const above = rect.top - bounds.top - height - 8;
+    toolbar.style.top = (above > 44 ? above : Math.min(bounds.height - height - 6, rect.bottom - bounds.top + 8)) + 'px';
+  }
+  positionAtlasFormat = position;
+  function reflow() {
+    const text = boxInputValue(input, options);
+    item.node.content.note = text;
+    const measured = measureTextBox(item.node, text);
+    item.node.x = left + measured.width / 2;
+    item.node.y = top + measured.height / 2;
+    positionNode(item, text);
+    syncBoxControls(toolbar, size, options);
+    position();
+    drawAtlasLinks();
+  }
+  function finish() {
+    if (!toolbar.isConnected) return;
+    positionAtlasFormat = null;
+    toolbar.remove();
+    input.remove();
+    label.hidden = false;
+    card.classList.remove('editing');
+    const fresh = atlasDraft === place;
+    atlasDraft = null;
+    if (fresh && (cancel || (!place.width && !item.node.content.note.trim()))) {
+      atlasGraph.places.splice(atlasGraph.places.indexOf(place), 1);
+      renderAtlas();
+      return;
+    }
+    if (!cancel) {
+      place.label = item.node.content.note;
+      place.format = options;
+      place.x = item.node.x;
+      place.y = item.node.y;
+      renderBoxContent(label, place.label, options.parts);
+      saveAtlas();
+    }
+    layoutAtlas();
+  }
+  input.oninput = reflow;
+  input.onblur = event => { if (event.relatedTarget !== size) finish(); };
+  input.onkeydown = event => {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) {
+      event.preventDefault();
+      event.stopPropagation();
+      cancel = event.key === 'Escape';
+      input.blur();
+      atlasScroll.focus({ preventScroll: true });
+    }
+  };
+  toolbar.onpointerdown = event => {
+    if (event.target !== size) {
+      event.preventDefault();
+      input.focus({ preventScroll: true });
+    }
+  };
+  size.onfocus = () => size.select();
+  size.onkeydown = event => {
+    if (event.key !== 'Enter' && event.key !== 'Escape') return;
+    event.preventDefault();
+    if (event.key === 'Escape') size.value = '';
+    event.stopPropagation();
+    input.focus({ preventScroll: true });
+  };
+  size.onblur = event => {
+    if (size.value.trim() && Number.isFinite(Number(size.value))) options.size = clamp(Math.round(Number(size.value)), 12, 72);
+    reflow();
+    if (event.relatedTarget !== input) finish();
+  };
+  toolbar.onclick = event => {
+    const key = event.target.closest('button')?.dataset.format;
+    if (!key) return;
+    if (['strikeThrough', 'insertOrderedList', 'insertUnorderedList'].includes(key) ||
+        (['bold', 'italic'].includes(key) && !window.getSelection().isCollapsed)) document.execCommand(key);
+    else changeBoxFormat(options, key);
+    reflow();
+  };
+  input.focus({ preventScroll: true });
+  selectBoxText(input);
+  syncBoxControls(toolbar, size, options);
+  position();
+}
+
 function editPlace(place, comment = false) {
   const card = atlasCards.get(place);
+  if (card.querySelector('textarea,[contenteditable]')) return;
+  if (place.text && !comment) return editAtlasBox(place, card);
   const field = comment ? 'comment' : 'label';
-  const input = document.createElement('textarea');
-  input.className = comment ? 'atlas-comment' : 'atlas-input';
-  input.setAttribute('aria-label', comment ? '地图节点评论' : place.text ? '地图文本框' : 'Map 关键词');
-  input.rows = 1;
-  input.maxLength = comment ? 1000 : place.text ? 10000 : 240;
+  const editor = comment ? commentEditor(place) : null;
+  const input = editor?.input ?? document.createElement('textarea');
+  if (!comment) input.className = 'atlas-input node-input';
+  input.setAttribute('aria-label', comment ? '地图节点评论' : 'Map 关键词');
+  if (!comment) input.rows = 1;
+  input.maxLength = comment ? 1000 : 240;
   input.value = place[field] ?? '';
-  const label = card.querySelector('span');
+  const label = card.querySelector(':scope > span');
   if (!comment) {
     card.classList.add('editing');
     input.oninput = () => {
@@ -8775,7 +8967,7 @@ function editPlace(place, comment = false) {
   input.onblur = () => {
     const fresh = atlasDraft === place;
     atlasDraft = null;
-    input.remove();
+    (editor?.element ?? input).remove();
     card.classList.remove('editing');
     if (cancel && fresh) {
       atlasGraph.places.splice(atlasGraph.places.indexOf(place), 1);
@@ -8784,9 +8976,8 @@ function editPlace(place, comment = false) {
       return;
     }
     if (!cancel) place[field] = input.value.trim();
-    label.textContent = place.label;
-    card.title = place.comment || '';
-    card.classList.toggle('noted', Boolean(place.comment));
+    if (!comment) label.textContent = place.label;
+    updateAtlasComment(place, card);
     saveAtlas();
     layoutAtlas();
   };
@@ -8799,13 +8990,18 @@ function editPlace(place, comment = false) {
       atlasScroll.focus({ preventScroll: true });
     }
   };
-  card.append(input);
+  card.append(editor?.element ?? input);
   input.focus({ preventScroll: true });
   input.select();
-  if (comment) {
-    input.style.left = clamp(place.x, atlasLeft + 122, atlasLeft + atlasWidth - 122) - place.x + card.offsetWidth / 2 + 'px';
-    revealAtlasElement(input);
-  }
+  if (comment) revealAtlasElement(editor.element);
+}
+
+function updateAtlasComment(place, card) {
+  card.querySelector('.atlas-preview')?.remove();
+  if (!place.comment) return;
+  const preview = actionButton(place.comment, () => editPlace(place, true));
+  preview.className = 'comment-card atlas-preview';
+  card.append(preview);
 }
 
 function selectPlace(place) {
@@ -8815,7 +9011,8 @@ function selectPlace(place) {
     card.setAttribute('aria-pressed', String(other === place));
     paintAtlasCard(other, card);
   }
-  drawAtlasLinks();
+  if (atlasFeedbackFrame) cancelAnimationFrame(atlasFeedbackFrame);
+  animateAtlasSelection();
 }
 
 function visitPlace(place, index) {
@@ -8859,64 +9056,67 @@ function atlasShape(place) {
   return Object.hasOwn(workbenchShapes, place.shape) ? place.shape : place.text ? 'rect' : 'ellipse';
 }
 
+// Adapt Map data to the board renderer without inserting it into the board's node list.
+function layoutAtlasCard(place, card) {
+  const item = card.atlasItem;
+  const node = item.node;
+  if (place.text && card.querySelector('[contenteditable]')) return;
+  const label = card.querySelector('.atlas-input')?.value ?? place.label;
+  node.title = label;
+  node.x = place.x;
+  node.y = place.y;
+  node.appearance = { shape: atlasShape(place), color: place.color };
+  node.frameSize = { width: place.width, height: place.height, scale: place.scale, minWidth: 104, minHeight: 55, fixedWidth: true };
+  if (place.text) node.content = { note: label, textBox: { size: 20, ...place.format, fillColor: place.color || place.format?.fillColor } };
+  positionNode(item, label);
+  paintAtlasCard(place, card);
+}
+
+let atlasFeedbackFrame = 0;
+function animateAtlasSelection() {
+  atlasFeedbackFrame = 0;
+  const now = performance.now(), theme = selectedTheme();
+  for (const [place, card] of atlasCards) {
+    const item = card.atlasItem;
+    if (!nodeFeedback.has(item) && place !== atlasCurrent) continue;
+    const lift = place === atlasCurrent && nodeCanLift(item.node, atlasShape(place), theme);
+    if (advanceNodeScale(item, lift, false, theme, now, atlasDrag?.mode === 'resize') && !atlasFeedbackFrame) {
+      atlasFeedbackFrame = requestAnimationFrame(animateAtlasSelection);
+    }
+    card.style.scale = nodeFeedback.get(item)?.current ?? 1;
+  }
+  drawAtlasLinks();
+}
+
 function paintAtlasCard(place, card) {
+  if (place.text) return;
   const canvas = card.querySelector('canvas');
-  const w = card.offsetWidth, h = card.offsetHeight;
-  if (!w || !h) return;
-  const ratio = Math.max(2, devicePixelRatio);
-  const signature = [workspace.theme, place === atlasCurrent, place.shape, place.color, w, h, ratio].join('/');
+  const { width: w, height: h, node } = card.atlasItem;
+  const ratio = Math.min(2, Math.max(1, devicePixelRatio));
+  const active = place === atlasCurrent;
+  const signature = [workspace.theme, active, place.shape, place.color, w, h, ratio].join('/');
   if (canvas.dataset.paint === signature) return;
   canvas.dataset.paint = signature;
   canvas.width = (w + 16) * ratio;
   canvas.height = (h + 16) * ratio;
   const pen = canvas.getContext('2d');
   pen.scale(ratio, ratio);
-  const theme = selectedTheme(), neoTheme = theme === themes.brutalist;
-  const active = place === atlasCurrent;
-  const shape = atlasShape(place);
-  const color = cssInk(place.color) || (place.text ? '#fffdf1' : theme.fill[card.dataset.index % theme.fill.length]);
-  // Choose the badge from the resting fill so selecting the card doesn't change it.
-  if (neoTheme) {
-    const [r, g, b] = color.slice(1).match(/../g).map(pair => parseInt(pair, 16));
-    const cyan = Math.min(g, b) - r > 60;
-    card.style.setProperty('--current', cyan ? '#b395ff' : neo.cyan);
+  pen.lineCap = pen.lineJoin = 'round';
+  const theme = selectedTheme(), paint = nodePaint(node);
+  if (theme === themes.brutalist) {
+    const [r, g, b] = paint.brush.slice(1).match(/../g).map(pair => parseInt(pair, 16));
+    card.style.setProperty('--current', Math.min(g, b) - r > 60 ? '#b395ff' : neo.cyan);
   } else card.style.removeProperty('--current');
-  const fill = active && neoTheme ? neo.lime : color;
-  card.style.color = darkFill(fill) ? '#fff' : theme.text;
-  const outline = extra => outlineNode(shape, w / 2 + 8, h / 2 + 8, w, h, extra, pen);
-  pen.lineJoin = 'round';
-  if (theme.shadow) {
-    pen.translate(theme.shadow, theme.shadow);
-    outline(0);
-    pen.fillStyle = theme.text;
-    pen.fill();
-    pen.translate(-theme.shadow, -theme.shadow);
-  }
-  outline(0);
-  pen.fillStyle = fill;
-  pen.fill();
-  pen.strokeStyle = theme.text;
-  pen.lineWidth = active && theme === themes.macintosh ? 3.2 : theme.outline ?? 1.6;
-  pen.stroke();
-  if (active && !theme.shadow) {
-    outline(4);
-    pen.strokeStyle = theme.selection ?? theme.ink[1];
-    pen.stroke();
-  }
+  const local = { ...node, x: w / 2 + 8, y: h / 2 + 8 };
+  drawNode({ node: local, width: w, height: h, element: card }, paint, theme,
+    nodeCanLift(node, paint.shape, theme), pen, active);
 }
 
 function layoutAtlas() {
   if (atlas.hidden || !atlasGraph || !atlasScroll.clientWidth) return;
   atlasScale = atlasScroll.clientWidth / atlasWidth;
   panAtlas(atlasLeft, atlasTop);
-  for (const [place, card] of atlasCards) {
-    const named = place.label || card.querySelector('.atlas-input')?.value;
-    card.style.width = (place.width ?? (place.text ? 200 : named ? 124 : 76)) + 'px';
-    card.style.minHeight = (place.height ?? (place.text ? 54 : 76)) + 'px';
-    card.style.left = place.x + 'px';
-    card.style.top = place.y + 'px';
-    paintAtlasCard(place, card);
-  }
+  for (const [place, card] of atlasCards) layoutAtlasCard(place, card);
   drawAtlasLinks();
 }
 new ResizeObserver(layoutAtlas).observe(atlasScroll);
@@ -8933,18 +9133,20 @@ function renderAtlas() {
   }
   for (const [index, place] of atlasGraph.places.entries()) {
     const card = document.createElement('div');
-    card.className = 'atlas-card';
+    card.className = 'atlas-card map-node';
+    card.atlasItem = { element: card, node: { id: place.id, color: index } };
     card.dataset.place = place.id;
     card.dataset.index = index;
     card.tabIndex = -1;
     card.setAttribute('role', 'button');
     card.setAttribute('aria-pressed', 'false');
-    card.title = place.comment || '';
-    card.classList.toggle('noted', Boolean(place.comment));
-    card.classList.toggle('text', Boolean(place.text));
+    updateAtlasComment(place, card);
+    card.classList.toggle('text-box', Boolean(place.text));
     const label = document.createElement('span');
-    label.textContent = place.label;
-    card.append(document.createElement('canvas'), label);
+    if (place.text) renderBoxContent(label, place.label, place.format?.parts);
+    else label.textContent = place.label;
+    if (!place.text) card.append(document.createElement('canvas'));
+    card.append(label);
     updateAreaButtons(place, card);
     syncExclamation(card, place.exclamation);
     atlasPlane.append(card);
@@ -8963,7 +9165,8 @@ function atlasBoundary(place, toward) {
   const card = atlasCards.get(place);
   if (!card) return place;
   const dx = toward.x - place.x, dy = toward.y - place.y;
-  const w = card.offsetWidth / 2, h = card.offsetHeight / 2;
+  const scale = nodeFeedback.get(card.atlasItem)?.current ?? 1;
+  const w = card.offsetWidth * scale / 2, h = card.offsetHeight * scale / 2;
   // Match the inset radii used by outlineNode on the card canvas.
   const factor = atlasShape(place) === 'ellipse'
     ? Math.hypot(dx / Math.max(2, w - 2), dy / Math.max(2, h - nodeOutlineInsetY))
@@ -8998,6 +9201,8 @@ function drawAtlasLinks() {
       atlasCurrent = null;
       if (previous) {
         const card = atlasCards.get(previous);
+        nodeFeedback.delete(card.atlasItem);
+        card.style.scale = 1;
         card.setAttribute('aria-pressed', 'false');
         paintAtlasCard(previous, card);
       }
@@ -9098,7 +9303,8 @@ function atlasResizeAxis(place, point) {
 }
 
 atlasScroll.onpointerdown = event => {
-  if (!atlasGraph || event.button !== 0 || atlasDrag || event.target.closest('textarea,button,.hit')) return;
+  if (!atlasGraph || event.button !== 0 || atlasDrag || event.target.closest('textarea,[contenteditable],button,.hit')) return;
+  atlasWheel = null;
   const place = atlasPlaceAt(event.target);
   const point = atlasPoint(event);
   event.preventDefault();
@@ -9113,7 +9319,7 @@ atlasScroll.onpointerdown = event => {
     saveAtlas();
     return;
   }
-  atlas.querySelector('textarea')?.blur();
+  if (atlas.contains(document.activeElement)) document.activeElement.blur();
   atlasScroll.focus({ preventScroll: true });
   const tool = activeWorkbenchMode();
   const axis = atlasResizeAxis(place, point);
@@ -9122,6 +9328,13 @@ atlasScroll.onpointerdown = event => {
   atlasDrag = { id: event.pointerId, mode, axis, point, place, origin: place && { ...place },
     width: card?.offsetWidth, height: card?.offsetHeight,
     left: atlasLeft, top: atlasTop, x: event.clientX, y: event.clientY };
+  if (mode === 'resize') {
+    const side = (axis === 'ew' ? '' : point.y < place.y ? 'n' : 's') +
+      (axis === 'ns' ? '' : point.x < place.x ? 'w' : 'e');
+    const item = card.atlasItem;
+    atlasDrag.resizeState = { item, side, width: item.width, height: item.height, x: place.x, y: place.y,
+      previous: item.node.frameSize, textStyle: item.node.content?.textBox };
+  }
   if (mode === 'scroll') atlasScroll.style.cursor = 'grabbing';
   atlasScroll.setPointerCapture(event.pointerId);
 };
@@ -9163,14 +9376,17 @@ atlasScroll.onpointermove = event => {
     d.place.x = d.origin.x + dx;
     d.place.y = d.origin.y + dy;
     const card = atlasCards.get(d.place);
-    card.style.left = d.place.x + 'px';
-    card.style.top = d.place.y + 'px';
-    drawAtlasLinks();
+    card.style.left = d.place.x - card.atlasItem.width / 2 + 'px';
+    card.style.top = d.place.y - card.atlasItem.height / 2 + 'px';
   } else {
-    if (d.axis !== 'ns') d.place.width = clamp(d.width + Math.sign(d.point.x - d.origin.x) * 2 * dx, 44, 572);
-    if (d.axis !== 'ew') d.place.height = clamp(d.height + Math.sign(d.point.y - d.origin.y) * 2 * dy, 32, 900);
-    layoutAtlas();
+    const { item } = d.resizeState;
+    resizeNodeGeometry(d.resizeState, dx, dy);
+    const { x, y, frameSize, content } = item.node;
+    Object.assign(d.place, { x, y, width: frameSize.width, height: frameSize.height, scale: frameSize.scale });
+    if (d.place.text) d.place.format = content.textBox;
+    layoutAtlasCard(d.place, item.element);
   }
+  drawAtlasLinks();
   const bounds = atlasScroll.getBoundingClientRect();
   const scrollX = event.clientX < bounds.left + 25 ? -12 : event.clientX > bounds.right - 25 ? 12 : 0;
   const scrollY = event.clientY < bounds.top + 25 ? -12 : event.clientY > bounds.bottom - 25 ? 12 : 0;
@@ -9188,6 +9404,8 @@ atlasScroll.onpointerup = atlasScroll.onpointercancel = event => {
     if (place) {
       delete place.width;
       delete place.height;
+      delete place.scale;
+      delete place.format;
       Object.assign(place, d.origin);
     }
     layoutAtlas();
@@ -9195,10 +9413,12 @@ atlasScroll.onpointerup = atlasScroll.onpointercancel = event => {
   }
   const end = atlasPoint(event);
   if (mode === 'text') {
-    const width = clamp(Math.abs(end.x - point.x), 90, 572);
-    const height = clamp(Math.abs(end.y - point.y), 44, 900);
+    const width = clamp(Math.abs(end.x - point.x), 80, 2400);
+    const height = clamp(Math.abs(end.y - point.y), 48, 2400);
+    setWorkbenchMode('');
     addAtlasPlace(d.moved ? { x: (point.x + end.x) / 2, y: (point.y + end.y) / 2 } : point,
-      { text: true, width: d.moved ? width : 200, height });
+      { text: true, width: d.moved ? width : undefined, height: d.moved ? height : undefined,
+        format: { size: 20, border: d.moved, ...lastBoxFormat } });
   } else if (d.moved && mode === 'arrow') {
     const target = atlasPlaceAt(document.elementFromPoint(event.clientX, event.clientY));
     connectAtlas(place?.id ?? point, target?.id ?? end, true);
@@ -9217,13 +9437,11 @@ atlasScroll.onpointerup = atlasScroll.onpointercancel = event => {
   } else visitPlace(place);
 };
 
-atlasScroll.oncontextmenu = event => {
-  if (event.target.closest('textarea')) return;
-  event.preventDefault();
-  const place = atlasPlaceAt(event.target);
-  if (!place) return;
-  selectPlace(place);
-  editPlace(place, true);
+atlasScroll.ondblclick = event => {
+  if (event.target.closest('button,textarea,[contenteditable],.hit') || event.shiftKey || atlasDrag) return;
+  // Pointer capture routes the double click to the sheet.
+  const place = atlasPlaceAt(document.elementFromPoint(event.clientX, event.clientY));
+  if (place && place === atlasCurrent) editPlace(place);
 };
 
 function cycleAtlasNode(target, reverse) {
@@ -9239,9 +9457,9 @@ function cycleAtlasNode(target, reverse) {
 
 atlas.onkeydown = event => {
   // Let the document handle Escape before it exits shortcut mode. Editors own their cancel key.
-  if (event.key === 'Escape' && !event.target.closest('textarea,input')) return;
+  if (event.key === 'Escape' && !event.target.closest('textarea,input,[contenteditable]')) return;
   event.stopPropagation();
-  if (event.isComposing || event.target.closest('textarea,input') || atlasDrag) return;
+  if (event.isComposing || event.target.closest('textarea,input,[contenteditable]') || atlasDrag) return;
   const key = shortcut(event);
   if (!key) return;
   if ((key === 'Tab' || key === 'Shift+Tab') && atlasScroll.contains(event.target) && atlasGraph?.places.length) {
@@ -9266,7 +9484,7 @@ atlas.onkeydown = event => {
     }
   }
   else if (atlasCurrent && key === keyFor('comment')) editPlace(atlasCurrent, true);
-  else if (atlasCurrent && ['Enter', 'F2'].includes(key)) editPlace(atlasCurrent);
+  else if (atlasCurrent && [keyFor('edit'), 'F2'].includes(key)) editPlace(atlasCurrent);
   else if (key === 'Enter' && atlasPlaceAt(event.target)) visitPlace(atlasPlaceAt(event.target));
   else return;
   event.preventDefault();
