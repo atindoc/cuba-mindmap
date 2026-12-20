@@ -3304,7 +3304,6 @@ function positionNode(item, text) {
     element.style.setProperty('--sector-offset', (width / 2 - 7) * sectorLabel.x + 'px ' + (height / 2 - 7) * sectorLabel.y + 'px');
   } else element.style.removeProperty('--sector-offset');
   const triangleLabel = isShapeableNode(node) && (paint.shape === 'triangle' || paint.shape === 'invertedTriangle');
-  element.toggleAttribute('data-ellipse-label', paint.shape === 'ellipse' && isShapeableNode(node));
   element.toggleAttribute('data-triangle-label', triangleLabel);
   if (triangleLabel) {
     // The centroid sits one third of the outline's half-height toward the base.
