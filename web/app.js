@@ -145,7 +145,14 @@ const pigments = ['#e4bb6c', '#acd1b6', '#d9b8e3', '#ecb3a0', '#adc9de'];
 const videoExtension = /\.(?:mp4|m4v|webm|ogv|mov)(?:$|[?#])/i;
 const hlsExtension = /\.m3u8(?:$|[?#])/i;
 const videoStream = url => videoExtension.test(url) || hlsExtension.test(url);
+const gestures = {
+  areaSelect: { label: '框选 / 套索', bind: 'Ctrl', mouse: '拖动空白处', hint: '使用左上角菜单中选定的工具。' },
+  multiSelect: { label: '多选或取消选中', bind: 'Ctrl', mouse: '单击节点' },
+  clickLink: { label: '节点连线（画布和 Map）', bind: 'Shift', mouse: '单击另一节点', hint: '先选中起点，再按住快捷键单击终点。' },
+  dragLink: { label: '拖动连线（画布）', bind: 'Shift', mouse: '拖动节点', hint: '拖到目标节点上松开，起点会回到原位。' },
+};
 const keys = {
+  ...gestures,
   newMap: { label: '新建脑图', bind: 'Ctrl+N' },
   importProject: { label: '导入项目', bind: 'Ctrl+O' },
   save: { label: '导出当前脑图', bind: 'Ctrl+S' },
@@ -5104,6 +5111,8 @@ function setWorkbenchOpen(open, mode = open ? lastWorkbenchMode : '') {
 }
 
 function updateWorkbenchShortcut() {
+  const mapKey = keyFor('atlas');
+  $('open-atlas').title = mapKey ? `打开 / 关闭 Map（${mapKey}）` : '打开 / 关闭 Map';
   const textButton = workbenchTools.querySelector('[data-tool="text"]');
   const shortcut = keyFor('sticky');
   textButton.title = '单击输入自由文本，拖动创建自动换行的文本框' + (shortcut ? '（' + shortcut + '）' : '');
@@ -5966,7 +5975,7 @@ function pointerNodeId(event) {
     if (arrow) return arrow;
     if (edgeAt(event)) return undefined;
   }
-  if (id && !event.ctrlKey && !event.metaKey) return id;
+  if (id && !gestureHeld(event, 'multiSelect')) return id;
   return strokeAt(event, !id) ?? id;
 }
 
@@ -6364,7 +6373,7 @@ board.addEventListener('click', event => {
   const mode = activeWorkbenchMode();
   if (event.target.closest(controls)) return;
   const id = pointerNodeId(event);
-  if (mode === 'pen' && (event.ctrlKey || event.metaKey) && isInkNode(byId(id))) {
+  if (mode === 'pen' && gestureHeld(event, 'multiSelect') && isInkNode(byId(id))) {
     toggleSelection(id);
     focusBoard();
     return;
@@ -6407,12 +6416,14 @@ board.addEventListener('click', event => {
     finishBranchLink(id, worldPoint(event));
     return;
   }
-  shownComment = id && !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey ? id : null;
+  const multi = gestureHeld(event, 'multiSelect');
+  const linking = gestureHeld(event, 'clickLink');
+  shownComment = id && !selectionMode && !linking && !multi ? id : null;
   if (id) {
     const node = byId(id);
     const isPhoto = photoOwner(node);
     const canToggle = node?.content?.code ? event.detail !== 2 || pulledPhoto !== id : event.detail < 2;
-    if (isPhoto && !event.shiftKey && !event.ctrlKey && !event.metaKey && !selectionMode && canToggle) {
+    if (isPhoto && !linking && !multi && !selectionMode && canToggle) {
       const closing = pulledPhoto === id;
       pulledPhoto = closing ? null : id;
       if (closing && node.media?.kind === 'image') {
@@ -6424,7 +6435,7 @@ board.addEventListener('click', event => {
         return;
       }
     } else if (!isPhoto) pulledPhoto = null;
-    if (multiple.size > 1 && !multiple.has(id) && !event.shiftKey && !event.ctrlKey && !event.metaKey && event.detail < 2) {
+    if (multiple.size > 1 && !multiple.has(id) && !linking && !multi && event.detail < 2) {
       selectionTarget = id;
       setSelectionMode(false);
       selected = id;
@@ -6432,8 +6443,8 @@ board.addEventListener('click', event => {
       for (const member of multiple) connect(member, id);
       persist();
       render();
-    } else if ((selectionMode && !event.shiftKey) || event.ctrlKey || event.metaKey) toggleSelection(id);
-    else if (!event.shiftKey) {
+    } else if ((selectionMode && !linking) || multi) toggleSelection(id);
+    else if (!linking) {
       clickAnchor = null;
       if (event.detail === 1 && !event.altKey && isTextBox(node)) focusForReading(nodes.get(id));
       if (selected === id && !multiple.size && !selectionMode && !edit && isTextBox(node)) {
@@ -6957,7 +6968,7 @@ function attachmentBorderSide(bounds, event, collected) {
 }
 
 function attachmentResizeHit(event) {
-  if (edit || multiple.size || selectionMode || branchLink || cropEdit || event.shiftKey || event.ctrlKey || event.metaKey) return null;
+  if (edit || multiple.size || selectionMode || branchLink || cropEdit || nodeGesture(event)) return null;
   const item = nodes.get(selected);
   if (!isResizableAttachment(item) || item.element.hidden || !isVisible(item.node.id) ||
       item.element.dataset.imagePending) return null;
@@ -7126,10 +7137,12 @@ board.addEventListener('pointerdown', event => {
     return;
   }
   const drawingTool = mode === 'pen';
-  const selectingStroke = drawingTool && (event.ctrlKey || event.metaKey);
+  const selectingStroke = drawingTool && gestureHeld(event, 'multiSelect');
   const id = pointerNodeId(event);
+  const areaKey = !id && gestureHeld(event, 'areaSelect', true);
+  const modified = nodeGesture(event) || areaKey;
   if ((!mode || (drawingTool && penKind === 'nib')) && event.button === 0 &&
-      !(edit || selectionMode || multiple.size || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) &&
+      !(edit || selectionMode || multiple.size || modified || event.altKey) &&
       (!id || isNib(byId(id))) && !event.target.closest(controls)) {
     const joint = nibJointAt(event);
     if (joint) {
@@ -7148,7 +7161,7 @@ board.addEventListener('pointerdown', event => {
   // Let the browser select characters instead of dragging the entire box.
   if (stylingNode && isTextBox(byId(id)) && nodes.get(id).title.contains(event.target)) return;
   if ((!mode || mode === 'arrow') && event.button === 0 && !selectionMode && !multiple.size &&
-      !event.ctrlKey && !event.metaKey && !event.target.closest(controls)) {
+      !modified && !event.target.closest(controls)) {
     const node = byId(selected);
     if (isFreeArrow(node) && isVisible(node.id)) {
       const point = worldPoint(event);
@@ -7178,7 +7191,7 @@ board.addEventListener('pointerdown', event => {
   const handle = mode || resizeFrame.hidden ? null : event.target.closest('#node-resize-frame [data-side]');
   const attachmentHit = mode ? null : attachmentResizeHit(event);
   const side = attachmentHit?.side || handle?.dataset.side ||
-    (!mode && !(event.shiftKey || event.ctrlKey || event.metaKey) && contourSide(event));
+    (!mode && !modified && contourSide(event));
   if (side && event.button === 0 && !cameraMotion?.zooming) {
     const item = nodes.get(selected);
     if (!item) return;
@@ -7202,12 +7215,12 @@ board.addEventListener('pointerdown', event => {
   // Keep modifier drags available for extending the selection.
   let areaMove = false;
   if (!mode && !draftTitle && event.button === 0 && multiple.size && selectionPaths.length &&
-      !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+      !modified && !event.altKey) {
     const point = worldPoint(event);
     areaMove = multiple.has(id) || selectionPaths.some(path => insidePolygon(point, path));
   }
   if (!areaMove && !cameraMotion?.zooming && !mode && !draftTitle && event.button === 0 &&
-      !selectionMode && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+      !selectionMode && !modified) {
     const edge = edgeById(event.target.closest('[data-edge]')?.dataset.edge ?? edgeAt(event, id));
     const geometry = edge && edgeGeometry(edge);
     if (geometry) {
@@ -7249,10 +7262,11 @@ board.addEventListener('pointerdown', event => {
   const hit = dragId && event.button === 0 && (!selectionMode || groupMove) ? byId(dragId) : null;
   // An unselected text box still receives clicks, but a drag pans from the camera origin.
   const node = isTextBox(hit) && dragId !== selected && !multiple.has(dragId) ? null : hit;
-  const areaSelection = event.button === 0 && !groupMove && (selectionMode || (!id && (event.ctrlKey || event.metaKey)));
-  // Ctrl/Cmd starts a selection outside tool mode. Only Shift extends an existing box.
+  const areaSelection = event.button === 0 && !groupMove && (selectionMode || areaKey);
+  // Shift extends an existing box unless it is part of the selection shortcut.
+  const extendBox = event.shiftKey && !(areaKey && keyFor('areaSelect').includes('Shift'));
   const freshArea = areaSelection && (mappedSelection === selectionPaths ||
-    (selectionTool === 'box' && !event.shiftKey));
+    (selectionTool === 'box' && !extendBox));
   drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY, node, x: node?.x ?? view.x, y: node?.y ?? view.y,
     scale: view.scale, moved: false, target: null,
     owner: photoOwner(node), draftTitle,
@@ -7481,7 +7495,7 @@ function moveDrag(event) {
           ? photoDropOwner(cursor, drag.positions) ?? photoDropOwner(node, drag.positions, item)
           : photoDropOwner(cursor, drag.positions, null, 0) ?? coveredAttachmentOwner(item, drag.positions) ??
             photoDropOwner(cursor, drag.positions, null, 10 / view.scale);
-      } else if (event.shiftKey && !map.edges.some(edge => edge.pack && (edge.to === node.id || edge.from === node.id))) {
+      } else if (gestureHeld(event, 'dragLink') && !map.edges.some(edge => edge.pack && (edge.to === node.id || edge.from === node.id))) {
         const target = hitNode(cursor.x, cursor.y, drag.positions);
         if (target && !edgeBetween(node.id, target)) drag.target = target;
       }
@@ -7656,6 +7670,45 @@ board.addEventListener('wheel', event => {
   draw();
 }, { passive: false });
 
+function modifierKeys(event) {
+  return [event.ctrlKey && 'Ctrl', event.metaKey && 'Meta', event.altKey && 'Alt', event.shiftKey && 'Shift'].filter(Boolean).join('+');
+}
+
+// Pointer events include modifiers, but not the letter or space held during a gesture.
+let heldGestureKey = null;
+let pendingModifiers = '';
+window.addEventListener('keydown', event => {
+  if (document.querySelector('dialog[open]') || event.target.closest?.('input,textarea,select,[contenteditable]')) return;
+  const combination = shortcut(event);
+  if (!combination || !Object.keys(gestures).some(action => keyFor(action) === combination)) return;
+  event.preventDefault();
+  heldGestureKey = { code: event.code || event.key, combination, modifiers: modifierKeys(event) };
+}, true);
+window.addEventListener('keyup', event => {
+  if (heldGestureKey?.code === (event.code || event.key)) heldGestureKey = null;
+  if (pendingModifiers && gestures[capturingKey] && $('key-dialog').open) applyShortcut(event);
+});
+window.addEventListener('blur', () => {
+  heldGestureKey = null;
+  pendingModifiers = '';
+});
+
+function gestureHeld(event, action, allowExtend = false) {
+  const binding = keyFor(action);
+  // Shift can extend a box selection in addition to its configured shortcut.
+  let pressed = modifierKeys(event);
+  if (allowExtend && !binding.includes('Shift')) pressed = pressed.replace(/(^|\+)Shift$/, '');
+  if (heldGestureKey) {
+    if (heldGestureKey.modifiers !== pressed && heldGestureKey.modifiers !== modifierKeys(event)) return false;
+    pressed = heldGestureKey.combination;
+  }
+  return Boolean(binding) && (pressed === binding || (binding === 'Ctrl' && pressed === 'Meta'));
+}
+
+function nodeGesture(event) {
+  return gestureHeld(event, 'multiSelect') || gestureHeld(event, 'clickLink') || gestureHeld(event, 'dragLink');
+}
+
 function shortcut(event) {
   if (['Control', 'Meta', 'Alt', 'Shift'].includes(event.key)) return '';
   let raw = event.key;
@@ -7675,7 +7728,7 @@ function shortcut(event) {
     else if (missing) return '';
   }
   const key = raw === ' ' ? 'Space' : raw.length === 1 ? raw.toUpperCase() : raw;
-  return [event.ctrlKey && 'Ctrl', event.metaKey && 'Meta', event.altKey && 'Alt', event.shiftKey && 'Shift', key].filter(Boolean).join('+');
+  return [modifierKeys(event), key].filter(Boolean).join('+');
 }
 function keyFor(action) {
   if (action === 'paste') return keys.paste.bind;
@@ -7690,8 +7743,10 @@ function keyFor(action) {
 }
 
 const keyGroups = [
+  { title: '鼠标快捷键', actions: Object.keys(gestures) },
+  { title: 'Map', actions: ['atlas'] },
   { title: '项目', actions: ['newMap', 'importProject', 'save', 'openFolder'] },
-  { title: '画布', actions: ['atlas', 'organize', 'fold', 'zen', 'workbench', 'sticky', 'branchLeft', 'branchRight', 'lasso'] },
+  { title: '画布', actions: ['organize', 'fold', 'zen', 'workbench', 'sticky', 'branchLeft', 'branchRight', 'lasso'] },
   { title: '节点', actions: ['edit', 'child', 'childLeft', 'childRight', 'exclamation', 'toCode', 'parent', 'source', 'comment', 'search', 'findNode'] },
   { title: '编辑', actions: ['selectAll', 'copy', 'cut', 'paste', 'remove'] },
 ];
@@ -7714,13 +7769,19 @@ function drawShortcuts() {
       const binding = document.createElement(action === 'paste' ? 'kbd' : 'button');
       term.className = 'shortcut-label';
       term.textContent = keys[action].label;
-      if (action === 'atlas' && keyFor(action)) {
+      if (gestures[action]) {
+        const hint = document.createElement('small');
+        const alias = keyFor(action) === 'Ctrl' ? 'Mac 也可按住 ⌘。' : '';
+        hint.textContent = [gestures[action].hint, alias].filter(Boolean).join(' ');
+        if (hint.textContent) term.append(hint);
+      } else if (action === 'atlas' && keyFor(action)) {
         const hint = document.createElement('small');
         hint.textContent = `按住 ${keyFor(action)} 框选，或框选 / 套索后按 ${keyFor(action)} 创建地图节点`;
         term.append(hint);
       }
       binding.className = 'shortcut-key';
       binding.textContent = capturingKey === action ? '按下快捷键…' : (keyFor(action) || '未设置');
+      if (gestures[action] && capturingKey !== action) binding.textContent += ' + ' + gestures[action].mouse;
       if (action !== 'paste') {
         binding.dataset.shortcut = action;
         binding.setAttribute('aria-pressed', String(capturingKey === action));
@@ -7730,14 +7791,10 @@ function drawShortcuts() {
     }
     list.append(section);
   }
-  const gestures = document.createElement('section');
-  gestures.className = 'shortcut-group';
-  addHeading(gestures, '鼠标操作与固定快捷键', 'h2').className = 'shortcut-group-title';
+  const fixed = document.createElement('section');
+  fixed.className = 'shortcut-group';
+  addHeading(fixed, '固定鼠标操作与快捷键', 'h2').className = 'shortcut-group-title';
   for (const [label, gesture, note] of [
-    ['框选 / 套索', 'Ctrl + 拖动空白处', '使用左上角菜单中选定的工具。Mac 可按住 ⌘。'],
-    ['多选或取消选中', 'Ctrl + 单击节点'],
-    ['节点连线（画布和 Map）', 'Shift + 单击另一节点', '先选中起点，再按住 Shift 单击终点。'],
-    ['拖动连线（画布）', 'Shift + 拖动节点', '将起点拖到目标节点上松开，起点会回到原位。'],
     ['新建画布节点', '双击空白处'],
     ['缩放 Map', '滚轮', '以鼠标位置为中心缩放（70%～160%），拖动空白处平移。'],
     ['重置 Map 视图', 'Home'],
@@ -7757,28 +7814,47 @@ function drawShortcuts() {
     }
     key.textContent = gesture;
     row.append(term, key);
-    gestures.append(row);
+    fixed.append(row);
   }
-  list.prepend(gestures);
+  list.append(fixed);
 }
 
 function applyShortcut(event) {
   if (!capturingKey) return;
-  const combination = shortcut(event);
   event.preventDefault();
-  if (!combination) return;
+  const gesture = gestures[capturingKey];
+  const combination = event.type === 'keyup' ? pendingModifiers : shortcut(event);
+  pendingModifiers = '';
+  if (!combination) {
+    if (gesture) pendingModifiers = modifierKeys(event);
+    return;
+  }
   if (combination !== 'Escape') {
+    const conflict = Object.keys(keys).find(action =>
+      Boolean(gestures[action]) !== Boolean(gesture) && keyFor(action) === combination);
+    if (conflict) {
+      $('key-status').textContent = '该按键已用于“' + keys[conflict].label + '”，请先修改该快捷键。';
+      $('key-status').hidden = false;
+      return;
+    }
     const directionArrow = ['branchLeft', 'branchRight'].includes(capturingKey) && ['ArrowLeft', 'ArrowRight'].includes(combination);
-    if (combination === keys.paste.bind || combination === 'Shift+Enter' ||
+    if ((gesture && ['Delete', 'Backspace', 'Home', 'Ctrl+Z', 'Ctrl+Y', 'Ctrl+Shift+Z', 'Meta+Z', 'Meta+Shift+Z', 'Meta+A', 'Meta+C', 'Meta+V'].includes(combination)) ||
+        combination === keys.paste.bind || combination === 'Shift+Enter' ||
         (combination.startsWith('Arrow') && !directionArrow) || combination === '?') {
       $('key-status').textContent = '该按键不能用于快捷键';
       $('key-status').hidden = false;
       return;
     }
+    // Only the two node clicks compete. Swap their keys so both stay usable.
+    const otherClick = { multiSelect: 'clickLink', clickLink: 'multiSelect' }[capturingKey];
+    if (otherClick && (keyFor(otherClick) === combination ||
+        (['Ctrl', 'Meta'].includes(combination) && ['Ctrl', 'Meta'].includes(keyFor(otherClick))))) {
+      workspace.shortcuts[otherClick] = keyFor(capturingKey);
+    }
     // Take the key from whoever holds it. A custom binding is dropped so the
     // other action falls back to its default; a default binding is unbound.
     for (const action of Object.keys(keys)) {
-      if (action === capturingKey || keyFor(action) !== combination) continue;
+      if (gestures[action] || action === capturingKey || keyFor(action) !== combination) continue;
       if (workspace.shortcuts[action] !== undefined && workspace.shortcuts[action] !== keys[action].bind) delete workspace.shortcuts[action];
       else workspace.shortcuts[action] = '';
     }
@@ -9385,7 +9461,7 @@ atlas.addEventListener('dragover', event => event.preventDefault());
 atlas.addEventListener('drop', event => event.preventDefault());
 
 function atlasResizeSide(event, place) {
-  if (!atlasCurrent || (place && place !== atlasCurrent) || event.shiftKey ||
+  if (!atlasCurrent || (place && place !== atlasCurrent) || gestureHeld(event, 'clickLink') ||
       event.target.closest('button,textarea,[contenteditable],.hit') || activeWorkbenchMode()) return '';
   const card = atlasCards.get(atlasCurrent);
   if (!card || card.classList.contains('editing')) return '';
@@ -9529,7 +9605,7 @@ atlasScroll.onpointerup = atlasScroll.onpointercancel = event => {
   } else if (!place) {
     selectPlace(null);
     if (activeWorkbenchMode() === 'shape') addAtlasPlace(point, { shape: workbenchChoices.shape });
-  } else if (event.shiftKey || mode === 'arrow') {
+  } else if (gestureHeld(event, 'clickLink') || mode === 'arrow') {
     if (atlasCurrent) connectAtlas(atlasCurrent.id, place.id, mode === 'arrow');
     selectPlace(place);
   } else if (['shape', 'color'].includes(activeWorkbenchMode())) {
@@ -9539,7 +9615,7 @@ atlasScroll.onpointerup = atlasScroll.onpointercancel = event => {
 };
 
 atlasScroll.ondblclick = event => {
-  if (event.target.closest('button,textarea,[contenteditable],.hit') || event.shiftKey || atlasDrag) return;
+  if (event.target.closest('button,textarea,[contenteditable],.hit') || gestureHeld(event, 'clickLink') || atlasDrag) return;
   // Pointer capture routes the double click to the sheet.
   const place = atlasPlaceAt(document.elementFromPoint(event.clientX, event.clientY));
   if (place && place === atlasCurrent) editPlace(place);
@@ -9808,6 +9884,7 @@ $('shortcuts')?.addEventListener('click', () => {
 $('key-list').addEventListener('click', event => {
   const button = event.target.closest('[data-shortcut]');
   if (!button) return;
+  pendingModifiers = '';
   capturingKey = button.dataset.shortcut;
   $('key-status').hidden = true;
   drawShortcuts();
@@ -12326,7 +12403,7 @@ function renderMedia(item) {
       player.replaceChildren(iframe);
     };
     surface.addEventListener('click', event => {
-      if (preventClick || event.ctrlKey || event.shiftKey || event.metaKey || branchLink || selectionMode) return;
+      if (preventClick || nodeGesture(event) || branchLink || selectionMode) return;
       play();
     });
     surface.addEventListener('keydown', event => {
@@ -12400,7 +12477,7 @@ function renderMedia(item) {
     surface.className = 'video-drag-surface';
     surface.title = '拖动画面移动视频，单击播放或暂停';
     surface.addEventListener('click', event => {
-      if (preventClick || event.ctrlKey || event.shiftKey || event.metaKey || branchLink || selectionMode) return;
+      if (preventClick || nodeGesture(event) || branchLink || selectionMode) return;
       if (player.paused) player.play().catch(() => {});
       else player.pause();
     });
