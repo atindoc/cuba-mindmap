@@ -1495,11 +1495,18 @@ function validPort(side, offset) {
     Math.abs(side[0]) + Math.abs(side[1]) === 1 && (offset == null || Number.isFinite(offset));
 }
 
-// Only branches bending in the same direction need a shared reach.
-// A close card below the parent must not shorten the curves above it.
-const branchColumns = new Map();
-function updateBranchColumns() {
-  branchColumns.clear();
+// Compare clear space between faces, using resting sizes so hover cannot flip the axis.
+function branchAxis(from, to) {
+  const dx = Math.abs(to.node.x - from.node.x), dy = Math.abs(to.node.y - from.node.y);
+  const w = (from.width + to.width) / 2, h = (from.height + to.height) / 2;
+  if (dx < w && dy < h) return dx * h >= dy * w ? 'x' : 'y';
+  return dx - w >= dy - h ? 'x' : 'y';
+}
+
+// Share the exit on each face, but limit the bend separately on either side of its normal.
+const branchGroups = new Map();
+function updateBranchGroups() {
+  branchGroups.clear();
   if (selectedTheme()?.routing === 'metro') return;
   const groups = new Map();
   for (const edge of map.edges) {
@@ -1507,37 +1514,42 @@ function updateBranchColumns() {
         edge.endPort || edge.endCorner || !isVisible(edge.from) || !isVisible(edge.to)) continue;
     const from = nodes.get(edge.from), to = nodes.get(edge.to);
     if (!from || !to || photoOwner(from.node) || photoOwner(to.node)) continue;
-    const dx = to.node.x - from.node.x, side = Math.sign(dx);
-    if (Math.abs(dx) < (from.width + to.width) / 2 + 16 ||
-        (edge.startPort && edge.startPort[0] !== side)) continue;
-    const key = edge.from + '/' + side;
-    const near = side * to.node.x - to.width / 2;
+    const axis = branchAxis(from, to);
+    const horizontal = axis === 'x', cross = horizontal ? 'y' : 'x';
+    const size = horizontal ? 'width' : 'height';
+    const delta = to.node[axis] - from.node[axis], side = Math.sign(delta);
+    if (Math.abs(delta) < (from[size] + to[size]) / 2 + 4 ||
+        (edge.startPortPinned && edge.startPort?.[horizontal ? 0 : 1] !== side)) continue;
+    const key = edge.from + '/' + axis + side;
+    const near = side * to.node[axis] - to[size] / 2;
     let group = groups.get(key);
     if (!group) {
-      group = { side, above: Infinity, below: Infinity, count: 0 };
+      group = { axis, side, before: Infinity, after: Infinity, count: 0 };
       groups.set(key, group);
     }
-    const half = to.node.y < from.node.y ? 'above' : 'below';
+    const half = to.node[cross] < from.node[cross] ? 'before' : 'after';
     group[half] = Math.min(group[half], near);
     group.count++;
-    branchColumns.set(edge, group);
+    branchGroups.set(edge, group);
   }
 }
 
-function branchColumn(edge) {
-  const group = branchColumns.get(edge);
+function branchLimit(edge) {
+  const group = branchGroups.get(edge);
   if (group?.count > 1) {
-    const above = nodes.get(edge.to).node.y < nodes.get(edge.from).node.y;
-    return group.side * (above ? group.above : group.below);
+    const cross = group.axis === 'x' ? 'y' : 'x';
+    const before = nodes.get(edge.to).node[cross] < nodes.get(edge.from).node[cross];
+    return { axis: group.axis, side: group.side, limit: group.side * (before ? group.before : group.after) };
   }
 }
 
-function branchRoute(from, to, column) {
-  if (column == null) return;
-  const side = Math.sign(to.node.x - from.node.x);
-  const a = port(from, side, 0, to.node, false, 0);
-  const b = port(to, -side, 0, from.node, true, 0);
-  const run = Math.min(side * (column - a.x), side * (b.x - a.x));
+function branchRoute(from, to, branch) {
+  if (!branch) return;
+  const { axis, side, limit } = branch;
+  const nx = axis === 'x' ? side : 0, ny = axis === 'y' ? side : 0;
+  const a = port(from, nx, ny, to.node, false, 0);
+  const b = port(to, -nx, -ny, from.node, true, 0);
+  const run = Math.min(side * (limit - a[axis]), side * (b[axis] - a[axis]));
   if (run < 8) return;
   return facingBezier(a, b, side * run);
 }
@@ -1546,13 +1558,10 @@ function chooseRoute(edge, from, to) {
   const dx = to.node.x - from.node.x, dy = to.node.y - from.node.y;
   if (Math.hypot(dx, dy) < 12) return null;
   const sx = Math.sign(dx) || 1, sy = Math.sign(dy) || 1;
-  const xRoom = Math.abs(dx) - (from.width + to.width) / 2;
-  const yRoom = Math.abs(dy) - (from.height + to.height) / 2;
-  // Keep facing side ports as the vertical offset grows while there is a clear horizontal gap.
-  const horiz = xRoom >= 4 || (yRoom < 4 && Math.abs(dx) >= Math.abs(dy));
+  const horiz = branchAxis(nodes.get(from.node.id) ?? from, nodes.get(to.node.id) ?? to) === 'x';
   const manual = validPort(edge.startPort, edge.startOffset) ? edge.startPort : null;
   const endPort = validPort(edge.endPort, edge.endOffset) ? edge.endPort : null;
-  const useManual = manual && (edge.startPortPinned || dx * manual[0] + dy * manual[1] > 0);
+  const useManual = manual && (edge.startPortPinned || manual[horiz ? 0 : 1] === (horiz ? sx : sy));
   const boxes = [routingBox(from, 2), routingBox(to, 2)];
   const startCorner = cornerPort(from, edge.startCorner, false);
   const endCorner = cornerPort(to, edge.endCorner, true);
@@ -1567,10 +1576,10 @@ function chooseRoute(edge, from, to) {
     const across = nx ? dy : dx, along = nx ? dx : dy;
     return profile.offset * across / Math.hypot(across, along);
   };
-  const sharedSide = branchColumns.get(edge);
+  const sharedSide = branchGroups.get(edge);
   const ports = pairs.map(({ ap, bp, rank }) => ({
     a: startCorner ?? port(from, ap[0], ap[1], to.node, false, useManual ? edge.startOffset ?? 0 :
-      sharedSide?.count > 1 && ap[0] === sharedSide.side ? 0 : automaticOffset(ap)),
+      sharedSide?.count > 1 && ap[sharedSide.axis === 'x' ? 0 : 1] === sharedSide.side ? 0 : automaticOffset(ap)),
     // Keep automatic side arrivals centered even on steep branches.
     b: endCorner ?? port(to, bp[0], bp[1], from.node, true,
       endPort ? edge.endOffset ?? 0 : bp[0] ? 0 : -automaticOffset(bp)),
@@ -1627,11 +1636,11 @@ function planConnectionGuide(edge, checkExisting = false) {
   const from = nodes.get(edge.from), to = nodes.get(edge.to);
   if (!from || !to || photoOwner(from.node) || photoOwner(to.node)) return;
   // Recheck saved detours against the resting layout, independent of selection and hover.
-  const column = branchColumn(edge);
-  if (checkExisting && column == null) return;
+  const branch = branchLimit(edge);
+  if (checkExisting && !branch) return;
   if (!checkExisting) edge.routeGuide = null;
   const route = branchRoute(from.shadow == null ? from : { ...from, shadow: undefined },
-    to.shadow == null ? to : { ...to, shadow: undefined }, column) ?? (checkExisting ? null : chooseRoute(edge, from, to));
+    to.shadow == null ? to : { ...to, shadow: undefined }, branch) ?? (checkExisting ? null : chooseRoute(edge, from, to));
   if (!route) return;
   const { a, b } = route;
   const endpoints = [routingBox(from, 2), routingBox(to, 2)];
@@ -1732,8 +1741,8 @@ function edgeGeometry(edge, preview = false) {
   if (!from || !to || photoOwner(from.node) || photoOwner(to.node)) return null;
   const fromScale = nodeFeedback.get(from)?.current ?? 1;
   const toScale = nodeFeedback.get(to)?.current ?? 1;
-  const column = preview ? undefined : branchColumn(edge);
-  const key = [edge.from, edge.to, column, from.routeKey, to.routeKey, from.shift, to.shift, fromScale, toScale, edge.startPort, edge.startOffset, edge.startPortPinned,
+  const branch = preview ? undefined : branchLimit(edge);
+  const key = [edge.from, edge.to, branch?.axis, branch?.limit, from.routeKey, to.routeKey, from.shift, to.shift, fromScale, toScale, edge.startPort, edge.startOffset, edge.startPortPinned,
     edge.startCorner, edge.endPort, edge.endOffset, edge.endCorner, edge.appearance?.arrowStyle, edge.appearance?.arrowWidth,
     JSON.stringify(edge.routeGuide), mapAppearance().theme, isTextBox(from.node) && nodeIsActive(from.node), nodeIsActive(to.node), macintoshEdgeSelected(edge)].join('/');
   const cached = routeCache.get(edge.id);
@@ -1743,7 +1752,7 @@ function edgeGeometry(edge, preview = false) {
   const source = sourceFrame(from, fromScale, paint), target = routingFrame(to, toScale, tipRadius);
   let route = edge.appearance?.arrowStyle === 'elbow' ? elbowRoute(source, target.node, target, edge) :
     outlineRoute(edge, source, target) ??
-    (edge.routeGuide?.points?.length ? null : branchRoute(source, target, column)) ?? chooseRoute(edge, source, target);
+    (edge.routeGuide?.points?.length ? null : branchRoute(source, target, branch)) ?? chooseRoute(edge, source, target);
   // Never let a degenerate path interrupt the frame before cards are drawn.
   if (route && route.samples.length < 2) route = chooseRoute({}, source, target);
   let geometry = null;
@@ -2748,7 +2757,7 @@ function draw() {
     if (id !== selected && !multiple.has(id) && drag?.target !== id && !nodeFeedback.has(item)) continue;
     updateNodeScale(item, nodeCanLift(item.node, nodePaint(item.node).shape, theme), theme, now);
   }
-  updateBranchColumns();
+  updateBranchGroups();
   if (!freePenLayer.hidden) drawTemporaryInk();
   if (liveStroke && liveStroke.stroke.kind !== 'nib' && liveStroke.stroke.kind !== 'free') drawStroke(liveStroke.stroke, liveStroke.stroke.color, false, true);
   for (const edge of map.edges) {
@@ -3039,18 +3048,21 @@ function workbenchBranchTarget(id, point) {
 
 // Reuse the visible port, not its screen coordinates: the parent may lift,
 // scale or resize between the preview and the next render.
-function nearestBranchStart(from, side, point) {
+function nearestBranchStart(from, side, point, axis = 'x') {
+  const horizontal = axis === 'x';
   let best = Infinity, anchor;
   for (const edge of map.edges) {
     if (edge.from !== from || edge.relation === 'call') continue;
     const route = edgeGeometry(edge);
-    if (!route || route.nx * side <= 0 || Math.abs(route.nx) < Math.abs(route.ny)) continue;
+    if (!route) continue;
+    const along = horizontal ? route.nx : route.ny, across = horizontal ? route.ny : route.nx;
+    if (along * side <= 0 || Math.abs(along) < Math.abs(across)) continue;
     const distance = Math.hypot(route.endX - point.x, route.endY - point.y);
     if (distance >= best) continue;
     best = distance;
     anchor = route.startAnchor;
   }
-  return { startPort: anchor ? [side, 0] : undefined, startOffset: anchor?.offset || undefined, startCorner: anchor?.corner };
+  return { startPort: anchor ? (horizontal ? [side, 0] : [0, side]) : undefined, startOffset: anchor?.offset || undefined, startCorner: anchor?.corner };
 }
 
 function aimBranch(point, item = branchTarget(point)) {
@@ -3060,7 +3072,9 @@ function aimBranch(point, item = branchTarget(point)) {
   const previous = branchLink.target === item?.node.id ? edge.endPort : null;
   branchLink.target = item?.node.id;
   branchLink.point = point;
-  Object.assign(edge, nearestBranchStart(origin.id, startSide, point));
+  const axis = branchLink.workbench && item ? branchAxis(nodes.get(origin.id), item) : 'x';
+  const sideSign = axis === 'x' ? startSide : Math.sign(item.node.y - origin.y) || 1;
+  Object.assign(edge, nearestBranchStart(origin.id, sideSign, point, axis));
   if (!item) {
     delete edge.to;
     return;
@@ -3070,7 +3084,7 @@ function aimBranch(point, item = branchTarget(point)) {
   const approach = Math.abs(fromX / item.width) >= Math.abs(fromY / item.height)
     ? [Math.sign(fromX) || 1, 0] : [0, Math.sign(fromY) || 1];
   const { side, offset, corner } = projectEdgePort(item, dx, dy, previous ?? approach, true);
-  Object.assign(edge, { to: item.node.id, startPort: [startSide, 0], startPortPinned: true,
+  Object.assign(edge, { to: item.node.id, startPort: axis === 'x' ? [startSide, 0] : [0, sideSign], startPortPinned: true,
     endPort: side, endOffset: offset, endCorner: corner });
   branchLink.point = cornerPort(item, corner, true) ?? port(item, ...side, point, true, offset);
   if (edgeGeometry(edge, true)) return;
@@ -3290,6 +3304,7 @@ function positionNode(item, text) {
     element.style.setProperty('--sector-offset', (width / 2 - 7) * sectorLabel.x + 'px ' + (height / 2 - 7) * sectorLabel.y + 'px');
   } else element.style.removeProperty('--sector-offset');
   const triangleLabel = isShapeableNode(node) && (paint.shape === 'triangle' || paint.shape === 'invertedTriangle');
+  element.toggleAttribute('data-ellipse-label', paint.shape === 'ellipse' && isShapeableNode(node));
   element.toggleAttribute('data-triangle-label', triangleLabel);
   if (triangleLabel) {
     // The centroid sits one third of the outline's half-height toward the base.
@@ -3687,7 +3702,7 @@ function render() {
     syncExclamation(element, node.exclamation);
     positionNode(item, edit?.id === node.id ? edit.text ?? edit.input.value : undefined);
   }
-  updateBranchColumns();
+  updateBranchGroups();
   for (const edge of map.edges) {
     if (edge.routeGuide === undefined) planConnectionGuide(edge);
     else if (edge.routeGuide?.points?.length) planConnectionGuide(edge, true);
@@ -3849,10 +3864,13 @@ function connect(a, b, branch = false, start) {
   const edge = { ...newEdge(a), to: b, label: '', ...(branch && { branch }),
     ...(source.branchSide && { startSide: source.branchSide }) };
   const target = byId(b);
-  const side = Math.sign(target.x - source.x);
-  if (!start && side && nodes.has(a)) {
-    const tip = { x: target.x - side * layoutNode(target).width / 2, y: target.y };
-    if (side * (tip.x - source.x) >= nodes.get(a).width / 2 + 4) start = nearestBranchStart(a, side, tip);
+  if (!start && nodes.has(a)) {
+    const from = nodes.get(a), to = nodes.get(b) ?? { node: target, ...measure(target) };
+    const axis = branchAxis(from, to), size = axis === 'x' ? 'width' : 'height';
+    const side = Math.sign(target[axis] - source[axis]);
+    const tip = { x: target.x, y: target.y };
+    tip[axis] -= side * to[size] / 2;
+    if (side * (tip[axis] - source[axis]) >= from[size] / 2 + 4) start = nearestBranchStart(a, side, tip, axis);
   }
   if (start?.startPort) {
     Object.assign(edge, { startPort: start.startPort,
