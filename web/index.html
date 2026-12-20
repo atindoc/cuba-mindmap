@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#fdfbf6">
   <title>Cuba</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=ca4efd991bf8">
+  <link rel="stylesheet" href="./style.css?v=999a736c24e4">
   <link rel="stylesheet" href="./theme/scenes.css">
   <script src="./theme/presets.js" defer></script>
   <script src="./theme/custom.js" defer></script>
@@ -14,7 +14,7 @@
   <script src="./theme/cosmos.js" defer></script>
   <script src="./theme/atlas.js" defer></script>
   <script src="./vendor/hls.light.min.js" defer></script>
-  <script src="./app.js?v=f2b62296ccfd" defer></script>
+  <script src="./app.js?v=64aff81dccc0" defer></script>
 </head>
 <body>
   <main id="board" class="board" aria-label="Cuba 思维导图" tabindex="0">
@@ -114,7 +114,6 @@
           <button id="open-atlas" aria-pressed="false" aria-controls="atlas"><span data-icon="atlas"></span>Map</button>
           <button id="selection-menu" aria-expanded="false" aria-controls="selection-choices"><span data-icon="select"></span>框选</button>
           <div id="selection-choices" hidden><button id="select-box" aria-pressed="false"><span data-icon="select"></span>框选</button><button id="select-lasso" aria-pressed="false"><span data-icon="lasso"></span>套索</button></div>
-          <button id="mcp-open" type="button" role="switch" aria-checked="false" aria-controls="mcp-help"><span data-icon="tidy"></span><span id="mcp-label">MCP</span><i aria-hidden="true"></i></button>
           <button id="focus-mode" aria-pressed="false"><span data-icon="focusView"></span>Zen mode</button>
         </div>
       </details>
@@ -148,6 +147,7 @@
           </div>
           <input id="workspace-file" type="file" accept=".cuba,.json,application/json,.md,.markdown,text/markdown" hidden>
           <input id="source-folder" type="file" webkitdirectory multiple hidden>
+          <button id="mcp-open" type="button" aria-haspopup="dialog" aria-controls="mcp-dialog">MCP</button>
           <button id="theme-menu" aria-expanded="false" aria-controls="theme-options"><span data-icon="paper"></span>主题</button>
           <div id="theme-options" class="management-panel" hidden>
             <div id="theme-list"></div>
@@ -228,16 +228,18 @@
     <output id="import-status" role="status"></output>
   </dialog>
   <dialog id="key-dialog" class="shortcut-dialog">
-    <form method="dialog" class="dialog-heading"><h1><button type="button" id="keys-tab" aria-pressed="true" aria-controls="key-list">快捷键</button><span aria-hidden="true"> / </span><button type="button" id="mcp-tab" aria-pressed="false" aria-controls="mcp-help">MCP 说明</button></h1><button class="icon-button" aria-label="关闭" data-icon="close"></button></form>
-    <p class="shortcut-hint">点击按钮后按下新快捷键，按 Esc 取消。鼠标操作也可单独使用修饰键，松开即保存。</p>
-    <div id="key-list" class="shortcut-list"></div>
-    <div class="shortcut-footer">
-      <button id="reset-keys" class="form-button">恢复默认</button>
-      <p id="key-status" role="status" hidden></p>
-    </div>
+    <form method="dialog" class="dialog-heading"><h1><button type="button" id="keys-tab" aria-pressed="true" aria-controls="keys-page">快捷键</button><span aria-hidden="true"> / </span><button type="button" id="mcp-tab" aria-pressed="false" aria-controls="mcp-help">MCP 说明</button></h1><button class="icon-button" aria-label="关闭" data-icon="close"></button></form>
+    <section id="keys-page" aria-labelledby="keys-tab">
+      <p class="shortcut-hint">点击按钮后按下新快捷键，按 Esc 取消。鼠标操作也可单独使用修饰键，松开即保存。</p>
+      <div id="key-list" class="shortcut-list"></div>
+      <div class="shortcut-footer">
+        <button id="reset-keys" class="form-button">恢复默认</button>
+        <p id="key-status" role="status" hidden></p>
+      </div>
+    </section>
     <section id="mcp-help" hidden aria-labelledby="mcp-tab">
-      <h2>用 Codex 整理当前脑图</h2>
-      <p>打开要整理的脑图，或先导入 Markdown 文件。浏览器和助手要在同一台电脑上运行。</p>
+      <h2>让助手操作当前脑图</h2>
+      <p>在同一台电脑上打开 Cuba 和支持 MCP 的助手。已经配置过 Codex 的用户可直接开始配对。</p>
       <details id="mcp-setup">
         <summary>首次使用 · 配置 Codex（只需一次）</summary>
         <ol>
@@ -245,22 +247,32 @@
           <li>把文件放到固定文件夹，在该文件夹打开终端，粘贴下面的命令，按回车。<code id="mcp-command">codex mcp add cuba -- node "$PWD/cuba-mcp.mjs"</code><button type="button" class="form-button" id="mcp-copy-command">复制命令</button></li>
           <li>重启 Codex，打开新对话。找不到工具时，在终端运行 <code>codex mcp get cuba</code> 检查脚本路径。</li>
         </ol>
+        <p>升级旧版时，请用下载的新文件替换原路径的同名脚本，然后重启助手。</p>
         <p>命令适用于 macOS、Linux 和 PowerShell。其他支持 MCP 的助手请选择 stdio，命令填 node，参数填脚本绝对路径。</p>
       </details>
-      <h3>连接「<span id="mcp-map"></span>」</h3>
-      <p id="mcp-guide">点击下方按钮，或打开左上角菜单中的 MCP 开关。</p>
-      <div class="inline-form">
-        <button id="mcp-start" class="form-button" type="button">开启并复制配对指令</button>
-        <button id="mcp-stop" class="form-button" type="button" hidden>断开</button>
-      </div>
-      <p id="mcp-state" role="status"></p>
-      <textarea readonly id="mcp-prompt" aria-label="配对指令" rows="4" hidden></textarea>
-      <h3>配对成功后，把这段话发给助手</h3>
-      <p id="mcp-example">请用 Cuba MCP 读取整张脑图，按章节从左到右整理布局，保留所有原文、图片和连线，避免节点重叠。</p>
+      <h3>1　连接当前脑图</h3>
+      <p>从左下角管理菜单点 MCP，复制配对指令，粘贴到助手的对话框并发送。浏览器询问时允许访问本地网络。</p>
+      <h3>2　告诉助手要做什么</h3>
+      <p id="mcp-example">请用 Cuba MCP 读完整张脑图，按章节从左到右整理。把归属明确的代码片和图片收藏到对应节点，保留原文和连线。用 Map 创建章节导航。</p>
       <button id="mcp-copy-example" type="button" class="form-button">复制示例</button>
-      <p>保持页面打开。每批修改都可以撤销。再次点击 MCP 开关、切换脑图或刷新页面即可断开。</p>
-      <small>只把指令发给可信助手。配对后助手可读取当前脑图的标题、正文和结构，修改节点、连线和笔迹。内容可能发送给模型服务。</small>
+      <h3>3　检查整理结果</h3>
+      <p>点击收藏的图片或代码片查看详情。打开 Map，点击导航节点跳转到对应区域。画布和 Map 各有独立的撤销记录。</p>
+      <p>还可以让助手用荧光笔标重点、画箭头、添加文本框和评论，折叠次要分支，或用 Zen 模式聚焦一个章节。保持页面打开，完成后在 MCP 中断开。</p>
     </section>
+  </dialog>
+  <dialog id="mcp-dialog" aria-labelledby="mcp-heading">
+    <form method="dialog" class="dialog-heading"><h1 id="mcp-heading">MCP 连接</h1><button class="icon-button" aria-label="关闭" data-icon="close"></button></form>
+    <strong id="mcp-map"></strong>
+    <p id="mcp-guide">复制下方指令，5 分钟内发给本机的 Codex 或其他 MCP 助手。浏览器询问时允许访问本地网络。</p>
+    <textarea readonly id="mcp-prompt" aria-label="配对指令" rows="5" spellcheck="false"></textarea>
+    <div class="mcp-controls">
+      <button id="mcp-start" class="form-button" type="button">复制配对指令</button>
+      <button id="mcp-refresh" class="form-button" type="button">刷新</button>
+      <button id="mcp-stop" class="form-button" type="button">断开</button>
+    </div>
+    <p id="mcp-state" role="status"></p>
+    <small>只发给可信助手。配对后可读写当前脑图和 Map，包括代码、评论和附件信息。内容可能发送给模型服务。刷新配对指令会使旧连接失效。</small>
+    <button id="mcp-how" type="button">首次使用或升级？查看 MCP 说明</button>
   </dialog>
   <div id="mcp-progress" role="status" hidden><span data-icon="tidy"></span><span id="mcp-activity"></span><progress></progress></div>
 </body>

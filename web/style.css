@@ -1953,14 +1953,18 @@ body[data-theme="graffiti"] .atlas-areas button { border-radius: 48% 54% 46% 52%
   text-align: right;
 }
 
-#mcp-open { white-space: nowrap; }
-#mcp-open i {
-  margin-left: auto; width: 26px; height: 15px; padding: 2px; border-radius: 12px;
-  border: 1px solid currentColor; display: flex; align-items: center;
-}
-#mcp-open i::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
-#mcp-open[aria-checked="true"] i { justify-content: flex-end; }
-#mcp-open[data-state="已连接"] i { background: #16805b; color: white; border-color: #16805b; }
+#management #mcp-open { padding-left: calc(8px + var(--map-icon-size) + 8px); white-space: nowrap; }
+#key-dialog { height: min(780px, 90dvh); }
+#keys-page, #mcp-help { flex: 1; min-height: 0; }
+#keys-page { display: flex; flex-direction: column; }
+#mcp-dialog { overflow-wrap: anywhere; max-height: 92dvh; overflow-y: auto; }
+#mcp-dialog p { margin: 10px 0; font-size: 14px; }
+#mcp-dialog small { color: inherit; opacity: .8; display: block; }
+#mcp-dialog .mcp-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+#mcp-dialog #mcp-stop { margin-left: auto; }
+#mcp-dialog #mcp-how { text-decoration: underline; font-size: 13px; padding: 10px 0 0; }
+#mcp-dialog #mcp-prompt { display: block; line-height: 1.5; color: var(--ink); background: var(--surface); }
+#mcp-dialog #mcp-state { font-weight: 600; }
 #key-dialog .dialog-heading h1 { white-space: nowrap; }
 #key-dialog h1 button { padding: 3px 0; background: transparent; font-weight: inherit; }
 #key-dialog h1 span, #key-dialog h1 button[aria-pressed="false"] { opacity: .6; font-weight: 400; }
@@ -1975,7 +1979,6 @@ body[data-theme="graffiti"] .atlas-areas button { border-radius: 48% 54% 46% 52%
 #mcp-help li + li { margin-top: 8px; }
 #mcp-command { display: block; font-size: 13px; user-select: all; margin: 6px 0; }
 #mcp-help small { display: block; border-top: 1px solid var(--line); padding-top: 8px; }
-#mcp-help #mcp-state { margin-top: 6px; font-weight: 600; }
 #mcp-prompt { width: 100%; padding: 8px; border: 1px solid var(--line); background: var(--paper); resize: vertical; font-size: 13px; }
 #mcp-progress {
   position: fixed; bottom: max(22px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
