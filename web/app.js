@@ -14716,13 +14716,8 @@ function showHelpPage(mcp) {
   $('mcp-tab').setAttribute('aria-pressed', String(mcp));
   $('keys-page').hidden = mcp;
   $('mcp-help').hidden = !mcp;
-  if (!mcp) drawShortcuts();
-  if ($('key-dialog').open && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    $(mcp ? 'mcp-help' : 'keys-page').animate([
-      { opacity: .1, transform: 'translateX(' + (mcp ? 12 : -12) + 'px)' },
-      { opacity: 1, transform: 'translateX(0)' },
-    ], { duration: 190, easing: 'ease-out' });
-  }
+  if (mcp) $('mcp-help').scrollTop = 0;
+  else drawShortcuts();
 }
 $('keys-tab').onclick = () => showHelpPage(false);
 $('mcp-tab').onclick = () => showHelpPage(true);
