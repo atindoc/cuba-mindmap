@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#fdfbf6">
   <title>Cuba</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=6f71404e92a8">
+  <link rel="stylesheet" href="./style.css?v=32cdd0e2f9ec">
   <link rel="stylesheet" href="./theme/scenes.css">
   <script src="./theme/presets.js" defer></script>
   <script src="./theme/custom.js" defer></script>
@@ -14,7 +14,7 @@
   <script src="./theme/cosmos.js" defer></script>
   <script src="./theme/atlas.js" defer></script>
   <script src="./vendor/hls.light.min.js" defer></script>
-  <script src="./app.js?v=9036d75feff5" defer></script>
+  <script src="./app.js?v=969583f8c7cd" defer></script>
 </head>
 <body>
   <main id="board" class="board" aria-label="Cuba 思维导图" tabindex="0">
@@ -157,6 +157,7 @@
               <button id="code-theme-tab" type="button" aria-controls="code-theme-list" aria-pressed="false">代码区主题</button>
             </div>
           </div>
+          <button id="mcp-open" type="button"><span data-icon="command"></span>MCP 助手</button>
           <button id="shortcut-mode" type="button" title="隐藏画布控件，按 Esc 退出"><span data-icon="shortcutMode"></span>快捷键模式</button>
           <button id="shortcuts"><span data-icon="command"></span>快捷键</button>
         </div>
@@ -234,6 +235,25 @@
     <div class="shortcut-footer">
       <button id="reset-keys" class="form-button">恢复默认</button>
       <p id="key-status" role="status" hidden></p>
+    </div>
+  </dialog>
+  <button id="mcp-badge" type="button" hidden></button>
+  <dialog id="mcp-dialog" aria-labelledby="mcp-title">
+    <form method="dialog" class="dialog-heading"><h1 id="mcp-title">MCP 助手</h1><button aria-label="关闭">✕</button></form>
+    <strong id="mcp-map"></strong>
+    <p>允许本机助手读取当前脑图的标题、正文和结构，修改节点、连线和笔迹。内容可能发送给助手的模型服务。切换脑图或刷新后断开。</p>
+    <details>
+      <summary>首次使用 · 配置 Codex</summary>
+      <p>需要 Node.js 20+。下载连接程序并保留在固定目录，在该目录打开终端，运行下面的命令，然后重启 Codex。</p>
+      <button type="button" id="mcp-download">下载 cuba-mcp.mjs</button>
+      <pre>codex mcp add cuba -- node "$PWD/cuba-mcp.mjs"</pre>
+      <small>适用于 macOS / Linux / PowerShell。其他 MCP 客户端可用 stdio 启动 node，参数填脚本绝对路径。</small>
+    </details>
+    <p id="mcp-state" role="status"></p>
+    <textarea readonly id="mcp-prompt" aria-label="配对指令" rows="4" hidden></textarea>
+    <div class="inline-form">
+      <button id="mcp-stop" type="button" hidden>断开</button>
+      <button id="mcp-start" type="button">开启并复制配对指令</button>
     </div>
   </dialog>
 </body>
