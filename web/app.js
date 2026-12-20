@@ -9209,7 +9209,7 @@ function visitPlace(place, index) {
   // Measure the target on screen before zooming, independent of the map origin.
   const distance = Math.hypot(view.x + region.x * view.scale - width / 2,
     view.y + region.y * view.scale - height / 2);
-  const duration = distance <= .55 * Math.hypot(width, height) ? 150 : 360;
+  const duration = distance <= .55 * Math.hypot(width, height) ? 240 : 360;
   moveCamera(x, y, duration, scale);
 }
 
