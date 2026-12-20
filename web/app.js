@@ -826,19 +826,22 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
   size.labelScale = fitShape ? shapeLabelScale(shape, size, textHeight) : 1;
   size.contentScale = contentScale;
   if (mapEllipse && value.trim()) {
-    // Keep the title readable inside the contour, even on older, tightly fitted ovals.
     const em = parseFloat(getComputedStyle(labelProbe).fontSize);
-    if (em * size.labelScale < 17) {
-      size.contentScale = contentScale * 18 / em;
+    const resized = manualWidth || manualHeight;
+    const minFont = resized ? 15 : 18;
+    if (em * size.labelScale < (resized ? minFont : 17) || (manualHeight && size.height > manualHeight)) {
+      size.contentScale = contentScale * minFont / em;
       labelProbe.style.setProperty('--content-scale', size.contentScale);
-      // An inscribed rectangle can use 80% of the width and 60% of the height.
       if (!manualWidth) {
         labelProbe.style.maxWidth = '';
         size.width = Math.max(size.width, Math.ceil((labelProbe.offsetWidth + 5) / .8 + 14));
       }
       labelProbe.style.maxWidth = Math.max(40, Math.floor((size.width - 14) * .8) - 4) + 'px';
       size.textWidth = Math.ceil(labelProbe.getBoundingClientRect().width);
-      size.height = Math.max(manualHeight || minHeight, Math.ceil(labelProbe.offsetHeight / .6 + 14));
+      // Shorter wrapped lines can use more of the ellipse's height.
+      const span = (size.textWidth + 4) / (size.width - 14);
+      const available = Math.sqrt(1 - span * span);
+      size.height = Math.max(manualHeight || minHeight, Math.ceil(labelProbe.offsetHeight / available + 14));
       size.labelScale = shapeLabelScale(shape, size, labelProbe.offsetHeight);
     }
   }
