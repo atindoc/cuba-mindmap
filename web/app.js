@@ -4420,11 +4420,11 @@ function measureTextBox(node, text) {
   // A click creates point text. Only a horizontal resize gives it a wrap width.
   const width = Number.isFinite(node.frameSize?.width) ? Math.max(80, node.frameSize.width) : null;
   const limit = node.arrowLabel ? labelWidths.get(node) : undefined;
-  const fitTitle = Boolean(width && !node.arrowLabel && options.border !== false && options.align === 'center' &&
-    !options.parts && text.trim() && text.split('\n').length <= 3);
+  const lines = width && !node.arrowLabel && options.border !== false && options.align === 'center' &&
+    !options.parts && text.trim() ? text.split('\n', 4).length : 0;
   const frameHeight = node.frameSize?.height || 0;
   let cached = boxSizes.get(node);
-  if (!cached || cached.fitTitle !== fitTitle || cached.frameHeight !== frameHeight ||
+  if (!cached || cached.lines !== lines || cached.frameHeight !== frameHeight ||
       cached.limit !== limit || cached.font !== font || cached.width !== width || cached.text !== text || cached.parts !== options.parts) {
     boxProbe.style.font = font;
     boxProbe.style.width = width ? width - 32 + 'px' : 'max-content';
@@ -4437,13 +4437,12 @@ function measureTextBox(node, text) {
     boxProbe.style.width = textWidth + 'px';
     const textHeight = Math.max(size * 1.5, Math.ceil(boxProbe.getBoundingClientRect().height));
     const height = Math.max(frameHeight, textHeight + 28);
-    cached = { limit, width, font, text, textWidth, parts: options.parts, fitTitle, frameHeight,
+    cached = { limit, width, font, text, textWidth, parts: options.parts, lines, frameHeight,
       height, textHeight, displayFont: font };
     // Reclaim padding and leading for short titles without moving the frame or adding wraps.
-    if (fitTitle) {
+    if (lines && lines <= 3) {
       boxProbe.style.width = 'max-content';
       const natural = boxProbe.getBoundingClientRect();
-      const lines = text.split('\n').length;
       const fitted = Math.floor(Math.min(72, size * 1.4, size * (textWidth - 2) / natural.width,
         (height - 16) / (lines * 1.25)));
       if (fitted > size) {
