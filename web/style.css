@@ -2060,3 +2060,28 @@ body[data-theme="graffiti"] .atlas-areas button { border-radius: 48% 54% 46% 52%
 .go-try { position: absolute; top: 4px; right: 4px; z-index: 2; padding: 4px 9px; background: #006756; }
 .code-card.collected-photo .go-try { display: none; }
 #code-preview .go-try { top: 8px; right: 14px; }
+#go-lab .lab-picker { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+#lab-language, #lab-stdin { padding: 6px 9px; color: inherit; background: transparent; border: 1px solid #8896a8; border-radius: 6px; }
+#lab-input { margin-bottom: 12px; }
+#lab-input summary { cursor: pointer; }
+#lab-stdin { margin-top: 5px; width: 100%; resize: vertical; font: 14px/1.45 monospace; }
+#go-lab #go-source { height: 33dvh; }
+#go-run:disabled { opacity: .55; cursor: default; }
+.code-card:not(:hover,:focus-within,[aria-pressed="true"]) .go-try.on-demand { opacity: 0; }
+
+/* Quiet flowchart frames remain ordinary editable text boxes. */
+:is(#board, #atlas) .map-node.text-box.flow-step:not(.editing,[aria-pressed="true"]),
+:is(#board, #atlas) .map-node.text-box.flow-group:not(.editing,[aria-pressed="true"]) {
+  box-shadow: none; border-radius: var(--flow-radius, 12px);
+}
+:is(#board, #atlas) .map-node.text-box.flow-step.solid-border::before,
+:is(#board, #atlas) .map-node.text-box.flow-group:not(.solid-border,.borderless)::before {
+  mask: none; border: 2px solid var(--box-border); background: none; border-radius: inherit;
+}
+:is(#board, #atlas) .map-node.text-box.flow-group:not(.solid-border,.borderless)::before { border-style: dashed; }
+#board .text-box.broken-link::after {
+  content: '×'; position: absolute; left: 50%; bottom: -28px; translate: -50% 50%;
+  width: 32px; height: 32px; border-radius: 50%; border: 2px solid currentColor;
+  color: var(--box-ink); background: var(--sheet, white); text-align: center; font: bold 28px/30px system-ui;
+}
+#board .text-box.broken-vertical::after { left: -15px; bottom: 50%; }

@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#fdfbf6">
   <title>Cuba</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=9fefbf011dc1">
+  <link rel="stylesheet" href="./style.css?v=887afd7c91dc">
   <link rel="stylesheet" href="./theme/scenes.css">
   <script src="./theme/presets.js" defer></script>
   <script src="./theme/custom.js" defer></script>
@@ -14,7 +14,7 @@
   <script src="./theme/cosmos.js" defer></script>
   <script src="./theme/atlas.js" defer></script>
   <script src="./vendor/hls.light.min.js" defer></script>
-  <script src="./app.js?v=fc9e8a6706c1" defer></script>
+  <script src="./app.js?v=4e6f1941285e" defer></script>
 </head>
 <body>
   <main id="board" class="board" aria-label="Cuba 思维导图" tabindex="0">
@@ -251,21 +251,21 @@
         <ul id="mcp-maps"></ul>
       </section>
       <div class="mcp-memory">
-        <label><input type="checkbox" id="mcp-remember" autocomplete="off">让助手记住我的排版偏好</label>
-        <button type="button" class="form-button" id="mcp-forget">清除偏好</button>
-        <p class="mcp-location">勾选后，连接时的手动排版会记入脚本同目录的 <code>cuba-preferences.json</code>。</p>
+        <label><input type="checkbox" id="mcp-remember" autocomplete="off">自动学习我的手动排版</label>
+        <button type="button" class="form-button" id="mcp-forget">清除学习记录</button>
+        <p class="mcp-location">学习记录保存在脚本旁的偏好文件中。关闭或清除学习记录不会影响脚本中的个人绘图记忆。</p>
         <span id="mcp-memory-status" role="status"></span>
       </div>
       <details>
-        <summary>框选提问、绘图和运行 Go</summary>
+        <summary>框选提问、绘图和运行代码</summary>
         <p>连接后框选对象或空白处，点「问助手」。先让 Codex「监听 Cuba 选区提问 2 分钟」，或点「复制到 Codex」把指令发到对话里。助手结束监听后不会自动收到新提问。</p>
-        <p>试试「在这里画支付流程，标出支付网关、消息队列和超时分支，再补一个可运行的 Go 示例」。完整 Go 程序可点卡片上的 ▶ Go，在实验窗口修改并运行。</p>
+        <p>试试「在这里画支付流程，标出支付网关、消息队列和超时分支，再补一个可运行的 Go 示例」。流程图会参考选区和当前连接器的绘图偏好。代码卡右上角可以选择语言、输入数据并试运行。</p>
       </details>
       <details id="mcp-setup">
         <summary>首次配置</summary>
         <p>升级时，用下方文件替换原脚本，再重启助手。</p>
         <ol>
-          <li>安装 Node.js 20 或更高版本。<button type="button" class="form-button" id="mcp-download">下载 cuba-mcp.mjs</button></li>
+          <li>安装 Node.js 20 或更高版本。<button type="button" class="form-button" id="mcp-download">下载 cuba-mcp.mjs</button> 如果已有个人绘图记忆，升级前请保留旧脚本，把开头的 <code>cubaStyle()</code> 复制到新版。</li>
           <li>使用 Codex CLI 时，在脚本所在文件夹运行<code id="mcp-command">codex mcp add cuba -- node "$PWD/cuba-mcp.mjs"</code><button type="button" class="form-button" id="mcp-copy-command">复制命令</button>
             <p>其他助手添加 stdio 服务 cuba，命令填 node，参数填脚本完整路径。</p>
           </li>
@@ -291,10 +291,12 @@
     <small id="area-state" role="status"></small>
   </section>
   <dialog id="go-lab" aria-labelledby="go-heading">
-    <form method="dialog" class="dialog-heading"><h1 id="go-heading">Go 实验</h1><button class="icon-button" aria-label="关闭" data-icon="close"></button></form>
-    <textarea id="go-source" aria-label="Go 源码" spellcheck="false" wrap="off"></textarea>
-    <div class="go-actions"><label><input type="checkbox" id="go-mark"> 标记为可运行</label><button type="button" id="go-save">保存到卡片</button><button type="button" id="go-run">▶ 发送到 Go Playground 运行</button></div>
-    <small>运行会将上方代码发送至 play.golang.org。请勿提交密钥或私有代码。修改仅在保存后写回画布。</small>
+    <form method="dialog" class="dialog-heading"><h1 id="go-heading">代码实验</h1><button class="icon-button" aria-label="关闭" data-icon="close"></button></form>
+    <label class="lab-picker">运行语言 <select id="lab-language"></select></label>
+    <textarea id="go-source" aria-label="程序源码" spellcheck="false" wrap="off"></textarea>
+    <details id="lab-input"><summary>标准输入 · stdin</summary><textarea id="lab-stdin" rows="2" aria-label="标准输入" spellcheck="false" placeholder="例如每行输入一个数字"></textarea></details>
+    <div class="go-actions"><label><input type="checkbox" id="go-mark"> 标记为可运行</label><button type="button" id="go-save">保存到卡片</button><button type="button" id="go-run">▶ 运行</button></div>
+    <small id="lab-notice"></small>
     <pre id="go-output" aria-live="polite" tabindex="0">等待运行</pre>
   </dialog>
   <div id="mcp-progress" role="status" hidden><span data-icon="tidy"></span><span id="mcp-activity"></span><progress></progress></div>
