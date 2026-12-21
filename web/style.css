@@ -2012,9 +2012,11 @@ body[data-theme="graffiti"] .atlas-areas button { border-radius: 48% 54% 46% 52%
 #mcp-memory-status { font-size: 13px; }
 #mcp-help p { margin: 4px 0 10px; }
 #mcp-help .mcp-memory { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 14px; }
-#mcp-help .mcp-memory label { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
+#mcp-help .mcp-memory label { margin-right: auto; display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
 #mcp-help #mcp-remember { width: 17px; height: 17px; margin: 0; accent-color: var(--ink); cursor: pointer; }
-#mcp-help #mcp-forget { margin-left: auto; padding: 4px 8px; font-size: 13px; }
+#mcp-help #mcp-learned { flex-basis: 100%; border: 0; padding: 0; font-size: 13px; }
+#mcp-learned-list { white-space: pre-line; line-height: 1.85; }
+#mcp-help .mcp-memory .form-button { padding: 4px 8px; font-size: 13px; }
 #mcp-memory-status:empty { display: none; }
 #mcp-help details { border-block: 1px solid var(--line); padding: 9px 0; }
 #mcp-help summary { cursor: pointer; font-weight: 600; }

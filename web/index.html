@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#fdfbf6">
   <title>Cuba</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=887afd7c91dc">
+  <link rel="stylesheet" href="./style.css?v=f428197ae69f">
   <link rel="stylesheet" href="./theme/scenes.css">
   <script src="./theme/presets.js" defer></script>
   <script src="./theme/custom.js" defer></script>
@@ -14,7 +14,7 @@
   <script src="./theme/cosmos.js" defer></script>
   <script src="./theme/atlas.js" defer></script>
   <script src="./vendor/hls.light.min.js" defer></script>
-  <script src="./app.js?v=4e6f1941285e" defer></script>
+  <script src="./app.js?v=a51fd58c38ac" defer></script>
 </head>
 <body>
   <main id="board" class="board" aria-label="Cuba 思维导图" tabindex="0">
@@ -252,9 +252,15 @@
       </section>
       <div class="mcp-memory">
         <label><input type="checkbox" id="mcp-remember" autocomplete="off">自动学习我的手动排版</label>
+        <button type="button" class="form-button" id="mcp-learn-selected">学习选区</button>
+        <button type="button" class="form-button" id="mcp-learn">学习当前图</button>
         <button type="button" class="form-button" id="mcp-forget">清除学习记录</button>
-        <p class="mcp-location">学习记录保存在脚本旁的偏好文件中。关闭或清除学习记录不会影响脚本中的个人绘图记忆。</p>
+        <p class="mcp-location">连接后，重复调整会更新配色、连线、方框和布局偏好。用选区或整张图示范，可立即更新对应样式。新版脚本旁的偏好文件只存样式统计，不存文字和坐标。清除记录不影响脚本里的个人绘图记忆。</p>
         <span id="mcp-memory-status" role="status"></span>
+        <details id="mcp-learned" hidden>
+          <summary>已学会的样式</summary>
+          <div id="mcp-learned-list"></div>
+        </details>
       </div>
       <details>
         <summary>框选提问、绘图和运行代码</summary>
