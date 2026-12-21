@@ -2941,15 +2941,22 @@ function draw() {
     !item.node.comment || item.element.hidden;
   if (!preview.hidden && preview.textContent !== item.node.comment) preview.textContent = item.node.comment;
   if (item && (!tags.hidden || !preview.hidden || commentDraft)) {
-    const caption = item.caption;
-    const anchor = caption?.isConnected && !caption.hidden && getComputedStyle(caption).visibility !== 'hidden'
-      ? caption : item.videoDetails ?? item.element;
-    const rect = anchor.getBoundingClientRect();
-    const origin = layer.getBoundingClientRect();
     const footer = $('node-footer');
     footer.style.setProperty('--comment-width', item.width + 'px');
-    footer.style.left = ((rect.left + rect.width / 2 - origin.left) / view.scale) + 'px';
-    footer.style.top = ((rect.bottom - origin.top) / view.scale + (item.node.media ? 2 : 10)) + 'px';
+    const feedback = nodeFeedback.get(item);
+    if (feedback && (!preview.hidden || commentDraft)) {
+      // Anchor comments at the final selected size throughout the node's scale animation.
+      footer.style.left = item.node.x + 'px';
+      footer.style.top = (item.node.y + item.height * feedback.target / 2 + 10) + 'px';
+    } else {
+      const caption = item.caption;
+      const anchor = caption?.isConnected && !caption.hidden && getComputedStyle(caption).visibility !== 'hidden'
+        ? caption : item.videoDetails ?? item.element;
+      const rect = anchor.getBoundingClientRect();
+      const origin = layer.getBoundingClientRect();
+      footer.style.left = ((rect.left + rect.width / 2 - origin.left) / view.scale) + 'px';
+      footer.style.top = ((rect.bottom - origin.top) / view.scale + (item.node.media ? 2 : 10)) + 'px';
+    }
   }
 }
 
