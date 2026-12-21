@@ -620,19 +620,21 @@ body { --sidebar-width: min(456px, calc(100vw - 82px)); }
 .paper-patterns span { width: 27px; height: 19px; border-radius: 3px; border: 1px solid #baac9d; }
 .paper-patterns [data-value="dots"] span { background: radial-gradient(#8d8075 1px, transparent 1.3px) 0 0 / 6px 6px; }
 .paper-patterns [data-value="lines"] span { background: linear-gradient(#9a8f85 1px, transparent 1px) 0 0 / 6px 6px, linear-gradient(90deg, #9a8f85 1px, transparent 1px) 0 0 / 6px 6px; }
-.board {
+.board, #atlas[data-theme="cuba"] .comment-card {
   --canvas-paper: #fcfaf5;
   --canvas-grid: #eee6d9;
   --canvas-ink: #302823;
   --canvas-tool: #625143;
+}
+.board {
   color: var(--canvas-ink);
   background-color: var(--canvas-paper);
   background-image: radial-gradient(circle, var(--canvas-grid) .75px, transparent .9px);
 }
-.board[data-paper="white"] { --canvas-paper: #fff; --canvas-grid: #e1e4e8; --canvas-ink: #20242a; }
-.board[data-paper="blue"] { --canvas-paper: #edf4fc; --canvas-grid: #c7d9ec; --canvas-ink: #1f354d; }
-.board[data-paper="mint"] { --canvas-paper: #edf6ee; --canvas-grid: #cdddce; --canvas-ink: #253b2d; }
-.board[data-paper="dark"] { --canvas-paper: #26272d; --canvas-grid: #41434a; --canvas-ink: #f7f0e5; --canvas-tool: #e7dccd; }
+.board[data-paper="white"], .board[data-paper="white"] ~ #atlas[data-theme="cuba"] .comment-card { --canvas-paper: #fff; --canvas-grid: #e1e4e8; --canvas-ink: #20242a; }
+.board[data-paper="blue"], .board[data-paper="blue"] ~ #atlas[data-theme="cuba"] .comment-card { --canvas-paper: #edf4fc; --canvas-grid: #c7d9ec; --canvas-ink: #1f354d; }
+.board[data-paper="mint"], .board[data-paper="mint"] ~ #atlas[data-theme="cuba"] .comment-card { --canvas-paper: #edf6ee; --canvas-grid: #cdddce; --canvas-ink: #253b2d; }
+.board[data-paper="dark"], .board[data-paper="dark"] ~ #atlas[data-theme="cuba"] .comment-card { --canvas-paper: #26272d; --canvas-grid: #41434a; --canvas-ink: #f7f0e5; --canvas-tool: #e7dccd; }
 .board[data-grid="blank"] { background-image: none; }
 .board[data-grid="lines"] {
   background-image: linear-gradient(var(--canvas-grid) 1px, transparent 1px), linear-gradient(90deg, var(--canvas-grid) 1px, transparent 1px);
@@ -764,7 +766,7 @@ body { --sidebar-width: min(456px, calc(100vw - 82px)); }
   unicode-range: U+0041-005A, U+0061-007A;
   size-adjust: 106%;
 }
-#board #node-footer > :is(.comment-card, #comment-preview), #atlas .comment-card {
+:is(#board #node-footer, #atlas .atlas-card) > :is(.comment-card, #comment-preview) {
   font-family: "Comment Latin", var(--theme-font, system-ui, sans-serif);
 }
 
@@ -1480,7 +1482,7 @@ body[data-theme="graffiti"] :is(.toolbar, #sidebar, #workbench, dialog, #map-tag
 body[data-theme="graffiti"] :is(.toolbar > .icon-button, #main-menu-trigger, #management-trigger),
 :is(body, #board)[data-theme="graffiti"] :is(
   .menu-items, .management-panel, #selection-choices, #theme-options, #sidebar-body,
-  #workbench-tools, #workbench-panel, dialog, #comment-preview, :where(#node-footer) .comment-card) {
+  #workbench-tools, #workbench-panel, dialog, #comment-preview, :where(#node-footer, #atlas) .comment-card) {
   background: #fffef9; border: 2px solid var(--ink);
   border-radius: 11px 24px 13px 18px / 18px 9px 21px 10px;
   box-shadow: 2px 3px 0 #37313d;
@@ -2141,3 +2143,16 @@ body[data-theme="graffiti"] .atlas-areas button { border-radius: 48% 54% 46% 52%
   color: var(--box-ink); background: var(--sheet, white); text-align: center; font: bold 28px/30px system-ui;
 }
 #board .text-box.broken-vertical::after { left: -15px; bottom: 50%; }
+
+/* Resolve the board color before the Macintosh Map panel overrides --theme-paper. */
+body { --comment-background: color-mix(in srgb, var(--comment-fill) 40%, var(--theme-paper)); }
+#atlas .atlas-card .comment-card { letter-spacing: normal; }
+body[data-theme]:is([data-theme="metro"], [data-theme="risograph"], [data-theme="bauhaus"],
+  [data-theme="macintosh"], [data-theme="sierpinski"], [data-theme="koch"]) #atlas .atlas-card :is(.comment-card, #comment-preview) {
+  background: var(--comment-background);
+  color: var(--theme-ink); border-color: var(--theme-accent);
+}
+body[data-theme="steampunk"] #atlas .atlas-card :is(.comment-card, #comment-preview) {
+  background: linear-gradient(115deg, #394743, #1d2925); color: #ffedc8; border: 2px ridge #a99061;
+  border-radius: 4px; box-shadow: inset 0 1px #677568, 1px 3px 5px #211c166e;
+}

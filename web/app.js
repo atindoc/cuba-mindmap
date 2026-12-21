@@ -807,7 +807,7 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
   labelProbe.textContent = !value || value.endsWith('\n') ? value + '\u200b' : value;
   // Rectangles of the same height share a target font size, independent of
   // the resize history. Measure at a fixed size so zoom cannot flip wrapping.
-  const rect = shape === 'rect' && !node.draft;
+  const rect = (shape === 'rect' || shape === 'round') && !node.draft;
   let contentScale = scale;
   if (rect && value.trim()) {
     labelProbe.style.setProperty('--content-scale', 1);
@@ -874,6 +874,15 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
     textWidth,
   };
   if (shape === 'sector') size.height = manualHeight || (size.width - 4) * sectorRatio + 2 * nodeOutlineInsetY;
+  if (shape === 'star') {
+    // Keep the tips distinct even for a wide filename. Wrap inside the central area.
+    size.height = Math.max(size.height, Math.ceil(size.width * .88));
+    if (fitShape && textWidth > size.width * .55) {
+      labelProbe.style.maxWidth = Math.floor(size.width * .55) + 'px';
+      size.textWidth = Math.ceil(labelProbe.getBoundingClientRect().width);
+      textHeight = labelProbe.offsetHeight;
+    }
+  }
   size.labelScale = fitShape ? shapeLabelScale(shape, size, textHeight) : 1;
   size.contentScale = contentScale;
   if (mapEllipse && value.trim()) {
@@ -1869,8 +1878,10 @@ const heartPoints = Array.from({ length: 48 }, (_, index) => {
 });
 const starPoints = Array.from({ length: 10 }, (_, index) => {
   const t = index * Math.PI / 5;
-  const radius = index % 2 ? .49 : 1;
-  return [Math.sin(t) * radius, -Math.cos(t) * radius];
+  const radius = index % 2 ? .57 : 1;
+  // Normalize the tips to the full frame, including the two lower points.
+  const bottom = Math.cos(Math.PI / 5);
+  return [Math.sin(t) * radius / Math.sin(2 * Math.PI / 5), (1 - bottom - 2 * Math.cos(t) * radius) / (1 + bottom)];
 });
 const sectorAngle = 37 * Math.PI / 180;
 const sectorRatio = Math.sin(sectorAngle);
@@ -9717,6 +9728,10 @@ function atlasBoundary(place, toward) {
   const scale = nodeFeedback.get(card.atlasItem)?.current ?? 1;
   const w = card.offsetWidth * scale / 2, h = card.offsetHeight * scale / 2;
   // Match the inset radii used by outlineNode on the card canvas.
+  if (atlasShape(place) === 'star') {
+    const t = Math.min(1, shapeBoundary('star', w - 2, h - nodeOutlineInsetY, dx, dy));
+    return { x: place.x + dx * t, y: place.y + dy * t };
+  }
   const factor = atlasShape(place) === 'ellipse'
     ? Math.hypot(dx / Math.max(2, w - 2), dy / Math.max(2, h - nodeOutlineInsetY))
     : Math.max(Math.abs(dx / w), Math.abs(dy / h));
