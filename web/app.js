@@ -6739,6 +6739,13 @@ board.addEventListener('click', event => {
       }
       if (isNib(node)) pickNibSegment(node, event);
       selectPointerNode(id);
+      if (event.detail === 1 && !event.altKey && isShapeableNode(node) && !cameraMotion?.zooming) {
+        const y = view.y + node.y * view.scale;
+        if (y > viewport.height * .75) {
+          // Allow a second press to cancel the pan before the double-click target moves.
+          moveCamera(view.x, viewport.height * .55 - node.y * view.scale, focusDuration, view.scale, 200);
+        }
+      }
     } else {
       clearMultiple();
       if (event.detail < 2) {
@@ -11494,23 +11501,23 @@ function blogTags(node, refresh) {
   return bar;
 }
 
-function moveCamera(x, y, duration, scale = view.scale) {
+function moveCamera(x, y, duration, scale = view.scale, delay = 0) {
   if (cameraMotion?.scale === scale && Math.hypot(cameraMotion.x - x, cameraMotion.y - y) < 1) return;
   const origin = { x: view.x, y: view.y, scale: view.scale };
   const motion = { x, y, scale, zooming: scale > origin.scale };
   cameraMotion = motion;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const stationary = scale === origin.scale && Math.hypot(x - origin.x, y - origin.y) < 1;
-  if (reduced || stationary) {
+  if ((reduced && !delay) || stationary) {
     cameraMotion = null;
     Object.assign(view, { x, y, scale });
     draw();
     return;
   }
-  const start = performance.now();
+  const start = performance.now() + delay;
   function tick(now) {
     if (cameraMotion !== motion) return;
-    const t = clamp((now - start) / duration, 0, 1);
+    const t = reduced ? 1 : clamp((now - start) / duration, 0, 1);
     const amount = t * t * (3 - 2 * t);
     view.scale = origin.scale + (scale - origin.scale) * amount;
     view.x = origin.x + (x - origin.x) * amount;
@@ -11519,7 +11526,8 @@ function moveCamera(x, y, duration, scale = view.scale) {
     if (t < 1) requestAnimationFrame(tick);
     else cameraMotion = null;
   }
-  requestAnimationFrame(tick);
+  if (delay) setTimeout(() => requestAnimationFrame(tick), delay);
+  else requestAnimationFrame(tick);
 }
 
 // Use the same destination from every overview zoom. A draft title needs
