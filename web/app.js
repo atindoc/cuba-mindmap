@@ -4554,9 +4554,20 @@ function measureTextBox(node, text) {
     if (limit && !width) textWidth = Math.min(textWidth, limit - 32);
     if (node.arrowLabel && !text && !width) textWidth = Math.max(textWidth, size * 5.5);
     boxProbe.style.width = textWidth + 'px';
-    const textHeight = Math.max(size * 1.5, Math.ceil(boxProbe.getBoundingClientRect().height));
+    let textHeight = Math.max(size * 1.5, Math.ceil(boxProbe.getBoundingClientRect().height));
+    // Borrow up to 10px per side only when it avoids an automatic line break.
+    let inset = 16;
+    if (width && !node.arrowLabel && Math.round(textHeight / (size * 1.5)) === 2) {
+      boxProbe.style.width = width - 12 + 'px';
+      const compactHeight = boxProbe.getBoundingClientRect().height;
+      if (compactHeight <= size * 1.5 && boxProbe.scrollWidth <= boxProbe.clientWidth) {
+        inset = 6;
+        textWidth = width - 12;
+        textHeight = Math.ceil(compactHeight);
+      }
+    }
     const height = Math.max(frameHeight, textHeight + 28);
-    cached = { limit, width, font, text, textWidth, parts: options.parts, centered, frameHeight,
+    cached = { limit, width, font, text, textWidth, inset, parts: options.parts, centered, frameHeight,
       height, textHeight, displayFont: font };
     // Measure visual lines so automatic wraps and explicit breaks fit the same way.
     const lines = Math.round(textHeight / (size * 1.5));
@@ -4582,8 +4593,8 @@ function measureTextBox(node, text) {
     }
     boxSizes.set(node, cached);
   }
-  const { textWidth, textHeight, height, displayFont } = cached;
-  return { width: textWidth + 32, height, textWidth, textHeight, font: displayFont,
+  const { textWidth, textHeight, height, displayFont, inset } = cached;
+  return { width: textWidth + inset * 2, inset, height, textWidth, textHeight, font: displayFont,
     centeredTitle: cached.centeredTitle, multiline: textHeight > size * 2 };
 }
 
@@ -4607,6 +4618,7 @@ function boxFilled(options) {
 function styleTextBox(element, node, size) {
   const options = textOptions(node);
   element.style.font = size.font;
+  element.style.paddingInline = size.inset < 16 ? size.inset - 3 + 'px' : '';
   element.style.paddingBlock = size.centeredTitle ? '5px' : '';
   element.style.alignItems = size.centeredTitle ? 'center' : '';
   element.style.textAlign = options.align || 'left';
