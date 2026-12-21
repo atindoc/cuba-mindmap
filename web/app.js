@@ -2985,8 +2985,14 @@ function commentEditor(node) {
   const input = document.createElement('textarea');
   input.setAttribute('aria-label', '节点评论');
   input.maxLength = Math.max(280, node.comment?.length ?? 0);
-  input.rows = 3;
+  input.rows = 1;
   input.value = node.comment ?? '';
+  if (!CSS.supports('field-sizing', 'content')) {
+    // Older browsers size the grid row from a hidden copy of the wrapped text.
+    const syncHeight = () => { element.dataset.comment = input.value; };
+    input.addEventListener('input', syncHeight);
+    syncHeight();
+  }
   element.append(input);
   return { element, input };
 }

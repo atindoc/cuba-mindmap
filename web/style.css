@@ -776,12 +776,17 @@ body { --sidebar-width: min(456px, calc(100vw - 82px)); }
   pointer-events: auto; width: var(--comment-width); padding: 8px; text-align: left;
   border: 1px solid #ded6c8; border-radius: 7px; box-shadow: 0 3px 10px #49322024;
 }
-#comment-preview { white-space: pre-wrap; overflow-wrap: anywhere; }
+#comment-preview, .comment-card textarea, .comment-card[data-comment]::before { white-space: pre-wrap; overflow-wrap: anywhere; }
 #comment-preview:hover { border-color: #b49c84; }
 .comment-card textarea {
   display: block; width: 100%; padding: 0; resize: none; border: 0; outline: none;
-  background: transparent; color: inherit; font: inherit;
+  background: transparent; color: inherit; font: inherit; field-sizing: content;
 }
+.comment-card[data-comment] { display: grid; grid-template-columns: minmax(0, 1fr); }
+.comment-card[data-comment]::before {
+  content: attr(data-comment) "\200b"; visibility: hidden; grid-area: 1 / 1;
+}
+.comment-card[data-comment] textarea { grid-area: 1 / 1; min-height: 0; height: 100%; }
 #server-form { margin: 9px 0; }
 .server-actions { display: flex; align-items: center; gap: 9px; }
 #server-status { margin: 0; font-size: 13px; color: #85463c; }
@@ -1475,7 +1480,7 @@ body[data-theme="graffiti"] :is(.toolbar, #sidebar, #workbench, dialog, #map-tag
 body[data-theme="graffiti"] :is(.toolbar > .icon-button, #main-menu-trigger, #management-trigger),
 :is(body, #board)[data-theme="graffiti"] :is(
   .menu-items, .management-panel, #selection-choices, #theme-options, #sidebar-body,
-  #workbench-tools, #workbench-panel, dialog, #comment-preview) {
+  #workbench-tools, #workbench-panel, dialog, #comment-preview, :where(#node-footer) .comment-card) {
   background: #fffef9; border: 2px solid var(--ink);
   border-radius: 11px 24px 13px 18px / 18px 9px 21px 10px;
   box-shadow: 2px 3px 0 #37313d;
