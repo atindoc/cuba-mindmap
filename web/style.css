@@ -2025,3 +2025,31 @@ body[data-theme="graffiti"] .atlas-areas button { border-radius: 48% 54% 46% 52%
 .map-node[data-mcp-moving] { outline: 3px solid var(--focus); outline-offset: 5px; }
 
 #sidebar-body .image-results .copy-image { padding: 3px 6px; border: 1px solid currentColor; border-radius: 4px; }
+
+#ask-area, #area-chat, #go-lab {
+  background: var(--sheet, white); color: var(--ink, #161922); border: 1px solid currentColor;
+  box-shadow: 0 5px 25px #13254322; border-radius: 12px; font: 14px/1.5 system-ui;
+}
+#ask-area, #area-chat { position: fixed; z-index: 16; }
+#ask-area { padding: 6px 13px; cursor: pointer; font-weight: 650; }
+#area-chat { max-height: calc(100dvh - 90px); overflow: auto; left: 16px; bottom: 72px; width: min(370px, calc(100vw - 32px)); padding: 14px; }
+#area-chat header, #area-form div, .go-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#area-chat button, .go-actions button, .go-try {
+  cursor: pointer; background: #192638; color: #fff; border: 0; border-radius: 7px;
+  padding: 7px 12px; font: 600 13px/1.4 system-ui;
+}
+#area-chat :is(#area-copy,#area-close), #go-save { color: inherit; background: transparent; }
+#area-chat small, #go-lab small { display: block; margin-top: 8px; opacity: .8; }
+#area-log { max-height: 32dvh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+#area-log p { padding: 9px 11px; background: #8298b514; border-radius: 8px; margin: 6px 0; }
+#area-log .question { background: #d9f4eb; color: #134438; margin-left: 26px; }
+#area-input, #go-source { width: 100%; resize: vertical; padding: 10px; margin: 10px 0; font: inherit; border: 1px solid #8896a8; border-radius: 8px; }
+#go-lab { width: min(760px,94vw); max-height: 92dvh; overflow: auto; padding: 18px; }
+.go-actions { flex-wrap: wrap; }
+#go-source, #go-output { color: #eff6ff; background: #142132; font: 14px/1.55 ui-monospace, monospace; tab-size: 4; user-select: text; }
+#go-source { height: 40dvh; min-height: 100px; }
+#go-output { border-radius: 8px; padding: 14px; margin: 12px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24dvh; overflow: auto; }
+#go-output[data-error] { color: #ffb8ab; }
+.go-try { position: absolute; top: 4px; right: 4px; z-index: 2; padding: 4px 9px; background: #006756; }
+.code-card.collected-photo .go-try { display: none; }
+#code-preview .go-try { top: 8px; right: 14px; }

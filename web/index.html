@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#fdfbf6">
   <title>Cuba</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=e0df32586f10">
+  <link rel="stylesheet" href="./style.css?v=0cace2b66c0a">
   <link rel="stylesheet" href="./theme/scenes.css">
   <script src="./theme/presets.js" defer></script>
   <script src="./theme/custom.js" defer></script>
@@ -14,7 +14,7 @@
   <script src="./theme/cosmos.js" defer></script>
   <script src="./theme/atlas.js" defer></script>
   <script src="./vendor/hls.light.min.js" defer></script>
-  <script src="./app.js?v=78d0dd4ecdf9" defer></script>
+  <script src="./app.js?v=add0a81a18c1" defer></script>
 </head>
 <body>
   <main id="board" class="board" aria-label="Cuba 思维导图" tabindex="0">
@@ -252,6 +252,11 @@
         <p class="mcp-location">勾选后，连接时的手动排版会记入脚本同目录的 <code>cuba-preferences.json</code>。</p>
         <span id="mcp-memory-status" role="status"></span>
       </div>
+      <details>
+        <summary>框选提问、绘图和运行 Go</summary>
+        <p>连接后框选对象或空白处，点「问助手」。先让 Codex「监听 Cuba 选区提问 2 分钟」，或点「复制到 Codex」把指令发到对话里。助手结束监听后不会自动收到新提问。</p>
+        <p>试试「在这里画支付流程，标出支付网关、消息队列和超时分支，再补一个可运行的 Go 示例」。完整 Go 程序可点卡片上的 ▶ Go，在实验窗口修改并运行。</p>
+      </details>
       <details id="mcp-setup">
         <summary>首次配置</summary>
         <p>升级时，用下方文件替换原脚本，再重启助手。</p>
@@ -270,6 +275,23 @@
         <li>如有提示，允许访问本地网络。看到「已连接」即可。</li>
       </ol>
     </section>
+  </dialog>
+  <button type="button" id="ask-area" hidden>问助手</button>
+  <section id="area-chat" hidden aria-label="选区对话">
+    <header><strong id="area-name">选区</strong><button type="button" id="area-close" aria-label="收起对话">×</button></header>
+    <div id="area-log" role="log"></div>
+    <form id="area-form">
+      <textarea id="area-input" rows="2" maxlength="2000" aria-label="询问助手" placeholder="问这里的代码，或让助手补一张流程图…"></textarea>
+      <div><button type="button" id="area-copy">复制到 Codex</button><button type="button" id="area-cancel" hidden>取消提问</button><button id="area-send">发送</button></div>
+    </form>
+    <small id="area-state" role="status"></small>
+  </section>
+  <dialog id="go-lab" aria-labelledby="go-heading">
+    <form method="dialog" class="dialog-heading"><h1 id="go-heading">Go 实验</h1><button class="icon-button" aria-label="关闭" data-icon="close"></button></form>
+    <textarea id="go-source" aria-label="Go 源码" spellcheck="false" wrap="off"></textarea>
+    <div class="go-actions"><label><input type="checkbox" id="go-mark"> 标记为可运行</label><button type="button" id="go-save">保存到卡片</button><button type="button" id="go-run">▶ 发送到 Go Playground 运行</button></div>
+    <small>运行会将上方代码发送至 play.golang.org。请勿提交密钥或私有代码。修改仅在保存后写回画布。</small>
+    <pre id="go-output" aria-live="polite" tabindex="0">等待运行</pre>
   </dialog>
   <div id="mcp-progress" role="status" hidden><span data-icon="tidy"></span><span id="mcp-activity"></span><progress></progress></div>
 </body>
