@@ -400,6 +400,7 @@ function upgradeShortcuts(shortcuts) {
 let workspace = load();
 upgradeShortcuts(workspace.shortcuts ??= {});
 let mcpSession = null;
+let styleTracker = null;
 let mcpMotion = null;
 let mcpProgressTimer;
 let map = workspace.maps.find(item => item.id === workspace.current) ?? workspace.maps[0];
@@ -533,8 +534,8 @@ function persist(record = true) {
   ensureNodeColors();
   const current = projectState();
   if (record && current.maps !== historyBaseline.maps) recordHistory(historyBaseline);
-  if (mcpSession?.connected && map.id === mcpSession.mapId && current.maps !== historyBaseline.maps) {
-    trackMcpStyle(mcpSession, record);
+  if (styleTracker && (styleTracker.map !== map || current.maps !== historyBaseline.maps)) {
+    trackMcpStyle(record);
   }
   historyBaseline = current;
   historyButtons();
@@ -1941,8 +1942,8 @@ const shapePadding = { sector: 2, ellipse: 1.48, diamond: 2, triangle: 2.5, inve
   heart: 1.75, star: 2.9, pentagon: 1.55, hexagon: 1.35, octagon: 1.25,
   parallelogram: 1.35, trapezoid: 1.35, capsule: 1.25 };
 
-function mapAppearance() {
-  return { ...map.appearance, theme: workspace.theme, codeTheme: workspace.codeTheme };
+function mapAppearance(project = map) {
+  return { ...project.appearance, theme: workspace.theme, codeTheme: workspace.codeTheme };
 }
 function selectedTheme() { return themes[workspace.theme]; }
 
@@ -2046,8 +2047,8 @@ function nodeColorIndex(node) {
   return node?.themeColors?.[workspace.theme] ?? node?.color ?? 0;
 }
 
-function nodePaint(node, includeLocalColor = true) {
-  const global = mapAppearance();
+function nodePaint(node, includeLocalColor = true, project = map) {
+  const global = mapAppearance(project);
   const local = node?.appearance ?? {};
   const theme = selectedTheme();
   const scheme = theme ? { ink: theme.ink, brush: theme.fill } : palettes[global.palette] ?? palettes.original;
@@ -15691,15 +15692,16 @@ function normalizeMcpStyle(saved, shapesAllowed, arrowsAllowed) {
   };
 }
 
+function browserPreferences() {
+  try { return JSON.parse(localStorage.getItem(mcpStyleKey)) ?? {}; }
+  catch { return {}; }
+}
+
 function mcpStyle() {
-  let saved;
-  if (mcpRemember.checked) {
-    saved = mcpSession?.style;
-    if (!saved) {
-      try { saved = JSON.parse(localStorage.getItem(mcpStyleKey)); } catch {}
-    }
-  }
-  const style = normalizeMcpStyle({ ...mcpSession?.profile?.mindMap, ...saved }, Object.keys(workbenchShapes), Object.keys(arrowStyles));
+  const local = mcpRemember.checked ? browserPreferences() : {};
+  const saved = mcpRemember.checked ? mcpSession?.style : null;
+  const style = normalizeMcpStyle({ ...mcpSession?.profile?.mindMap, ...local, ...saved,
+    counts: { ...saved?.counts, ...local.counts } }, Object.keys(workbenchShapes), Object.keys(arrowStyles));
   const p = preferredStyle(style);
   style.direction = p.layout?.direction ?? style.direction;
   style.step = p.layout?.gap ?? style.step;
@@ -15713,15 +15715,12 @@ function mcpStyle() {
 
 const mcpMemoryStatus = $('mcp-memory-status');
 function filePreferences(session, op) {
-  const style = op === 'clear' ? undefined : mcpStyle();
+  const style = mcpStyle();
   const revision = session.styleRevision = (session.styleRevision ?? 0) + 1;
-  // Keep writes in order, including a clear immediately after a manual edit.
+  // Serialize writes so a slower response cannot replace newer edits.
   session.sync = (session.sync ?? Promise.resolve()).then(async () => {
-    if (op === 'legacy' && Object.keys(style.counts).length) {
-      mcpMemoryStatus.textContent = '偏好保存在浏览器。请更新连接脚本并重启助手。';
-      return;
-    }
-    if (op === 'load' && (!mcpRemember.checked || session !== mcpSession)) return;
+    if (op === 'legacy' && Object.keys(style.counts).length) return;
+    if (!mcpRemember.checked || session !== mcpSession) return;
     const response = await fetch(session.endpoint, {
       method: 'POST', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
       headers: { Authorization: 'Bearer ' + session.code.slice(0, 32), 'Content-Type': 'application/json' },
@@ -15732,13 +15731,11 @@ function filePreferences(session, op) {
     if (result.proof !== session.code.slice(32) || !Object.hasOwn(result, 'style')) throw Error();
     if (session !== mcpSession || revision !== session.styleRevision) return;
     session.style = result.style;
-    showStyleMemory();
-    if (op === 'legacy') {
-      mcpMemoryStatus.textContent = '已读取旧偏好。新偏好保存在浏览器，请更新连接脚本并重启助手。';
-      return;
+    mcpMemoryStatus.textContent = '';
+    // A connector may already have preferences from before offline learning.
+    if (op === 'load' && JSON.stringify(mcpStyle().counts) !== JSON.stringify(result.style?.counts)) {
+      filePreferences(session, 'save');
     }
-    try { localStorage.removeItem(mcpStyleKey); } catch {}
-    mcpMemoryStatus.textContent = op === 'clear' ? '已清除偏好' : `已同步 · ${Object.keys(result.style.counts ?? {}).length} 项偏好`;
   }).catch(() => {
     if (session !== mcpSession || revision !== session.styleRevision) return;
     mcpMemoryStatus.textContent = '偏好文件同步失败，请检查脚本目录权限和文件格式。';
@@ -15746,14 +15743,19 @@ function filePreferences(session, op) {
   return session.sync;
 }
 
-function syncMcpMemory() {
+function syncMcpMemory(rescan = false) {
   try { mcpRemember.checked = localStorage.getItem(mcpRememberKey) === 'true'; }
   catch { mcpRemember.checked = false; }
+  if (!mcpRemember.checked) styleTracker = null;
+  else if (!styleTracker) {
+    // Scan existing files once, then compare only the active map on each edit.
+    const initial = rescan || !browserPreferences().workspaceLearned;
+    styleTracker = { known: new Set(initial ? [] : workspace.maps) };
+    trackMcpStyle(initial);
+  }
   const session = mcpSession;
-  showStyleMemory();
   if (!session?.connected) return;
   session.snapshot = null;
-  trackMcpStyle(session, false);
   if (!mcpRemember.checked) {
     session.styleRevision = (session.styleRevision ?? 0) + 1;
     session.style = null;
@@ -15762,17 +15764,16 @@ function syncMcpMemory() {
   }
   if (session.richMemory) return filePreferences(session, 'load');
   if (session.fileMemory) return filePreferences(session, 'legacy');
-  mcpMemoryStatus.textContent = '当前仅保存在浏览器。请替换连接脚本并重启助手。';
 }
-syncMcpMemory();
 mcpRemember.onchange = () => {
   mcpMemoryStatus.textContent = '';
   try { localStorage.setItem(mcpRememberKey, String(mcpRemember.checked)); }
   catch { mcpMemoryStatus.textContent = '无法保存设置，请检查浏览器存储权限。'; }
-  syncMcpMemory();
+  syncMcpMemory(mcpRemember.checked);
 };
 window.addEventListener('storage', event => {
   if (!event.key || event.key === mcpRememberKey) syncMcpMemory();
+  if (event.key === mcpStyleKey && styleTracker) syncLearnedStyle();
 });
 
 function preferredStyle(style) {
@@ -15790,39 +15791,6 @@ function preferredStyle(style) {
   return result;
 }
 
-function showStyleMemory() {
-  const panel = $('mcp-learned');
-  panel.hidden = true;
-  if (!mcpRemember.checked || !mcpSession?.connected) return;
-  const style = mcpStyle(), prefs = preferredStyle(style);
-  if (!Object.keys(prefs).length) return;
-  const roles = { root:'中心', branch:'分支', topic:'主题', detail:'细节', trunk:'主干线', twig:'分支线',
-    link:'关联线', box:'文本框', stepBox:'流程框', group:'分组', label:'连线标签', reading:'阅读卡',
-    note:'注释', layout:'布局', arrow:'手绘箭头', pen:'细笔', nib:'钢笔', brush:'画刷', marker:'荧光笔', flat:'油漆刷' };
-  const fields = { color:'颜色', fillColor:'底色', stroke:'边框色', scale:'缩放', size:'字号', width:'宽',
-    height:'高', radius:'圆角', gap:'层间距', sibling:'同级间距', rowGap:'行距', columnGap:'列距', columns:'列数',
-    startAxis:'出线', endAxis:'入线', placement:'补图位置', direction:'方向', rowAlign:'行内对齐', columnAlign:'列内对齐', align:'文字对齐' };
-  const labels = { left:'左', right:'右', center:'居中', start:'起点', end:'末端', down:'向下', balanced:'双侧',
-    horizontal:'水平', vertical:'垂直', above:'上', below:'下', solid:'实线框', dashed:'虚线框', none:'无边框', mono:'等宽', system:'系统字体',
-    handwritten:'手写体', serif:'衬线体' };
-  const rows = [];
-  for (const [role, visual] of Object.entries(prefs)) {
-    const values = [];
-    for (const [field, value] of Object.entries(visual)) {
-      if (field === 'shape') values.push(workbenchShapes[value]);
-      else if (field === 'arrow') values.push(arrowStyles[value].label);
-      else if (field === 'fill') values.push(value ? '填充' : '透明');
-      else if (field === 'bold' || field === 'italic') {
-        if (value) values.push(field === 'bold' ? '粗体' : '斜体');
-      } else if (role === 'branch' && field === 'color') values.push(style.palette.join(' '));
-      else values.push((fields[field] ?? '') + (labels[value] ?? value));
-    }
-    if (values.length) rows.push(roles[role] + ' · ' + values.join('、'));
-  }
-  $('mcp-learned-list').textContent = rows.join('\n');
-  panel.hidden = !rows.length;
-}
-
 function assistantStyle() {
   const { counts, ...style } = mcpStyle();
   return { ...style, defaults: preferredStyle({ counts }) };
@@ -15830,11 +15798,11 @@ function assistantStyle() {
 
 // Count a batch once per field. A large pasted diagram cannot drown out later edits.
 // With 0.65 retention, two consistent edits outweigh even a long-standing choice.
-function updateStyleCounts(counts, observations, demonstrate) {
+function updateStyleCounts(counts, observations) {
   for (const [key, values] of observations) {
     const votes = new Map();
     for (const value of values) votes.set(value, (votes.get(value) ?? 0) + 1);
-    const old = demonstrate ? [] : counts[key] ?? [];
+    const old = counts[key] ?? [];
     const scores = new Map([...votes].map(([v, n]) => [v, n / values.length]));
     for (const [v, score] of old) scores.set(v, (scores.get(v) ?? 0) + Math.min(2.86, score) * .65);
     counts[key] = [...scores].sort((a,b) => b[1] - a[1]).slice(0, key === 'branch.color' ? 8 : 4)
@@ -15876,16 +15844,51 @@ function learnBoxGrid(boxes, touched, observe) {
   }
 }
 
-function trackMcpStyle(session, learn, sample = false, selection = null) {
-  if (!mcpRemember.checked) { delete session.visuals; return; }
-  const before = session.visuals;
-  const now = session.visuals = new Map();
-  const root = map.nodes.find(n => n.main) ?? map.nodes.find(isShapeableNode);
-  const parents = new Map(), byKey = new Map(map.nodes.map(n => [n.id, n]));
-  for (const e of map.edges) {
+function trackMcpStyle(learn) {
+  const observations = new Map();
+  const sameMap = styleTracker.map === map;
+  let scanned = false;
+  for (const project of workspace.maps) {
+    const sample = learn && !styleTracker.known.has(project);
+    if (!sample && project !== map) continue;
+    const before = sameMap && project === map ? styleTracker.visuals : null;
+    const learnChanges = learn && (sample || sameMap) && !isBlankMap(project);
+    const visuals = collectMcpStyle(project, before, learnChanges, observations);
+    if (project === map) styleTracker.visuals = visuals;
+    if (sample) scanned = true;
+  }
+  styleTracker.map = map;
+  styleTracker.known = new Set(workspace.maps);
+  if (!observations.size && !scanned) return;
+  const local = browserPreferences();
+  const counts = normalizeMcpStyle(local, Object.keys(workbenchShapes), Object.keys(arrowStyles)).counts;
+  updateStyleCounts(counts, observations);
+  const clean = normalizeMcpStyle({ counts }, Object.keys(workbenchShapes), Object.keys(arrowStyles));
+  try {
+    localStorage.setItem(mcpStyleKey, JSON.stringify({ counts: clean.counts, workspaceLearned: true }));
+  } catch {
+    mcpMemoryStatus.textContent = '无法保存偏好，请检查浏览器存储空间。';
+    return;
+  }
+  syncLearnedStyle();
+}
+
+function syncLearnedStyle() {
+  if (!mcpSession?.connected) return;
+  mcpSession.snapshot = null;
+  // The pending load merges browser observations before its first write.
+  if (mcpSession.richMemory && mcpSession.style) filePreferences(mcpSession, 'save');
+}
+
+function collectMcpStyle(project, before, learn, observations) {
+  const sample = learn && !before;
+  const now = new Map();
+  const root = project.nodes.find(n => n.main) ?? project.nodes.find(isShapeableNode);
+  const parents = new Map(), byKey = new Map(project.nodes.map(n => [n.id, n]));
+  for (const e of project.edges) {
     if (e.branch || (e.from === root?.id && !parents.has(e.to))) parents.set(e.to, e.from);
   }
-  const observations = new Map(), touched = new Set(), boxes = [];
+  const touched = new Set(), boxes = [];
   function observe(key, value) {
     if (value == null || value === '') return;
     if (!observations.has(key)) observations.set(key, []);
@@ -15894,14 +15897,13 @@ function trackMcpStyle(session, learn, sample = false, selection = null) {
   function record(key, role, fields, node) {
     const old = before?.get(key);
     now.set(key, { role, fields, x: node?.x, y: node?.y });
-    if (!learn || (!sample && old && old.role !== role)) return;
-    if (node && (sample || !old || Math.hypot(node.x - old.x, node.y - old.y) >= 4)) touched.add(key);
+    if (!learn || (old && old.role !== role)) return;
+    if (node && (!old || Math.hypot(node.x - old.x, node.y - old.y) >= 4)) touched.add(key);
     for (const [field, value] of Object.entries(fields)) {
-      if (sample || old?.fields[field] !== value) observe(role + '.' + field, value);
+      if (old?.fields[field] !== value) observe(role + '.' + field, value);
     }
   }
-  for (const n of map.nodes) {
-    if (selection && !selection.has(n.id)) continue;
+  for (const n of project.nodes) {
     const frame = n.frameSize ?? {};
     if (isTextBox(n)) {
       const b = n.content.textBox;
@@ -15916,7 +15918,7 @@ function trackMcpStyle(session, learn, sample = false, selection = null) {
       const a = n.appearance ?? {}, parent = parents.get(n.id);
       const role = n === root ? 'root' : parent === root?.id ? 'branch' :
         !parent || parents.get(parent) === root?.id ? 'topic' : 'detail';
-      const paint = sample ? nodePaint(n) : null;
+      const paint = sample ? nodePaint(n, true, project) : null;
       record(n.id, role, { shape: a.shape ?? paint?.shape, color: cssInk(a.color ?? paint?.brush),
         scale: frame.scale, width: frame.width, height: frame.height, font: a.font }, n);
     } else if (isInkNode(n)) {
@@ -15925,8 +15927,7 @@ function trackMcpStyle(session, learn, sample = false, selection = null) {
     }
   }
   const branches = [], siblings = new Map();
-  for (const e of map.edges) {
-    if (selection && (!selection.has(e.from) || !selection.has(e.to))) continue;
+  for (const e of project.edges) {
     const a = e.appearance ?? {};
     if (e.relation === 'call' || a.failed) continue;
     const from = byKey.get(e.from), to = byKey.get(e.to);
@@ -15972,44 +15973,10 @@ function trackMcpStyle(session, learn, sample = false, selection = null) {
     }
   }
   learnBoxGrid(boxes, touched, observe);
-  if (!observations.size) return;
-  const style = mcpStyle();
-  updateStyleCounts(style.counts, observations, sample);
-  session.style = normalizeMcpStyle(style, Object.keys(workbenchShapes), Object.keys(arrowStyles));
-  session.snapshot = null;
-  showStyleMemory();
-  if (session.richMemory) return filePreferences(session, 'save');
-  try {
-    localStorage.setItem(mcpStyleKey, JSON.stringify(session.style));
-    mcpMemoryStatus.textContent = '已在浏览器学习。更新连接脚本并重启助手后可同步文件。';
-  } catch { mcpMemoryStatus.textContent = '无法保存偏好，请检查浏览器存储空间。'; }
+  return now;
 }
 
-function demonstrateStyle(selectedOnly) {
-  if (!mcpRemember.checked || !mcpSession?.connected) {
-    mcpMemoryStatus.textContent = '请先连接助手并勾选自动学习。';
-    return;
-  }
-  const selection = selectedOnly ? new Set(currentArea().ids) : null;
-  if (selection && !selection.size) { mcpMemoryStatus.textContent = '请先选择要示范的对象。'; return; }
-  if (mcpBlank()) { mcpMemoryStatus.textContent = '当前图为空。'; return; }
-  mcpMemoryStatus.textContent = '未找到可学习的样式。';
-  trackMcpStyle(mcpSession, true, true, selection);
-  trackMcpStyle(mcpSession, false);
-}
-$('mcp-learn').onclick = () => demonstrateStyle(false);
-$('mcp-learn-selected').onclick = () => demonstrateStyle(true);
-$('mcp-forget').onclick = () => {
-  try { localStorage.removeItem(mcpStyleKey); }
-  catch { mcpMemoryStatus.textContent = '无法清除浏览器偏好。'; return; }
-  if (mcpSession) {
-    mcpSession.style = null;
-    showStyleMemory();
-    mcpSession.snapshot = null;
-    if (mcpSession.connected && mcpSession.fileMemory) return filePreferences(mcpSession, 'clear');
-  }
-  mcpMemoryStatus.textContent = '浏览器偏好已清除。要删除文件，请连接新版助手后再点清除。';
-};
+syncMcpMemory();
 
 function mcpBlank() {
   return !map.edges.length && (!map.nodes.length || (map.nodes.length === 1 && map.nodes[0].main &&
@@ -16042,7 +16009,6 @@ function stopMcp(message = '') {
   mcpSession.controller.abort();
   setMcpState();
   mcpSession = null;
-  showStyleMemory();
   $('mcp-prompt').textContent = '';
   $('mcp-start').disabled = true;
   $('mcp-start').textContent = '复制';
