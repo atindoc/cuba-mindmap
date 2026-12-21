@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#fdfbf6">
   <title>Cuba</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=e5ba06787749">
+  <link rel="stylesheet" href="./style.css?v=f0a805d50549">
   <link rel="stylesheet" href="./theme/scenes.css">
   <script src="./theme/presets.js" defer></script>
   <script src="./theme/custom.js" defer></script>
@@ -14,7 +14,7 @@
   <script src="./theme/cosmos.js" defer></script>
   <script src="./theme/atlas.js" defer></script>
   <script src="./vendor/hls.light.min.js" defer></script>
-  <script src="./app.js?v=d793b3c8dc65" defer></script>
+  <script src="./app.js?v=7215eb2e2a48" defer></script>
 </head>
 <body>
   <main id="board" class="board" aria-label="Cuba 思维导图" tabindex="0">
@@ -265,7 +265,7 @@
       <details>
         <summary>框选提问、绘图和运行代码</summary>
         <p>连接后框选对象或空白处，点「问助手」。先让 Codex「监听 Cuba 选区提问 2 分钟」，或点「复制到 Codex」把指令发到对话里。助手结束监听后不会自动收到新提问。</p>
-        <p>试试「在这里画支付流程，标出支付网关、消息队列和超时分支，再补一个可运行的 Go 示例」。流程图会参考选区和当前连接器的绘图偏好。只有助手标记为可运行的示例才会显示 ▶ 按钮。</p>
+        <p>试试「在这里画支付流程，标出支付网关、消息队列和超时分支，再补一个可运行的 Go 示例」。流程图会参考选区和当前连接器的绘图偏好。只有助手标记为可运行的示例才会显示 ▶。点击后立即运行，右侧显示结果。HTML 在本页预览，其他语言会把代码和适用的输入发送到 Go Playground 或 Wandbox。</p>
       </details>
       <details id="mcp-setup">
         <summary>首次配置</summary>
@@ -299,16 +299,21 @@
   <dialog id="go-lab" aria-labelledby="go-heading">
     <form method="dialog" class="dialog-heading"><h1 id="go-heading">代码实验</h1><button class="icon-button" aria-label="关闭" data-icon="close"></button></form>
     <p id="lab-goal"></p>
-    <label class="lab-picker">运行语言 <select id="lab-language"></select></label>
-    <textarea id="go-source" aria-label="程序源码" spellcheck="false" wrap="off"></textarea>
-    <details id="lab-input"><summary>标准输入 · stdin</summary><textarea id="lab-stdin" rows="2" aria-label="标准输入" spellcheck="false" placeholder="例如每行输入一个数字"></textarea></details>
-    <p id="lab-challenge"></p>
-    <div class="go-actions"><button type="button" id="lab-restore">还原卡片</button><button type="button" id="go-save">保存到卡片</button><button type="button" id="go-run">▶ 运行</button></div>
-    <small id="lab-notice"></small>
-    <div class="lab-results">
-      <div id="lab-expected" hidden>示例预期输出<pre></pre></div>
-      <div>实际输出<pre id="go-output" aria-live="polite" tabindex="0">等待运行</pre></div>
+    <div class="lab-split">
+      <section>
+        <div class="lab-bar"><select id="lab-language" aria-label="运行语言"></select><button type="button" id="go-run">▶ 运行</button></div>
+        <textarea id="go-source" aria-label="程序源码" spellcheck="false" wrap="off"></textarea>
+        <details id="lab-input"><summary>标准输入 · stdin</summary><textarea id="lab-stdin" rows="2" aria-label="标准输入" spellcheck="false" placeholder="例如每行输入一个数字"></textarea></details>
+      </section>
+      <section>
+        <div class="lab-bar">运行结果</div>
+        <pre id="go-output" aria-live="polite" tabindex="0">等待运行</pre>
+        <iframe id="lab-preview" title="HTML 预览" sandbox="" referrerpolicy="no-referrer" hidden></iframe>
+        <details id="lab-expected" hidden><summary>示例预期输出</summary><pre></pre></details>
+      </section>
     </div>
+    <p id="lab-challenge"></p>
+    <div class="go-actions"><button type="button" id="lab-restore">还原卡片</button><button type="button" id="go-save">保存到卡片</button><small id="lab-notice"></small></div>
   </dialog>
   <div id="mcp-progress" role="status" hidden><span data-icon="tidy"></span><span id="mcp-activity"></span><progress></progress></div>
 </body>

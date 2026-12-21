@@ -12214,7 +12214,7 @@ codePreviewReader.addEventListener('keydown', event => {
 const labLanguages = [
   'Python','Java','C','C++','Go','JavaScript','TypeScript','Rust','C#','SQL','Bash script',
   'Ruby','PHP','Swift','Lua','R','D','Crystal','Elixir','Erlang','Groovy','Haskell','Julia',
-  'Lazy K','Lisp','Nim','OCaml','Pascal','Perl','Pony','Scala','Vim script','Zig','CPP','OpenSSL',
+  'Lazy K','Lisp','Nim','OCaml','Pascal','Perl','Pony','Scala','Vim script','Zig','CPP','OpenSSL','HTML',
 ];
 const labAliases = new Map(Object.entries({
   py:'Python',python3:'Python',js:'JavaScript',node:'JavaScript',nodejs:'JavaScript',ts:'TypeScript',
@@ -12283,21 +12283,24 @@ function labButton(parent, node) {
     button = document.createElement('button');
     button.type = 'button';
     button.className = 'go-try';
-    button.title = '选择语言、编辑和运行代码';
     button.onpointerdown = button.ondblclick = event => event.stopPropagation();
     parent.append(button);
   }
-  const label = '▶ ' + labLanguage(node.content.code);
+  const language = labLanguage(node.content.code);
+  const label = '▶';
+  button.title = language === 'HTML' ? '在本页预览 HTML' :
+    language === 'Go' ? '发送代码到 Go Playground 运行' : '发送代码和输入到 Wandbox 运行 ' + language;
+  button.setAttribute('aria-label', button.title);
   if (button.textContent !== label) button.textContent = label;
   button.onclick = event => {
     event.stopPropagation();
     if (edit) finishEdit();
-    openCodeLab(node.id);
+    openCodeLab(node.id, event);
   };
 }
 
 installCodeIndent($('go-source'), () => $('go-source').dispatchEvent(new Event('input')));
-function openCodeLab(id) {
+function openCodeLab(id, launch) {
   const node = byId(id);
   if (!runnableCode(node)) return;
   const lab = $('go-lab'), source = $('go-source'), output = $('go-output'), run = $('go-run');
@@ -12305,7 +12308,8 @@ function openCodeLab(id) {
   let controller;
   picker.replaceChildren(new Option('选择语言',''), ...labLanguages.map(l => new Option(l,l)));
   const demo = mcpDemo(node.content.code.demo) ?? {};
-  const expected = $('lab-expected');
+  const expected = $('lab-expected'), preview = $('lab-preview');
+  expected.open = false;
   $('lab-goal').textContent = demo.goal || '';
   $('lab-challenge').textContent = demo.challenge ? '试一试 · ' + demo.challenge : '';
   expected.hidden = !demo.expected;
@@ -12314,12 +12318,16 @@ function openCodeLab(id) {
     controller?.abort();
     controller = null;
     const go = picker.value === 'Go';
-    const service = go ? 'Go Playground' : 'Wandbox';
-    $('lab-input').hidden = go;
+    const html = picker.value === 'HTML';
+    $('lab-input').hidden = go || html;
+    preview.hidden = true;
+    preview.removeAttribute('srcdoc');
+    output.hidden = false;
     $('lab-notice').textContent = !picker.value ? '选择运行语言。未保存的修改只影响本次实验。' :
+      html ? '在本页预览静态 HTML、CSS 和 SVG，不加载外部资源或运行脚本。' :
       '运行会将代码' + (go ? '发送至 play.golang.org' : '和标准输入发送至 wandbox.org') +
       '。请勿提交密钥或私有代码。' + (picker.value === 'Java' ? ' Java 单文件入口可用 public class prog。' : '');
-    run.textContent = picker.value ? '▶ 发送到 ' + service + ' 运行' : '▶ 运行';
+    run.textContent = html ? '▶ 预览' : '▶ 运行';
     run.disabled = !picker.value;
     output.textContent = message;
     output.removeAttribute('data-error');
@@ -12327,7 +12335,6 @@ function openCodeLab(id) {
   const restore = () => {
     picker.value = labLanguage(node.content.code);
     source.value = codeText(node);
-    source.rows = clamp(source.value.split("\n").length + 1, 5, 16);
     stdin.value = demo.stdin ?? '';
     $('lab-input').open = Boolean(stdin.value);
     reset();
@@ -12349,10 +12356,16 @@ function openCodeLab(id) {
     render();
     lab.close();
   };
-  run.onclick = async event => {
+  async function execute(event) {
     if (!event.isTrusted || !picker.value) return;
     if (controller) return reset('已停止等待');
     if (!source.value.trim()) return reset('请填写程序');
+    if (picker.value === 'HTML') {
+      output.hidden = true;
+      preview.hidden = false;
+      preview.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">` + source.value;
+      return;
+    }
     const task = controller = new AbortController();
     run.textContent = '停止等待';
     output.textContent = '正在编译和运行…';
@@ -12368,8 +12381,10 @@ function openCodeLab(id) {
       reset(error.name === 'TimeoutError' ? '等待超时，请重试。' : '运行服务暂不可用，请检查网络后重试。');
       output.toggleAttribute('data-error', true);
     }
-  };
+  }
+  run.onclick = execute;
   lab.showModal();
+  if (launch?.isTrusted) execute(launch);
 }
 
 function renderCodeCard(item) {
@@ -13975,7 +13990,7 @@ async function cubaMcpServer(origin, scriptUrl) {
   const file = new URL('./' + key + '-preferences.json', scriptUrl);
   const { memory, ...profile } = cubaStyle();
   const personal = memory.length ? 'Cuba 个人绘图偏好，仅用于画布创作，本次用户要求优先。\n' + memory.join('\n') : '';
-  const teaching = 'Cuba 可以创建可运行的代码演示。讲解算法、语言特性或排查问题时，如果动手实验更直观，可用 add_to_selection、build_knowledge 的 lesson 或 edit_canvas 的 code 新建独立示例。设置 language 和 runnable=true，提供完整单文件程序。用 demo.goal 说明观察目标，demo.stdin 预填输入，demo.expected 给出原例的确定输出，demo.challenge 建议改一个值再观察。Go 不支持 stdin，直接在源码里设置可修改的变量。Java 使用 public class prog。依赖服务的例子用本地数据模拟并说明。普通摘录和用户原有代码保持只读展示，不主动标记。不要代用户运行或发送代码。';
+  const teaching = 'Cuba 可以创建可运行的代码演示。讲解算法、语言特性或排查问题时，如果动手实验更直观，可用 add_to_selection、build_knowledge 的 lesson 或 edit_canvas 的 code 新建独立示例。设置 language 和 runnable=true，提供完整单文件程序。用 demo.goal 说明观察目标，demo.stdin 预填输入，demo.expected 给出原例的确定输出，demo.challenge 建议改一个值再观察。用户点 ▶ 即可在左边改源码、右边看结果。图形演示可用 language=HTML，在页面内预览静态 HTML、内联 CSS 和 SVG，不能依赖外部资源或脚本。Go 不支持 stdin，直接在源码里设置可修改的变量。Java 使用 public class prog。依赖服务的例子用本地数据模拟并说明。普通摘录和用户原有代码保持只读展示，不主动标记。不要代用户运行或发送代码。';
   const instructions = [personal, teaching].filter(Boolean).join('\n');
   function preferences({ op, style }) {
     const stat = fs.lstatSync(file, { throwIfNoEntry: false });

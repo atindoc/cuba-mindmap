@@ -2055,31 +2055,39 @@ body[data-theme="graffiti"] .atlas-areas button { border-radius: 48% 54% 46% 52%
 #area-log { max-height: 32dvh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 #area-log p { padding: 9px 11px; background: #8298b514; border-radius: 8px; margin: 6px 0; }
 #area-log .question { background: #d9f4eb; color: #134438; margin-left: 26px; }
-#area-input, #go-source { width: 100%; resize: vertical; padding: 10px; margin: 10px 0; font: inherit; border: 1px solid #8896a8; border-radius: 8px; }
-#go-lab { width: min(760px,94vw); max-height: 92dvh; overflow: auto; padding: 18px; }
+#area-input { width: 100%; resize: vertical; padding: 10px; margin: 10px 0; font: inherit; border: 1px solid #8896a8; border-radius: 8px; }
+#go-lab { width: min(1120px,94vw); max-height: 92dvh; overflow: auto; padding: 18px; }
 .go-actions { flex-wrap: wrap; }
 #lab-restore { background: transparent; color: inherit; }
 #go-save { margin-right: auto; }
 #lab-goal, #lab-challenge { margin: 8px 0; line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
 #lab-goal:empty, #lab-challenge:empty { display: none; }
 #lab-challenge { border-left: 3px solid #159c82; padding-left: 10px; }
-.lab-results { display: flex; gap: 12px; margin-top: 14px; font-size: 14px; flex-wrap: wrap; }
-.lab-results > div { flex: 1 1 240px; min-width: 0; }
-#lab-expected pre { font: 14px/1.55 ui-monospace, monospace; user-select: text; background: #8298b51c; }
-#go-source, #go-output { color: #eff6ff; background: #142132; font: 14px/1.55 ui-monospace, monospace; tab-size: 4; user-select: text; }
-#go-source { height: 40dvh; min-height: 100px; }
-#go-output, #lab-expected pre { border-radius: 8px; padding: 14px; margin: 12px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24dvh; overflow: auto; }
-#go-output[data-error] { color: #ffb8ab; }
+.lab-split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; margin: 14px 0; }
+.lab-bar { display: flex; align-items: center; justify-content: space-between; height: 38px; gap: 8px; margin-bottom: 8px; font-weight: 600; }
+#go-lab #go-run { background: #006756; color: white; border-radius: 8px; cursor: pointer; white-space: nowrap; padding: 7px 14px; font: 600 14px system-ui; border: none; }
+#go-lab :is(#go-source, #go-output, #lab-preview) {
+  box-sizing: border-box; width: 100%; height: clamp(200px, 43dvh, 560px); margin: 0; border-radius: 10px;
+  padding: 14px; overflow: auto; font: 15px/1.6 ui-monospace, monospace; tab-size: 4; user-select: text;
+}
+#go-lab #go-source { background: #142132; color: #eff6ff; border: 0; resize: none; }
+#go-output { white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #8298b555; background: #8298b510; }
+#go-lab #lab-preview { background: white; border: 1px solid #8298b555; padding: 0; }
+#go-output[data-error] { border-color: #e36b55; background: #e36b5514; }
+#lab-expected pre { font: 14px/1.55 ui-monospace, monospace; user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; }
+#go-lab details { margin: 8px 0 0; }
+#go-lab summary { cursor: pointer; }
+#go-lab #lab-notice { margin: 0; }
+@media (max-width: 720px) {
+  .lab-split { grid-template-columns: minmax(0,1fr); gap: 6px; }
+  #go-lab :is(#go-source, #go-output, #lab-preview) { height: 23dvh; }
+}
 .go-try { position: absolute; top: 4px; right: 4px; z-index: 2; padding: 4px 9px; background: #006756; }
 .code-card.collected-photo .go-try { display: none; }
 #code-preview .go-try { top: 8px; right: 14px; }
-#go-lab .lab-picker { white-space: nowrap; display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 #lab-language { min-width: 0; }
 #lab-language, #lab-stdin { padding: 6px 9px; color: inherit; background: transparent; border: 1px solid #8896a8; border-radius: 6px; }
-#lab-input { margin-bottom: 12px; }
-#lab-input summary { cursor: pointer; }
 #lab-stdin { margin-top: 5px; width: 100%; resize: vertical; font: 14px/1.45 monospace; }
-#go-lab #go-source { height: auto; max-height: 33dvh; }
 #go-run:disabled { opacity: .55; cursor: default; }
 
 /* Quiet flowchart frames remain ordinary editable text boxes. */
