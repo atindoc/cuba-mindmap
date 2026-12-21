@@ -4506,11 +4506,10 @@ function measureTextBox(node, text) {
   // A click creates point text. Only a horizontal resize gives it a wrap width.
   const width = Number.isFinite(node.frameSize?.width) ? Math.max(80, node.frameSize.width) : null;
   const limit = node.arrowLabel ? labelWidths.get(node) : undefined;
-  const lines = width && !node.arrowLabel && options.border !== false && options.align === 'center' &&
-    !options.parts && text.trim() ? text.split('\n', 4).length : 0;
+  const centered = Boolean(width && !node.arrowLabel && options.align === 'center');
   const frameHeight = node.frameSize?.height || 0;
   let cached = boxSizes.get(node);
-  if (!cached || cached.lines !== lines || cached.frameHeight !== frameHeight ||
+  if (!cached || cached.centered !== centered || cached.frameHeight !== frameHeight ||
       cached.limit !== limit || cached.font !== font || cached.width !== width || cached.text !== text || cached.parts !== options.parts) {
     boxProbe.style.font = font;
     boxProbe.style.width = width ? width - 32 + 'px' : 'max-content';
@@ -4523,29 +4522,35 @@ function measureTextBox(node, text) {
     boxProbe.style.width = textWidth + 'px';
     const textHeight = Math.max(size * 1.5, Math.ceil(boxProbe.getBoundingClientRect().height));
     const height = Math.max(frameHeight, textHeight + 28);
-    cached = { limit, width, font, text, textWidth, parts: options.parts, lines, frameHeight,
+    cached = { limit, width, font, text, textWidth, parts: options.parts, centered, frameHeight,
       height, textHeight, displayFont: font };
-    // Reclaim padding and leading for short titles without moving the frame or adding wraps.
-    if (lines && lines <= 3) {
-      boxProbe.style.width = 'max-content';
-      const natural = boxProbe.getBoundingClientRect();
-      const fitted = Math.floor(Math.min(72, size * 1.4, size * (textWidth - 2) / natural.width,
-        (height - 16) / (lines * 1.25)));
-      if (fitted > size) {
-        boxProbe.style.width = textWidth + 'px';
+    // Measure visual lines so automatic wraps and explicit breaks fit the same way.
+    const lines = Math.round(textHeight / (size * 1.5));
+    cached.centeredTitle = Boolean(centered && lines <= 3 && text.trim() && !boxProbe.querySelector('ul, ol'));
+    if (cached.centeredTitle) {
+      let low = Math.floor(size) + 1;
+      let high = Math.floor(Math.min(72, size * 1.4, (height - 16) / (lines * 1.25)));
+      // Reject a larger font if it only fits by breaking a word.
+      boxProbe.style.width = textWidth - 1 + 'px'; // Leave room for scrollWidth rounding.
+      boxProbe.style.overflowWrap = 'normal';
+      while (low <= high) {
+        const fitted = Math.floor((low + high) / 2);
         boxProbe.style.font = weight + fitted + 'px/1.25 ' + family;
         const measured = Math.ceil(boxProbe.getBoundingClientRect().height);
-        if (measured <= height - 16 && measured <= Math.ceil(lines * fitted * 1.25)) {
+        if (boxProbe.scrollWidth <= boxProbe.clientWidth && measured <= height - 16 &&
+            measured <= Math.ceil(lines * fitted * 1.25)) {
           cached.displayFont = boxProbe.style.font;
           cached.textHeight = measured;
-        }
+          low = fitted + 1;
+        } else high = fitted - 1;
       }
+      boxProbe.style.overflowWrap = '';
     }
     boxSizes.set(node, cached);
   }
   const { textWidth, textHeight, height, displayFont } = cached;
   return { width: textWidth + 32, height, textWidth, textHeight, font: displayFont,
-    fittedTitle: displayFont !== font, multiline: textHeight > size * 2 };
+    centeredTitle: cached.centeredTitle, multiline: textHeight > size * 2 };
 }
 
 const boxBorders = {
@@ -4568,8 +4573,8 @@ function boxFilled(options) {
 function styleTextBox(element, node, size) {
   const options = textOptions(node);
   element.style.font = size.font;
-  element.style.paddingBlock = size.fittedTitle ? '5px' : '';
-  element.style.alignItems = size.fittedTitle ? 'center' : '';
+  element.style.paddingBlock = size.centeredTitle ? '5px' : '';
+  element.style.alignItems = size.centeredTitle ? 'center' : '';
   element.style.textAlign = options.align || 'left';
   element.style.setProperty('--box-lines', size.textHeight + 'px');
   const brutalist = selectedTheme() === themes.brutalist;
