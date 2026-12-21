@@ -14028,7 +14028,11 @@ async function cubaMcpServer(origin, scriptUrl) {
   const scriptName = new URL(scriptUrl).pathname.split('/').pop();
   const key = /^[a-zA-Z0-9_-]+\.mjs$/.test(scriptName) && scriptName !== 'cuba-mcp.mjs' ? scriptName.slice(0, -4) : 'cuba';
   const folder = new URL('./styles', scriptUrl);
-  const source = 'styles/' + key + '.json';
+  const nested = 'styles/' + key + '.json';
+  // Existing installations keep their styles folder. Also accept the two downloads side by side.
+  const adjacent = key + '.json';
+  const source = !fs.existsSync(new URL(nested, scriptUrl)) && fs.existsSync(new URL(adjacent, scriptUrl))
+    ? adjacent : nested;
   const file = new URL(source, scriptUrl);
   const legacy = new URL('./' + key + '-preferences.json', scriptUrl);
   const { memory = [], ...profile } = cubaStyle();
@@ -14046,8 +14050,10 @@ async function cubaMcpServer(origin, scriptUrl) {
   }
   function preferences({ op, style }) {
     if (!['load','save','clear'].includes(op)) throw Error('Invalid preference operation');
-    fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
-    if (!fs.lstatSync(folder).isDirectory()) throw Error('Invalid styles directory');
+    if (source === nested) {
+      fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+      if (!fs.lstatSync(folder).isDirectory()) throw Error('Invalid styles directory');
+    }
     const current = readPreferences(file);
     const saved = current ?? readPreferences(legacy);
     // Preserve existing personal guidance locally. The page cannot change it.
@@ -14061,7 +14067,7 @@ async function cubaMcpServer(origin, scriptUrl) {
     const clean = normalizeMcpStyle(style, shape.enum, arrow.enum);
     const content = JSON.stringify({ version: 3, personal, defaults: preferredStyle(clean), style: clean }, null, 2) + '\n';
     if (Buffer.byteLength(content) > 65536) throw Error('Preferences too large');
-    const temp = new URL('./styles/.cuba-' + randomUUID() + '.tmp', scriptUrl);
+    const temp = new URL('./.cuba-' + randomUUID() + '.tmp', file);
     fs.writeFileSync(temp, content, { flag: 'wx', mode: 0o600 });
     try { fs.renameSync(temp, file); }
     catch (error) { fs.unlinkSync(temp); throw error; }
@@ -14115,7 +14121,10 @@ async function cubaMcpServer(origin, scriptUrl) {
         lastSeen = Date.now();
         if (reply.preferences) {
           // A preference update must never consume a queued canvas request.
-          return res.end(JSON.stringify({ proof: code.slice(32), style: preferences(reply.preferences) }));
+          const style = preferences(reply.preferences);
+          // Keep user choices separate from learning statistics and notes local to the assistant.
+          const overrides = normalizeMcpStyle(null, shape.enum, arrow.enum, personal).counts;
+          return res.end(JSON.stringify({ proof: code.slice(32), style, overrides }));
         }
         if (job && reply.id === job.id) finish(reply);
         const request = job && !job.sent ? job.request : null;
@@ -14159,7 +14168,10 @@ async function cubaMcpServer(origin, scriptUrl) {
       } finally { await handle.close(); }
     }
     if (pairing !== secret || job) throw Error('Pairing changed or another request is active');
-    const activeProfile = personal.name ? { ...profile, name: personal.name, fallback: personal.fallback } : profile;
+    const activeProfile = { ...profile };
+    for (const key of Object.keys(profile)) {
+      if (Object.hasOwn(personal, key)) activeProfile[key] = personal[key];
+    }
     return new Promise(resolve => {
       const id = ++sequence;
       const timer = setTimeout(() => finish({ error: 'No reply. Check the tab and read again before retrying.' }), 15000);
@@ -14174,7 +14186,7 @@ async function cubaMcpServer(origin, scriptUrl) {
     if (msg?.id == null) return;
     const send = fields => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, ...fields }) + '\n');
     if (msg.method === 'initialize') return send({ result: {
-      protocolVersion: msg.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'cuba', version: '6.2.0' },
+      protocolVersion: msg.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'cuba', version: '6.3.0' },
       instructions,
     } });
     if (msg.method === 'ping') return send({ result: {} });
@@ -14187,6 +14199,22 @@ async function cubaMcpServer(origin, scriptUrl) {
     send({ result: { isError: Boolean(error), content: [{ type: 'text', text: error || JSON.stringify(data) }] } });
   });
 }
+
+$('mcp-download-style').onclick = () => {
+  // Public template only. Never export browser observations or connected users' notes.
+  const personal = {
+    name: '我的绘图风格', memory: [],
+    root: { color: null, shape: null, font: null },
+    branch: { color: null, shape: null, scale: null },
+    topic: { color: null, shape: null },
+    trunk: { color: null, arrow: null, width: null },
+    layout: { direction: null, gap: null, sibling: null },
+    box: { size: null, radius: null, align: null, border: null },
+    fallback: 'theme', fontSize: 20, outline: '#66768b', paper: '#fffefa',
+  };
+  const json = JSON.stringify({ version: 3, personal, style: { counts: {} } }, null, 2) + '\n';
+  downloadFile(new Blob([json], { type: 'application/json' }), 'cuba.json');
+};
 
 $('mcp-download').onclick = () => {
   const source = cubaStyle.toString() + '\n\n' + normalizeMcpStyle.toString() + '\n\n' + preferredStyle.toString() + '\n;(' + cubaMcpServer.toString() + ')(' + JSON.stringify(location.origin) + ', import.meta.url);';
@@ -15181,7 +15209,7 @@ function answerArea(session, args) {
 }
 
 function cubaStyle() {
-  // 未学到的样式沿用默认值。用户偏好保存在脚本旁的 styles 文件夹。
+  // 未学到的样式沿用默认值。个人风格由连接器从 JSON 读取。
   return {
     name: 'Cuba',
     // 没有可参考的节点时，auto 可回退到 theme、minimal 或 icons
@@ -15690,7 +15718,7 @@ const mcpStyleKey = 'cuba.layout.preferences.v1';
 const mcpRememberKey = 'cuba.layout.remember.v1';
 const mcpRemember = $('mcp-remember');
 // Shared by the page and downloaded script. Never persist text, IDs or raw coordinates.
-function normalizeMcpStyle(saved, shapesAllowed, arrowsAllowed) {
+function normalizeMcpStyle(saved, shapesAllowed, arrowsAllowed, personal) {
   const { direction, rootColor, palette, shapes, arrow, branchScale, step } = saved ?? {};
   const color = value => typeof value === 'string' && /^#[a-f0-9]{6}$/i.test(value);
   const range = (lo, hi) => v => Number.isFinite(v) && v >= lo && v <= hi;
@@ -15716,6 +15744,11 @@ function normalizeMcpStyle(saved, shapesAllowed, arrowsAllowed) {
   for (const [role, fields] of Object.entries(rules)) {
     for (const [field, valid] of Object.entries(fields)) {
       const key = role + '.' + field, rows = saved?.counts?.[key];
+      const choice = personal?.[role]?.[field];
+      if (choice != null && valid(choice)) {
+        counts[key] = [[choice, 1]];
+        continue;
+      }
       if (!Array.isArray(rows)) continue;
       const limit = key === 'branch.color' ? 8 : 4;
       const clean = rows.slice(0, limit).filter(r => Array.isArray(r) && valid(r[0]) && range(.01, 100)(r[1]))
@@ -15740,11 +15773,12 @@ function browserPreferences() {
   catch { return {}; }
 }
 
-function mcpStyle() {
+function mcpStyle(applyPersonal = true) {
   const local = mcpRemember.checked ? browserPreferences() : {};
   const saved = mcpRemember.checked ? mcpSession?.style : null;
+  const overrides = applyPersonal && mcpRemember.checked ? mcpSession?.overrides : null;
   const style = normalizeMcpStyle({ ...mcpSession?.profile?.mindMap, ...local, ...saved,
-    counts: { ...saved?.counts, ...local.counts } }, Object.keys(workbenchShapes), Object.keys(arrowStyles));
+    counts: { ...saved?.counts, ...local.counts, ...overrides } }, Object.keys(workbenchShapes), Object.keys(arrowStyles));
   const p = preferredStyle(style);
   style.direction = p.layout?.direction ?? style.direction;
   style.step = p.layout?.gap ?? style.step;
@@ -15758,7 +15792,8 @@ function mcpStyle() {
 
 const mcpMemoryStatus = $('mcp-memory-status');
 function filePreferences(session, op) {
-  const style = mcpStyle();
+  // A manual choice must not become a permanent vote when it is later reset to null.
+  const style = mcpStyle(false);
   const revision = session.styleRevision = (session.styleRevision ?? 0) + 1;
   // Serialize writes so a slower response cannot replace newer edits.
   session.sync = (session.sync ?? Promise.resolve()).then(async () => {
@@ -15774,14 +15809,15 @@ function filePreferences(session, op) {
     if (result.proof !== session.code.slice(32) || !Object.hasOwn(result, 'style')) throw Error();
     if (session !== mcpSession || revision !== session.styleRevision) return;
     session.style = result.style;
+    session.overrides = result.overrides;
     mcpMemoryStatus.textContent = '';
     // A connector may already have preferences from before offline learning.
-    if (op === 'load' && JSON.stringify(mcpStyle().counts) !== JSON.stringify(result.style?.counts)) {
+    if (op === 'load' && JSON.stringify(mcpStyle(false).counts) !== JSON.stringify(result.style?.counts)) {
       filePreferences(session, 'save');
     }
   }).catch(() => {
     if (session !== mcpSession || revision !== session.styleRevision) return;
-    mcpMemoryStatus.textContent = '偏好同步失败，请检查 styles 文件夹的写入权限和文件格式。';
+    mcpMemoryStatus.textContent = '偏好同步失败，请检查 JSON 格式和所在目录的写入权限。';
   });
   return session.sync;
 }
@@ -15801,7 +15837,7 @@ function syncMcpMemory(rescan = false) {
   session.snapshot = null;
   if (!mcpRemember.checked) {
     session.styleRevision = (session.styleRevision ?? 0) + 1;
-    session.style = null;
+    session.style = session.overrides = null;
     mcpMemoryStatus.textContent = '';
     return;
   }
