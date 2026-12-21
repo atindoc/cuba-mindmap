@@ -762,7 +762,7 @@ body { --sidebar-width: min(456px, calc(100vw - 82px)); }
   src: local("Geneva"), local("Helvetica Neue"), local("Arial"), local("Liberation Sans"),
        local("Roboto"), local("Noto Sans"), local("DejaVu Sans");
   unicode-range: U+0041-005A, U+0061-007A;
-  size-adjust: 103%;
+  size-adjust: 106%;
 }
 #board #node-footer > :is(.comment-card, #comment-preview), #atlas .comment-card {
   font-family: "Comment Latin", var(--theme-font, system-ui, sans-serif);
@@ -770,7 +770,7 @@ body { --sidebar-width: min(456px, calc(100vw - 82px)); }
 
 .comment-card, #comment-preview {
   position: absolute; z-index: 35; transform: translateX(-50%); color: var(--canvas-tool);
-  background: var(--canvas-paper); font: 14px/1.55 system-ui, sans-serif;
+  background: var(--canvas-paper); font: 15px/1.55 system-ui, sans-serif;
 }
 #comment-preview, .comment-card {
   pointer-events: auto; width: var(--comment-width); padding: 8px; text-align: left;
