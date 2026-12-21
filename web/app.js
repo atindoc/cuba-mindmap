@@ -4874,6 +4874,9 @@ function editTextBox(node, freshBox = false, pointer = null, originalLeg = node.
   // Pointer clicks already handle zoom, including the Alt-click opt-out.
   if (!pointer) focusForReading(item);
   const input = createBoxEditor(node);
+  // An empty editable can paint its caret at the left edge until it has a line box.
+  const emptyLabel = node.arrowLabel && !input.hasChildNodes();
+  if (emptyLabel) input.append(document.createElement('br'));
   edit = { id: node.id, type: 'box', text: node.content.note, input, inline: true, freshBox,
     options: { ...node.content.textBox }, originalLeg, originalX: node.x, originalY: node.y,
     left: node.x - item.width / 2, top: node.y - item.height / 2 };
@@ -4887,7 +4890,8 @@ function editTextBox(node, freshBox = false, pointer = null, originalLeg = node.
   });
   input.focus({ preventScroll: true });
   const caret = pointer && textCaretAt(input, pointer.clientX, pointer.clientY);
-  if (caret) window.getSelection().collapse(caret.node, caret.offset);
+  if (emptyLabel) window.getSelection().collapse(input, 0);
+  else if (caret) window.getSelection().collapse(caret.node, caret.offset);
   else selectBoxText(input, pointer ? pointer.clientY >= input.getBoundingClientRect().top : undefined);
   draw();
 }
