@@ -786,17 +786,17 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
   const shape = nodePaint(node).shape;
   let manualWidth = Number.isFinite(node.frameSize?.width) ? clamp(node.frameSize.width, 80, 2400) : 0;
   // Older sectors inherited a sibling height that was never used for drawing.
-  const useHeight = shape !== 'sector' || node.frameSize?.sectorResized;
+  const resized = node.frameSize?.resizedShape === shape ||
+    (!node.frameSize?.resizedShape && shape === 'sector' && node.frameSize?.sectorResized);
+  const useHeight = shape !== 'sector' || resized;
   const manualHeight = useHeight && Number.isFinite(node.frameSize?.height) ? clamp(node.frameSize.height, 36, 2400) : 0;
   const minWidth = node.frameSize?.minWidth ?? (usesRootStyle(node) ? 184 : 84);
   const minHeight = node.frameSize?.minHeight ?? (usesRootStyle(node) ? 104 : 45);
-  // Explicit shape changes keep the original rectangular layout. Only the label
-  // fits the new contour; increasing the row height would cover adjacent cards.
   const fitShape = isShapeableNode(node) && node.appearance?.shape === shape && Object.hasOwn(shapePadding, shape);
   const factor = fitShape ? 1 : shapePadding[shape] ?? 1;
   const font = nodeFont(node);
   const fixedWidth = Boolean(node.frameSize?.fixedWidth && value === node.title);
-  const key = [mapAppearance().theme, usesRootStyle(node), shape, fitShape, Boolean(node.draft), fixedWidth, manualWidth, manualHeight, minWidth, minHeight, scale, font, value].join('\0');
+  const key = [mapAppearance().theme, usesRootStyle(node), shape, fitShape, resized, Boolean(node.draft), fixedWidth, manualWidth, manualHeight, minWidth, minHeight, scale, font, value].join('\0');
   const saved = labelSizes.get(node);
   if (saved?.key === key) return saved.size;
   const mapEllipse = node.mapLabel && shape === 'ellipse';
@@ -805,9 +805,13 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
   setNodeFont(labelProbe, font);
   // A zero-width space also measures the empty final line while typing.
   labelProbe.textContent = !value || value.endsWith('\n') ? value + '\u200b' : value;
-  // Rectangles of the same height share a target font size, independent of
-  // the resize history. Measure at a fixed size so zoom cannot flip wrapping.
-  const rect = (shape === 'rect' || shape === 'round') && !node.draft;
+  if (fitShape && shapeLayouts[shape]) {
+    const size = measureContour(shape, scale, minWidth, minHeight, resized && manualWidth, resized && manualHeight);
+    labelSizes.set(node, { key, size });
+    return size;
+  }
+  // Rectangles and capsules share a target font size independent of resize history.
+  const rect = (shape === 'rect' || shape === 'round' || shape === 'capsule') && !node.draft;
   let contentScale = scale;
   if (rect && value.trim()) {
     labelProbe.style.setProperty('--content-scale', 1);
@@ -874,15 +878,6 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
     textWidth,
   };
   if (shape === 'sector') size.height = manualHeight || (size.width - 4) * sectorRatio + 2 * nodeOutlineInsetY;
-  if (shape === 'star') {
-    // Keep the tips distinct even for a wide filename. Wrap inside the central area.
-    size.height = Math.max(size.height, Math.ceil(size.width * .88));
-    if (fitShape && textWidth > size.width * .55) {
-      labelProbe.style.maxWidth = Math.floor(size.width * .55) + 'px';
-      size.textWidth = Math.ceil(labelProbe.getBoundingClientRect().width);
-      textHeight = labelProbe.offsetHeight;
-    }
-  }
   size.labelScale = fitShape ? shapeLabelScale(shape, size, textHeight) : 1;
   size.contentScale = contentScale;
   if (mapEllipse && value.trim()) {
@@ -907,6 +902,42 @@ function measure(node, value = node?.content?.code ? codeText(node) : isTextCard
   }
   labelSizes.set(node, { key, size });
   return size;
+}
+
+function measureContour(shape, contentScale, minWidth, minHeight, width, height) {
+  const [ratio, areaFactor] = shapeLayouts[shape];
+  labelProbe.style.setProperty('--content-scale', contentScale);
+  labelProbe.style.maxWidth = 'none';
+  const bounds = labelProbe.getBoundingClientRect();
+  const line = parseFloat(getComputedStyle(labelProbe).lineHeight);
+  // Redistribute the title's area across both axes instead of keeping its full line width.
+  const area = (bounds.width + 26) * (bounds.height + 18) * areaFactor;
+  width ||= Math.min(2400, Math.ceil(Math.max(minWidth, minHeight * ratio, Math.sqrt(area * ratio))));
+  height ||= shape === 'sector' ? (width - 4) * sectorRatio + 2 * nodeOutlineInsetY : Math.ceil(width / ratio);
+
+  // Try nearby line counts. Actual browser wrapping accounts for CJK, words and explicit breaks.
+  const lines = Math.max(1, Math.round(Math.sqrt(bounds.width / (ratio * bounds.height))));
+  // Prefer keeping identifiers intact unless a single token dominates the title.
+  labelProbe.style.width = 'min-content';
+  labelProbe.style.overflowWrap = 'normal';
+  const word = labelProbe.getBoundingClientRect().width;
+  labelProbe.style.width = '';
+  labelProbe.style.overflowWrap = '';
+  const minimum = word <= bounds.width * .65 ? word + 2 : 0;
+  let best, bestScore = -Infinity;
+  for (let count = Math.max(1, lines - 1); count <= lines + 1; count++) {
+    labelProbe.style.maxWidth = Math.ceil(Math.max(minimum, bounds.width / count + line * .45)) + 'px';
+    const textWidth = Math.ceil(labelProbe.getBoundingClientRect().width) + 1;
+    const size = { width, height, textWidth, contentScale };
+    size.labelScale = shapeLabelScale(shape, size, labelProbe.offsetHeight);
+    const score = size.labelScale / (1 + .08 * (labelProbe.offsetHeight / line - 1));
+    if (score > bestScore) {
+      best = size;
+      bestScore = score;
+    }
+    if (best.labelScale === 1 || textWidth <= minimum + 1) break;
+  }
+  return best;
 }
 
 function wrapMapEllipse(minHeight) {
@@ -1871,10 +1902,15 @@ const palettes = {
 };
 const paperKinds = new Set(['cream', 'white', 'blue', 'mint', 'dark']);
 const gridKinds = new Set(['dots', 'lines', 'blank', 'grain']);
-const heartPoints = Array.from({ length: 48 }, (_, index) => {
-  const t = index / 48 * Math.PI * 2;
-  return [Math.sin(t) ** 3, (-2.5 - 13 * Math.cos(t) + 5 * Math.cos(2 * t) +
-    2 * Math.cos(3 * t) + Math.cos(4 * t)) / 14.5];
+// Mirror two cubic curves so the lobes are round and the lower point tapers cleanly.
+const heartPoints = Array.from({ length: 80 }, (_, index) => {
+  const step = Math.min(index, 80 - index);
+  const t = step <= 20 ? step / 20 : (step - 20) / 20;
+  const u = 1 - t;
+  const cubic = (a, b, c, d) => u ** 3 * a + 3 * u * u * t * b + 3 * u * t * t * c + t ** 3 * d;
+  const x = step <= 20 ? cubic(0, .34, 1, 1) : cubic(1, 1, .52, 0);
+  const y = step <= 20 ? cubic(-.65, -1.26, -1.02, -.41) : cubic(-.41, .14, .57, 1);
+  return [index > 40 ? -x : x, y];
 });
 const starPoints = Array.from({ length: 10 }, (_, index) => {
   const t = index * Math.PI / 5;
@@ -1885,7 +1921,14 @@ const starPoints = Array.from({ length: 10 }, (_, index) => {
 });
 const sectorAngle = 37 * Math.PI / 180;
 const sectorRatio = Math.sin(sectorAngle);
-const sectorLabel = { x: .25, y: .3 }; // Relative to the half-width and half-height.
+// Width/height and the extra area needed around a rectangular block of text.
+// Narrow tips and concave outlines leave less room for the same title.
+const shapeLayouts = {
+  heart: [1.28, 1.7], star: [1.12, 2.15], sector: [1 / sectorRatio, 1.85],
+  pentagon: [1.42, 1.45], hexagon: [1.95, 1.28], octagon: [1.85, 1.18],
+};
+
+const sectorLabel = { x: .29, y: .36 }; // Relative to the half-width and half-height.
 const shapePolygons = {
   // Sample the arc for label fitting, edge attachment and routing.
   sector: [[-1, 1], ...Array.from({ length: 17 }, (_, i) => {
@@ -7324,7 +7367,7 @@ function resizeNodeGeometry(state, dx, dy) {
     } else if (horizontal) node.frameSize.width = Math.max(80, width + horizontal * dx);
     else node.frameSize.height = Math.max(48, height + vertical * dy);
   } else if (node.appearance?.shape === 'sector') {
-    const frame = node.frameSize = { ...state.previous, sectorResized: true, width, height };
+    const frame = node.frameSize = { ...state.previous, resizedShape: 'sector', width, height };
     if (horizontal && vertical) {
       // Scale the painted sector, excluding the fixed outline insets.
       const w = width - 4, h = height - 2 * nodeOutlineInsetY;
@@ -7352,7 +7395,13 @@ function resizeNodeGeometry(state, dx, dy) {
     if (vertical) node.frameSize.height = clamp(height + vertical * dy, 36, 2400);
     // A side drag must give the title more room without growing the font
     // at the same rate. Corner drags still scale the whole node.
-    const rect = isShapeableNode(node) && nodePaint(node).shape === 'rect';
+    const shape = nodePaint(node).shape;
+    if (isShapeableNode(node)) node.frameSize.resizedShape = shape;
+    if (isShapeableNode(node) && shapeLayouts[shape]) {
+      if (!horizontal) node.frameSize.width = width;
+      if (!vertical) node.frameSize.height = height;
+    }
+    const rect = isShapeableNode(node) && ['rect', 'round', 'capsule'].includes(shape);
     if (horizontal && rect) node.frameSize.fixedWidth = true;
     const reflow = horizontal && !vertical && rect;
     const xScale = horizontal && !reflow ? node.frameSize.width / width : 1;
@@ -9572,7 +9621,8 @@ function layoutAtlasCard(place, card) {
   node.x = place.x;
   node.y = place.y;
   node.appearance = { shape: atlasShape(place), color: place.color };
-  node.frameSize = { width: place.width, height: place.height, scale: place.scale, minWidth: 104, minHeight: 55, fixedWidth: true };
+  node.frameSize = { width: place.width, height: place.height, scale: place.scale, resizedShape: place.resizedShape,
+    minWidth: 104, minHeight: 55, fixedWidth: true };
   if (place.text) node.content = { note: label, textBox: { size: 20, ...place.format, fillColor: place.color || place.format?.fillColor } };
   positionNode(item, label);
   paintAtlasCard(place, card);
@@ -9728,11 +9778,12 @@ function atlasBoundary(place, toward) {
   const scale = nodeFeedback.get(card.atlasItem)?.current ?? 1;
   const w = card.offsetWidth * scale / 2, h = card.offsetHeight * scale / 2;
   // Match the inset radii used by outlineNode on the card canvas.
-  if (atlasShape(place) === 'star') {
-    const t = Math.min(1, shapeBoundary('star', w - 2, h - nodeOutlineInsetY, dx, dy));
+  const shape = atlasShape(place);
+  if (shapeLayouts[shape] || shape === 'capsule') {
+    const t = Math.min(1, shapeBoundary(shape, w - 2, h - nodeOutlineInsetY, dx, dy));
     return { x: place.x + dx * t, y: place.y + dy * t };
   }
-  const factor = atlasShape(place) === 'ellipse'
+  const factor = shape === 'ellipse'
     ? Math.hypot(dx / Math.max(2, w - 2), dy / Math.max(2, h - nodeOutlineInsetY))
     : Math.max(Math.abs(dx / w), Math.abs(dy / h));
   const t = 1 / Math.max(1, factor);
@@ -9953,6 +10004,7 @@ atlasScroll.onpointermove = event => {
     resizeNodeGeometry(d.resizeState, dx, dy);
     const { x, y, frameSize, content } = item.node;
     Object.assign(d.place, { x, y, width: frameSize.width, height: frameSize.height, scale: frameSize.scale });
+    d.place.resizedShape = frameSize.resizedShape;
     if (d.place.text) d.place.format = content.textBox;
     layoutAtlasCard(d.place, item.element);
   }
@@ -9975,6 +10027,7 @@ atlasScroll.onpointerup = atlasScroll.onpointercancel = event => {
       delete place.width;
       delete place.height;
       delete place.scale;
+      delete place.resizedShape;
       delete place.format;
       Object.assign(place, d.origin);
     }
