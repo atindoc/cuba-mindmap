@@ -8891,6 +8891,7 @@ function renderProjects() {
 }
 // Each project owns a book of maps. Only a visit changes the board camera.
 const atlas = $('atlas'), atlasScroll = $('atlas-scroll');
+const studyJump = $('study-jump'), studyList = $('study-list');
 const atlasPlane = $('atlas-plane'), atlasLines = $('atlas-lines'), atlasMenu = $('atlas-menu');
 const atlasCards = new Map(), atlasOffsets = new Map();
 // Keep text readable even when the sidebar gets narrower.
@@ -9034,7 +9035,7 @@ function closeAtlas() {
   if (atlas.contains(document.activeElement)) document.activeElement.blur();
   if (atlasGraph) atlasOffsets.set(atlasGraph.id, { left: atlasLeft, top: atlasTop, scale: atlasScale });
   atlasWheel = null;
-  atlasMenu.open = false;
+  atlasMenu.open = studyJump.open = false;
   atlas.hidden = true;
   atlasOwnsTools = false;
   document.body.classList.remove('atlas-open');
@@ -9161,12 +9162,14 @@ function createAtlasTab() {
   atlasBook.tabs.push(tab);
   showAtlasTab(tab, { record: true });
 }
-document.addEventListener('pointerdown', event => {
-  if (atlasMenu.open && !atlasMenu.contains(event.target)) atlasMenu.open = false;
-}, true);
-atlasMenu.addEventListener('focusout', event => {
-  if (event.relatedTarget && !atlasMenu.contains(event.relatedTarget)) atlasMenu.open = false;
-});
+for (const menu of [atlasMenu, studyJump]) {
+  document.addEventListener('pointerdown', event => {
+    if (menu.open && !menu.contains(event.target)) menu.open = false;
+  }, true);
+  menu.addEventListener('focusout', event => {
+    if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false;
+  });
+}
 $('atlas-tabs').onwheel = event => {
   if (event.deltaY) {
     event.preventDefault();
@@ -9476,12 +9479,17 @@ function visitPlace(place, index) {
   if (!area) return;
   place.active = index;
   if (atlasGraph.study) {
-    $('study-jump').value = place.id + '/' + index;
+    const option = studyList.querySelector('[value="' + CSS.escape(place.id + '/' + index) + '"]');
+    if (option) {
+      studyList.querySelector('[aria-current]')?.removeAttribute('aria-current');
+      option.setAttribute('aria-current', 'true');
+      studyJump.querySelector('summary').textContent = option.textContent;
+    }
     revealAtlasElement(atlasCards.get(place));
   }
   const buttons = atlasCards.get(place).querySelectorAll('.atlas-areas button');
   buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === place.active)));
-  if (byNumber) buttons[place.active].focus({ preventScroll: true });
+  if (byNumber) (buttons[place.active] ?? atlasCards.get(place)).focus({ preventScroll: true });
   clearMultiple();
   selected = activeEdge = clickAnchor = shownComment = pulledPhoto = null;
   render();
@@ -9588,28 +9596,53 @@ function layoutAtlas() {
 }
 new ResizeObserver(layoutAtlas).observe(atlasScroll);
 
-// The native picker keeps distant reading areas accessible without panning
-// through the entire Map. Ordinary, manually drawn Maps keep their full height.
 function studyPicker() {
-  const picker = $('study-jump');
-  picker.hidden = !atlasGraph?.study;
-  picker.replaceChildren();
-  if (picker.hidden) return;
-  const entries = [];
+  studyJump.open = false;
+  studyJump.hidden = !atlasGraph?.study;
+  studyList.replaceChildren();
+  if (studyJump.hidden) return;
+  let count = 0;
   for (const place of atlasGraph.places) {
     place.regions.forEach((area, index) => {
-      const option = new Option(index ? '　' + (area.heading || '区域 ' + (index + 1)) : place.label,
-        place.id + '/' + index);
-      entries.push({ option, place, index });
+      const label = index ? area.heading || '区域 ' + (index + 1) : place.label;
+      const option = actionButton(label, () => {
+        studyJump.open = false;
+        visitPlace(place, index);
+      });
+      option.value = place.id + '/' + index;
+      if (index) {
+        option.className = 'study-area';
+        count++;
+      }
+      studyList.append(option);
     });
   }
-  const count = entries.filter(e => e.index).length;
-  picker.append(new Option('跳转到阅读区 · 共 ' + count + ' 个', ''), ...entries.map(e => e.option));
-  picker.onchange = () => {
-    const entry = entries[picker.selectedIndex - 1];
-    if (entry) visitPlace(entry.place, entry.index);
-  };
+  studyJump.querySelector('summary').textContent = '跳转到阅读区 · 共 ' + count + ' 个';
 }
+
+studyJump.addEventListener('toggle', () => {
+  if (studyJump.open) studyList.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+});
+studyJump.onkeydown = event => {
+  const { key, target } = event;
+  if (key === 'Escape' && !studyJump.open) return;
+  event.stopPropagation();
+  if (key === 'Escape') {
+    studyJump.open = false;
+    studyJump.querySelector('summary').focus();
+  } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) {
+    studyJump.open = true;
+    const first = studyList.firstElementChild, last = studyList.lastElementChild;
+    let next;
+    if (key === 'Home') next = first;
+    else if (key === 'End') next = last;
+    else if (target.matches('summary')) {
+      next = studyList.querySelector('[aria-current]') || (key === 'ArrowDown' ? first : last);
+    } else next = key === 'ArrowDown' ? target.nextElementSibling : target.previousElementSibling;
+    next?.focus();
+  } else return;
+  event.preventDefault();
+};
 
 function renderAtlas() {
   studyPicker();
@@ -9961,7 +9994,6 @@ function cycleAtlasNode(target, reverse) {
 }
 
 atlas.onkeydown = event => {
-  if (event.target === $('study-jump')) return event.stopPropagation();
   // Let the document handle Escape before it exits shortcut mode. Editors own their cancel key.
   if (event.key === 'Escape' && !event.target.closest('textarea,input,[contenteditable]')) return;
   event.stopPropagation();

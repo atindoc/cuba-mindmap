@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#fdfbf6">
   <title>Cuba</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=e3a97391c249">
+  <link rel="stylesheet" href="./style.css?v=dbe59ff97fec">
   <link rel="stylesheet" href="./theme/scenes.css">
   <script src="./theme/presets.js" defer></script>
   <script src="./theme/custom.js" defer></script>
@@ -14,7 +14,7 @@
   <script src="./theme/cosmos.js" defer></script>
   <script src="./theme/atlas.js" defer></script>
   <script src="./vendor/hls.light.min.js" defer></script>
-  <script src="./app.js?v=a1858cc9c940" defer></script>
+  <script src="./app.js?v=e156f6e5725d" defer></script>
 </head>
 <body>
   <main id="board" class="board" aria-label="Cuba 思维导图" tabindex="0">
@@ -210,7 +210,7 @@
       <details id="atlas-menu">
         <summary aria-label="全部地图" title="全部地图"></summary>
         <div class="atlas-options">
-          <div id="atlas-list"></div>
+          <div id="atlas-list" class="atlas-list"></div>
           <div class="atlas-actions">
             <button id="atlas-add" aria-label="New"><span data-icon="plus"></span>New</button>
             <button id="atlas-exit" aria-label="退出（Esc）" aria-keyshortcuts="Escape"><span data-icon="exit"></span>Esc</button>
@@ -218,7 +218,12 @@
         </div>
       </details>
     </div>
-    <select id="study-jump" aria-label="跳转到章节或阅读区" hidden></select>
+    <details id="study-jump" hidden>
+      <summary title="跳转到章节或阅读区"></summary>
+      <div class="atlas-options">
+        <div id="study-list" class="atlas-list"></div>
+      </div>
+    </details>
     <div id="atlas-scroll" role="tabpanel" tabindex="0" aria-label="地图内容">
       <div id="atlas-sheet">
         <div id="atlas-plane">
