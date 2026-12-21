@@ -728,7 +728,7 @@ body { --sidebar-width: min(456px, calc(100vw - 82px)); }
 .media-frame { border-radius: 3px; box-shadow: 0 1px 2px #38271b42, 1px 4px 9px #38271b2b; }
 .map-node.collected-photo {
   transform-origin: 50% 0;
-  transition: transform .18s ease, top .18s ease, translate .18s ease-out, clip-path .18s ease-out;
+  transition: transform .18s ease, top .18s ease, translate .18s ease-out;
 }
 @media (prefers-reduced-motion: reduce) {
   .map-node.code-card.collected-photo { transition: none; }
@@ -2064,7 +2064,23 @@ body[data-theme="graffiti"] .atlas-areas button { border-radius: 48% 54% 46% 52%
 #mcp-help summary { cursor: pointer; font-weight: 600; }
 #mcp-help ol { padding-left: 22px; }
 #mcp-help li + li { margin-top: 8px; }
-#mcp-command { display: block; font-size: 13px; user-select: all; margin: 6px 0; }
+#mcp-setup ol { margin: 10px 0 4px; }
+#mcp-setup li + li { margin-top: 14px; }
+.mcp-downloads, .mcp-command-row { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin: 8px 3px 9px 0; }
+#mcp-setup .form-button { font-size: 13px; padding: 5px 9px; }
+#mcp-help .mcp-downloads + p { font-size: 13px; }
+#mcp-clients { display: flex; margin: 8px 3px 0 0; border: 1px solid var(--ink); }
+#mcp-clients button { flex: 1 1 auto; min-width: 0; padding: 6px 3px; font-size: 13px; font-weight: 600; }
+#mcp-clients button + button { border-left: 1px solid var(--ink); }
+#mcp-clients button:hover { background: var(--line); }
+#mcp-clients button[aria-pressed="true"] { color: var(--ui-active-text, var(--surface)); background: var(--ui-active, var(--ink)); }
+#mcp-clients button:focus-visible { outline-offset: -4px; }
+#mcp-command { flex: 1 1 240px; min-width: 0; font-size: 13px; user-select: all; line-height: 1.55; }
+#mcp-copy-command { margin-left: auto; }
+@media (max-width: 380px) {
+  #mcp-clients button { font-size: 12px; }
+  #mcp-setup .form-button { font-size: 12px; padding-inline: 6px; }
+}
 #mcp-progress {
   position: fixed; bottom: max(22px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
   display: flex; align-items: center; gap: 9px; padding: 8px 12px; z-index: 12; pointer-events: none;
