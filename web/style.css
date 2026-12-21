@@ -1045,7 +1045,9 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
 }
 /* Paint the outline on press, before the click starts the preview animation. */
 .map-node.code-card:is(.collected-photo:active, .code-previewed, .attachment-selected) {
+  border-color: #000;
   outline: 2px solid #000;
+  outline-offset: -1px;
 }
 
 .map-node.code-card.compact-code {
