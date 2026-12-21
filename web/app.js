@@ -15101,6 +15101,71 @@ function mcpRequest(session, { name, args, expires, api }) {
   return name === 'compose_map' ? mcpCompose(session, args) : mcpEdit(args.actions, session);
 }
 
+// Each tab owns its connection. Share only a temporary ID and the map title.
+const mcpChannel = window.BroadcastChannel ? new BroadcastChannel('cuba-mcp-connections') : null;
+const mcpRows = new Map();
+let mcpListTimer;
+
+function updateMcpRow(id, title) {
+  if (!mcpListTimer) return;
+  let row = mcpRows.get(id);
+  if (!title) {
+    if (!row) return;
+    row.remove();
+    mcpRows.delete(id);
+  } else {
+    if (!row) {
+      row = document.createElement('li');
+      row.innerHTML = icon('plug') + '<span></span>';
+      const button = actionButton('断开连接', () => {
+        if (id === mcpSession?.id) stopMcp();
+        else mcpChannel?.postMessage({ type: 'disconnect', id });
+      });
+      button.className = 'form-button';
+      row.append(button);
+      $('mcp-maps').append(row);
+      mcpRows.set(id, row);
+    }
+    row.lastSeen = Date.now();
+    const label = title + (id === mcpSession?.id ? '（当前）' : '');
+    row.querySelector('span').textContent = label;
+    row.lastElementChild.setAttribute('aria-label', '断开连接 · ' + label);
+  }
+  const count = '连接中的脑图（' + mcpRows.size + '）';
+  if ($('mcp-count').textContent !== count) $('mcp-count').textContent = count;
+}
+
+function announceMcp() {
+  const { id, connected } = mcpSession;
+  const title = connected ? map.title || '未命名脑图' : '';
+  updateMcpRow(id, title);
+  mcpChannel?.postMessage({ type: 'state', id, title });
+}
+
+mcpChannel?.addEventListener('message', ({ data }) => {
+  if (data.type === 'query' && mcpSession?.connected) announceMcp();
+  if (data.type === 'state') updateMcpRow(data.id, data.title);
+  if (data.type === 'disconnect' && mcpSession?.id === data.id) stopMcp();
+});
+
+function refreshMcpList() {
+  if (mcpSession?.connected) announceMcp();
+  mcpChannel?.postMessage({ type: 'query' });
+  // A crashed tab may never send a disconnect event.
+  for (const [id, row] of mcpRows) {
+    if (Date.now() - row.lastSeen > 15000) updateMcpRow(id, '');
+  }
+}
+
+function closeMcpList() {
+  clearInterval(mcpListTimer);
+  mcpListTimer = null;
+  mcpRows.clear();
+  $('mcp-maps').replaceChildren();
+  $('mcp-count').textContent = '连接中的脑图（0）';
+}
+$('key-dialog').addEventListener('close', closeMcpList);
+
 function showHelpPage(mcp) {
   capturingKey = null;
   pendingModifiers = '';
@@ -15108,8 +15173,12 @@ function showHelpPage(mcp) {
   $('mcp-tab').setAttribute('aria-pressed', String(mcp));
   $('keys-page').hidden = mcp;
   $('mcp-help').hidden = !mcp;
-  if (mcp) $('mcp-help').scrollTop = 0;
-  else drawShortcuts();
+  closeMcpList();
+  if (mcp) {
+    $('mcp-help').scrollTop = 0;
+    mcpListTimer = setInterval(refreshMcpList, 5000);
+    refreshMcpList();
+  } else drawShortcuts();
 }
 $('keys-tab').onclick = () => showHelpPage(false);
 $('mcp-tab').onclick = () => showHelpPage(true);
@@ -15279,7 +15348,10 @@ function mcpPrompt() {
   $('mcp-prompt').textContent = mcpSession.code;
 }
 function setMcpState(connected = false) {
-  if (mcpSession) mcpSession.connected = connected;
+  if (mcpSession && Boolean(mcpSession.connected) !== connected) {
+    mcpSession.connected = connected;
+    announceMcp();
+  }
   $('mcp-open').dataset.state = connected ? '已连接' : '';
   $('mcp-label').textContent = connected ? 'MCP · 已连接' : 'MCP';
   $('mcp-open').title = connected ? '点击断开' : '';
@@ -15294,12 +15366,12 @@ function stopMcp(message = '') {
   $('area-log').replaceChildren();
   $('area-input').value = '';
   mcpSession.controller.abort();
+  setMcpState();
   mcpSession = null;
   $('mcp-prompt').textContent = '';
   $('mcp-start').disabled = true;
   $('mcp-start').textContent = '复制';
   $('mcp-state').textContent = message;
-  setMcpState();
 }
 window.addEventListener('pagehide', () => stopMcp());
 $('mcp-refresh').onclick = () => { stopMcp(); startMcp(); };
@@ -15360,7 +15432,7 @@ async function pollMcp(session) {
 
 function startMcp() {
   const code = Array.from(crypto.getRandomValues(new Uint8Array(32)), n => n.toString(16).padStart(2, '0')).join('');
-  mcpSession = { code, mapId: map.id, controller: new AbortController(), assets: new Map() };
+  mcpSession = { id: uid(), code, mapId: map.id, controller: new AbortController(), assets: new Map() };
   mcpPrompt();
   setMcpState();
   pollMcp(mcpSession);

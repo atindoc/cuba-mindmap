@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#fdfbf6">
   <title>Cuba</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=0cace2b66c0a">
+  <link rel="stylesheet" href="./style.css?v=9fefbf011dc1">
   <link rel="stylesheet" href="./theme/scenes.css">
   <script src="./theme/presets.js" defer></script>
   <script src="./theme/custom.js" defer></script>
@@ -14,7 +14,7 @@
   <script src="./theme/cosmos.js" defer></script>
   <script src="./theme/atlas.js" defer></script>
   <script src="./vendor/hls.light.min.js" defer></script>
-  <script src="./app.js?v=add0a81a18c1" defer></script>
+  <script src="./app.js?v=fc9e8a6706c1" defer></script>
 </head>
 <body>
   <main id="board" class="board" aria-label="Cuba 思维导图" tabindex="0">
@@ -246,6 +246,10 @@
       </div>
     </section>
     <section id="mcp-help" hidden aria-labelledby="mcp-tab">
+      <section id="mcp-connections" aria-labelledby="mcp-count">
+        <h2 id="mcp-count" aria-live="polite">连接中的脑图（0）</h2>
+        <ul id="mcp-maps"></ul>
+      </section>
       <div class="mcp-memory">
         <label><input type="checkbox" id="mcp-remember" autocomplete="off">让助手记住我的排版偏好</label>
         <button type="button" class="form-button" id="mcp-forget">清除偏好</button>

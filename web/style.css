@@ -2001,6 +2001,13 @@ body[data-theme="graffiti"] .atlas-areas button { border-radius: 48% 54% 46% 52%
 #mcp-help { min-height: 0; overflow: auto; padding: 0 6px 4px 0; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
 #mcp-help > ol { margin: 8px 0 14px; }
 #mcp-help h2 { font-size: 14px; margin: 14px 0 0; }
+#mcp-connections { border-bottom: 1px solid var(--line); padding-bottom: 10px; margin-bottom: 10px; }
+#mcp-help #mcp-count { margin: 0; }
+#mcp-maps { margin: 0; padding: 0; }
+#mcp-maps li { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+#mcp-maps svg { flex: none; width: 18px; height: 18px; }
+#mcp-maps span { flex: 1; min-width: 0; }
+#mcp-maps button { flex: none; padding: 4px 8px; font-size: 13px; }
 #mcp-help .mcp-location { font-size: 13px; margin: 0; flex-basis: 100%; }
 #mcp-memory-status { font-size: 13px; }
 #mcp-help p { margin: 4px 0 10px; }
