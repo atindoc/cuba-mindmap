@@ -403,7 +403,7 @@ body[data-theme="metro"] #management-trigger { background: var(--focus); color: 
   padding: 5px; background: var(--surface); border: 1px solid #ded6c8; border-radius: 8px;
   box-shadow: 2px 3px #e5ddd280;
 }
-#selection-choices { top: 0; width: max-content; }
+#selection-choices { grid-row: 3; top: -6px; width: max-content; }
 .project-actions, .project-controls {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 4px; border-top: 1px solid var(--line);
 }
@@ -423,7 +423,7 @@ body[data-theme="metro"] #management-trigger { background: var(--focus); color: 
     overflow: auto; overscroll-behavior: contain; grid-template-columns: minmax(0, 1fr);
   }
   #management .menu-items > .management-panel, #menu #selection-choices {
-    position: static; width: 100%; margin-block: 5px; box-shadow: none;
+    position: static; grid-row: auto; width: 100%; margin-block: 5px; box-shadow: none;
   }
   #management #project-list { position: relative; inset: auto; }
   #project-list .format-options { left: auto; right: 5px; bottom: 42px; max-width: calc(100% - 10px); }
