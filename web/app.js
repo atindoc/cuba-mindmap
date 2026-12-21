@@ -3722,6 +3722,7 @@ function render() {
   const instantAttachments = [];
   for (const node of map.nodes) {
     let item = nodes.get(node.id);
+    const initialCodeLayout = node.content?.code && item?.node !== node;
     const cached = inactiveImages.get(node);
     // Failed images have lost their player and should retry on the next visit.
     if (!item && cached?.frame.contains(cached.player)) {
@@ -3742,8 +3743,9 @@ function render() {
     }
     const { element, title } = item;
     const visible = isVisible(node.id);
-    if (visible && (themeChanged || element.hidden) && photoOwner(node)) {
-      // Keep attachments in sync with their owner on theme changes and reveal.
+    if (visible && (initialCodeLayout || themeChanged || element.hidden) && photoOwner(node)) {
+      // Measuring a new code card forces layout at full size. Apply its collected
+      // scale before enabling transitions for interactive previews.
       element.style.transition = 'none';
       instantAttachments.push(element);
     }
