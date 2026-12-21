@@ -456,6 +456,9 @@ let view = { x: 0, y: 0, scale: 1 };
 let cameraMotion = null;
 let viewport = { width: 0, height: 0, ratio: 1 };
 const nodes = new Map();
+// Keep loaded and in-flight images with their workspace node across map switches.
+// Node identity also isolates maps that happen to share imported IDs.
+const inactiveImages = new WeakMap();
 const branchNodes = new Set();
 const leafParents = new Map();
 
@@ -3719,6 +3722,14 @@ function render() {
   const instantAttachments = [];
   for (const node of map.nodes) {
     let item = nodes.get(node.id);
+    const cached = inactiveImages.get(node);
+    // Failed images have lost their player and should retry on the next visit.
+    if (!item && cached?.frame.contains(cached.player)) {
+      item = cached;
+      inactiveImages.delete(node);
+      nodes.set(node.id, item);
+      layer.append(item.element);
+    }
     if (!item) {
       const element = document.createElement('div');
       const title = document.createElement('span');
@@ -8792,6 +8803,14 @@ function switchMap(next, changed = false) {
   pulledPhoto = null;
   focusRoots.clear();
   focusExisting = new Set();
+  for (const [id, item] of nodes) {
+    if (item.node.media?.kind !== 'image') continue;
+    nodes.delete(id);
+    imageDropPreviews.delete(id);
+    item.element.remove();
+    item.element.hidden = true;
+    inactiveImages.set(item.node, item);
+  }
   map = next;
   workspace.current = map.id;
   selected = activeEdge = clickAnchor = null;
@@ -12958,10 +12977,10 @@ function renderMedia(item) {
     message.textContent = asset.siteIcon ? Array.from(node.title || '?')[0].toUpperCase() : '媒体加载失败';
     if (asset.siteIcon) message.className = 'site-initial';
     frame.replaceChildren(message);
-    imageDropPreviews.delete(node.id);
+    if (pending && imageDropPreviews.get(node.id) === pending) imageDropPreviews.delete(node.id);
     if (asset.kind === 'video' && original) frame.append(actionButton('在应用内打开原视频', () => openWebPreview(original)));
     delete element.dataset.imagePending;
-    draw();
+    if (element.isConnected) draw();
   };
   player.addEventListener('error', async () => {
     if (asset.siteIcon) {
@@ -13034,7 +13053,7 @@ function renderMedia(item) {
     if (item.player !== player) return;
     delete element.dataset.imagePending;
     frame.querySelector('.drop-thumbnail')?.remove();
-    imageDropPreviews.delete(node.id);
+    if (pending && imageDropPreviews.get(node.id) === pending) imageDropPreviews.delete(node.id);
     if (asset.kind === 'image' && player.naturalWidth) {
       player.alt = labelOf(item.node);
       if (asset.shape === 'circle') {
@@ -13049,8 +13068,10 @@ function renderMedia(item) {
       }
       asset.sizedToImage = true;
       delete asset.dragSize;
-      positionNode(item);
-      draw();
+      if (element.isConnected) {
+        positionNode(item);
+        draw();
+      }
     }
     updateCrop(item);
   }
