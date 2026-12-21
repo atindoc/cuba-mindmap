@@ -14,7 +14,7 @@
   <script src="./theme/cosmos.js" defer></script>
   <script src="./theme/atlas.js" defer></script>
   <script src="./vendor/hls.light.min.js" defer></script>
-  <script src="./app.js?v=cf1b5973a202" defer></script>
+  <script src="./app.js?v=0e40e7c47a88" defer></script>
 </head>
 <body>
   <main id="board" class="board" aria-label="Cuba 思维导图" tabindex="0">
@@ -261,9 +261,9 @@
       </div>
       <details id="mcp-setup">
         <summary>首次配置</summary>
-        <p>升级时，用下方文件替换原脚本，再重启助手。</p>
+        <p>勾选「记住我的偏好」后，浏览器会从所有脑图学习排版。连接后，学习统计和风格偏好会同步到脚本旁的 <code>styles/cuba.json</code>，助手会参考这些偏好生成内容。</p>
         <ol>
-          <li>安装 Node.js 20 或更高版本。<button type="button" class="form-button" id="mcp-download">下载 cuba-mcp.mjs</button> 如果已有个人绘图记忆，升级前请保留旧脚本，把开头的 <code>cubaStyle()</code> 复制到新版。</li>
+          <li>安装 Node.js 20 或更高版本。<button type="button" class="form-button" id="mcp-download">下载 cuba-mcp.mjs</button> 将脚本放在可写的文件夹中。升级时保留 <code>styles</code> 文件夹。</li>
           <li>使用 Codex CLI 时，在脚本所在文件夹运行<code id="mcp-command">codex mcp add cuba -- node "$PWD/cuba-mcp.mjs"</code><button type="button" class="form-button" id="mcp-copy-command">复制命令</button>
             <p>其他助手添加 stdio 服务 cuba，命令填 node，参数填脚本完整路径。</p>
           </li>
