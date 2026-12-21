@@ -1968,7 +1968,7 @@ body[data-theme="graffiti"] .atlas-areas button { border-radius: 48% 54% 46% 52%
 #menu #mcp-open { white-space: nowrap; }
 #menu #mcp-open[data-state="已连接"] { background: #000; color: #fff; }
 #mcp-state:empty { display: none; }
-#menu #mcp-panel { grid-row: 2 / 3; top: calc(50% - 14px); translate: 0 -50%; width: max-content; max-width: 286px; }
+#menu #mcp-panel { top: 9px; width: max-content; max-width: 286px; }
 .mcp-code { margin: 2px 7px 7px; font-size: 12px; font-weight: 600; }
 #mcp-prompt {
   display: block; width: 32.25ch; max-width: 100%; margin-top: 3px;
@@ -1984,7 +1984,7 @@ body[data-theme="graffiti"] .atlas-areas button { border-radius: 48% 54% 46% 52%
 }
 #mcp-state:not(:empty) { margin: 5px; font-size: 13px; }
 @media (max-width: 540px), (max-height: 520px) {
-  #menu #mcp-panel { position: static; grid-row: auto; translate: none; width: 100%; max-width: none; margin-block: 4px; }
+  #menu #mcp-panel { position: static; width: 100%; max-width: none; margin-block: 4px; }
   #menu > .menu-items:has(#mcp-open[aria-expanded="true"]) {
     width: min(310px, calc(100vw - 40px)); max-height: calc(100dvh - 84px); overflow: auto;
   }
