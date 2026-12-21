@@ -73,7 +73,7 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 body.shortcut-mode {
   & #workbench:has(#workbench-toggle[aria-expanded="false"]),
   & :is(#outline-nav, #branch-direction, .page-link, #map-tags),
-  & .map-node:not(:has(.media-frame > img)) .media-tools,
+  & .map-node:not(.web-card):not(:has(.media-frame > img)) .media-tools,
   & .toolbar > :not(#management, #status), & #management-trigger { display: none !important; }
   & .toolbar:not(:has(#management[open], #status:not([hidden]))) { display: none; }
   & #board .toolbar { border: 0; background: transparent; box-shadow: none; }
@@ -1207,6 +1207,9 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
 .map-node.styled-web-link {
   display: block; padding: 0; border: 0; border-radius: 0; background: transparent;
   box-shadow: none; font: inherit; align-items: initial;
+}
+.map-node.web-card[data-workbench-color] {
+  background-color: color-mix(in srgb, var(--workbench-node-color) 30%, white);
 }
 .styled-web-link .web-card-title {
   color: inherit; font-weight: inherit; text-decoration: none; overflow-wrap: normal;

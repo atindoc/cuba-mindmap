@@ -175,7 +175,7 @@ const keys = {
   branchRight: { label: '分支向右', bind: 'ArrowRight' },
   arrow: { label: '打开 / 关闭箭头工具', bind: 'A' },
   lasso: { label: '套索', bind: 'L' },
-  sticky: { label: '文本框（选中图片或箭头时添加标注）', bind: 'W' },
+  sticky: { label: '文本框（选中图片、链接、代码卡片或箭头时添加标注）', bind: 'W' },
   exclamation: { label: '选中节点添加感叹号（！），再按取消', bind: 'Shift+1' },
   toCode: { label: '转换为代码块', bind: String.fromCharCode(96) },
   selectAll: { label: '全选可见节点', bind: 'Ctrl+A' },
@@ -4335,9 +4335,13 @@ function pickElbowLeg(owner, event) {
   elbowPick = { owner, leg: start.length && start.distance <= end.distance ? 'start' : 'end' };
 }
 
+function supportsTopLabel(node) {
+  return node?.media?.kind === 'image' || node?.content?.code || node?.content?.web || node?.content?.pageURL;
+}
+
 function editAttachedLabel() {
   const source = byId(selected);
-  const owner = activeEdge || ((isFreeArrow(source) || source?.media?.kind === 'image' || source?.content?.code) && selected);
+  const owner = activeEdge || ((isFreeArrow(source) || supportsTopLabel(source)) && selected);
   if (!owner || multiple.size) return false;
   const existing = map.nodes.find(node => node.arrowLabel === owner && isTextBox(node));
   const node = existing ?? { id: uid(), arrowLabel: owner, x: 0, y: 0, title: '', color: 0,
@@ -4436,7 +4440,7 @@ function positionArrowLabel(item, edge) {
   const { node, element } = item;
   const arrow = nodes.get(node.arrowLabel)?.node;
   let points, width, elbow;
-  if (arrow?.media?.kind === 'image' || arrow?.content?.code) {
+  if (supportsTopLabel(arrow)) {
     const owner = nodes.get(arrow.id);
     element.hidden = owner.element.hidden;
     if (element.hidden) return;
@@ -6708,7 +6712,7 @@ board.addEventListener('dblclick', event => {
     finishEdit(false, false, true);
     const node = byId(id);
     if (!node) return;
-    if (node.media?.kind === 'image' && !event.target.closest('.media-caption')) return;
+    if ((node.media?.kind === 'image' || node.content?.web) && !event.target.closest('.media-caption')) return;
     if (photoOwner(node) && !node.content?.code) pulledPhoto = id;
     selectNode(id);
     if (isPlainTextCard(node)) {
@@ -8298,7 +8302,7 @@ const actions = {
   arrow() {
     const activate = activeWorkbenchMode() !== 'arrow';
     workbenchChoices.arrow ??= 'solid';
-    setWorkbenchOpen(activate && !document.body.classList.contains('shortcut-mode'), activate ? 'arrow' : '');
+    setWorkbenchOpen(activate, activate ? 'arrow' : '');
   },
   lasso: () => activateSelection('lasso', true),
   sticky() {
