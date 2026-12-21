@@ -4550,6 +4550,7 @@ function measureTextBox(node, text) {
     let textWidth = width ? Math.max(width - 32, boxProbe.scrollWidth) :
       Math.max(text ? size : size * 4, Math.ceil(boxProbe.getBoundingClientRect().width));
     if (limit && !width) textWidth = Math.min(textWidth, limit - 32);
+    if (node.arrowLabel && !text && !width) textWidth = Math.max(textWidth, size * 5.5);
     boxProbe.style.width = textWidth + 'px';
     const textHeight = Math.max(size * 1.5, Math.ceil(boxProbe.getBoundingClientRect().height));
     const height = Math.max(frameHeight, textHeight + 28);
