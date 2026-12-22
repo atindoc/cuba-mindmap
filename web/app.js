@@ -9279,20 +9279,21 @@ function panAtlas(left, top, scrolling = false) {
 }
 
 function focusAtlasPlace(place) {
+  const width = atlasScroll.clientWidth / atlasScale;
   const height = atlasScroll.clientHeight / atlasScale;
-  const start = atlasTop;
-  if (place.y - start <= height * .75) return;
-  const distance = place.y - start - height * .55;
-  // Keep the label under the pointer long enough to start a double-click.
-  const begin = performance.now() + 180;
+  const left = atlasLeft, top = atlasTop;
+  if (place.y - top <= height * .75) return;
+  const dx = (place.x - left - width / 2) * .7;
+  const dy = place.y - top - height * .55;
+  const begin = performance.now();
   function tick(now) {
     if (atlasCurrent !== place) return;
-    if (now >= begin) {
-      const t = reducedMotion.matches ? 1 : Math.min(1, (now - begin) / 320);
-      panAtlas(atlasLeft, start + distance * t * t * (3 - 2 * t));
-      if (t === 1) return;
-    }
-    atlasFocusFrame = requestAnimationFrame(tick);
+    const t = reducedMotion.matches ? 1 : clamp((now - begin) / 220, 0, 1);
+    const progress = (1 - Math.cos(Math.PI * t)) / 2;
+    // Let the horizontal movement follow the lift in a shallow arc.
+    const across = progress * (.6 + .4 * progress);
+    panAtlas(left + dx * across, top + dy * progress);
+    if (t < 1) atlasFocusFrame = requestAnimationFrame(tick);
   }
   atlasFocusFrame = requestAnimationFrame(tick);
 }
@@ -10066,11 +10067,18 @@ atlasScroll.onpointerup = atlasScroll.onpointercancel = event => {
   }
 };
 
+// The first click can move the label away before the second press.
+let atlasFirstClick = null;
+atlasScroll.addEventListener('click', event => {
+  if (event.detail === 1) atlasFirstClick = atlasCurrent;
+});
+
 atlasScroll.ondblclick = event => {
   if (event.target.closest('button,textarea,[contenteditable],.hit') || gestureHeld(event, 'clickLink') || atlasDrag) return;
-  // Pointer capture routes the double click to the sheet.
-  const place = atlasPlaceAt(document.elementFromPoint(event.clientX, event.clientY));
-  if (place && place === atlasCurrent) editPlace(place);
+  if (atlasCards.has(atlasFirstClick)) {
+    selectPlace(atlasFirstClick);
+    editPlace(atlasFirstClick);
+  }
 };
 
 function cycleAtlasNode(target, reverse) {
