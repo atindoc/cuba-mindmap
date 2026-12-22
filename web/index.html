@@ -14,7 +14,7 @@
   <script src="./theme/cosmos.js" defer></script>
   <script src="./theme/atlas.js" defer></script>
   <script src="./vendor/hls.light.min.js" defer></script>
-  <script src="./app.js?v=61bcdee3d420" defer></script>
+  <script src="./app.js?v=718426076b48" defer></script>
 </head>
 <body>
   <main id="board" class="board" aria-label="Cuba 思维导图" tabindex="0">
@@ -258,6 +258,7 @@
       </details>
       <div class="mcp-memory">
         <label><input type="checkbox" id="mcp-remember" autocomplete="off">记住我的排版偏好</label>
+        <button type="button" class="form-button" id="mcp-local-file" hidden>选择 cuba.json</button>
         <span id="mcp-memory-status" role="status"></span>
       </div>
       <details id="mcp-setup">
@@ -281,7 +282,7 @@
               <button type="button" class="form-button" id="mcp-copy-command">复制命令</button>
             </div>
           </li>
-          <li>重启助手。勾选「记住我的排版偏好」即可学习排版。</li>
+          <li>重启助手。勾选「记住我的排版偏好」后，偏好只保存在本机 cuba.json。</li>
         </ol>
       </details>
       <h2>连接画布</h2>
