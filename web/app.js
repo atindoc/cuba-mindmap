@@ -4573,10 +4573,14 @@ function measureTextBox(node, text) {
   // A click creates point text. Only a horizontal resize gives it a wrap width.
   const width = Number.isFinite(node.frameSize?.width) ? Math.max(80, node.frameSize.width) : null;
   const limit = node.arrowLabel ? labelWidths.get(node) : undefined;
+  // Keep the opening width through IME composition without widening saved labels.
+  const labelMin = node.arrowLabel && !width
+    ? (edit?.id === node.id ? edit.initialTextWidth : undefined) ?? (text ? 0 : size * 5.5)
+    : 0;
   const centered = Boolean(width && !node.arrowLabel && options.align === 'center');
   const frameHeight = node.frameSize?.height || 0;
   let cached = boxSizes.get(node);
-  if (!cached || cached.centered !== centered || cached.frameHeight !== frameHeight ||
+  if (!cached || cached.labelMin !== labelMin || cached.centered !== centered || cached.frameHeight !== frameHeight ||
       cached.limit !== limit || cached.font !== font || cached.width !== width || cached.text !== text || cached.parts !== options.parts) {
     boxProbe.style.font = font;
     boxProbe.style.width = width ? width - 32 + 'px' : 'max-content';
@@ -4584,9 +4588,9 @@ function measureTextBox(node, text) {
     if (!options.parts && (!text || text.endsWith('\n'))) boxProbe.append('\u200b');
     // Allow at least one glyph plus list indentation, even in a very narrow box.
     let textWidth = width ? Math.max(width - 32, boxProbe.scrollWidth) :
-      Math.max(text ? size : size * 4, Math.ceil(boxProbe.getBoundingClientRect().width));
+      Math.max(text || labelMin ? size : size * 4, Math.ceil(boxProbe.getBoundingClientRect().width));
     if (limit && !width) textWidth = Math.min(textWidth, limit - 32);
-    if (node.arrowLabel && !text && !width) textWidth = Math.max(textWidth, size * 5.5);
+    textWidth = Math.max(textWidth, labelMin);
     boxProbe.style.width = textWidth + 'px';
     let textHeight = Math.max(size * 1.5, Math.ceil(boxProbe.getBoundingClientRect().height));
     // Borrow up to 10px per side only when it avoids an automatic line break.
@@ -4601,7 +4605,7 @@ function measureTextBox(node, text) {
       }
     }
     const height = Math.max(frameHeight, textHeight + 28);
-    cached = { limit, width, font, text, textWidth, inset, parts: options.parts, centered, frameHeight,
+    cached = { limit, labelMin, width, font, text, textWidth, inset, parts: options.parts, centered, frameHeight,
       height, textHeight, displayFont: font };
     // Measure visual lines so automatic wraps and explicit breaks fit the same way.
     const lines = Math.round(textHeight / (size * 1.5));
@@ -4926,7 +4930,7 @@ function editTextBox(node, freshBox = false, pointer = null, originalLeg = node.
   const emptyLabel = node.arrowLabel && !input.hasChildNodes();
   if (emptyLabel) input.append(document.createElement('br'));
   edit = { id: node.id, type: 'box', text: node.content.note, input, inline: true, freshBox,
-    options: { ...node.content.textBox }, originalLeg, originalX: node.x, originalY: node.y,
+    initialTextWidth: item.textWidth, options: { ...node.content.textBox }, originalLeg, originalX: node.x, originalY: node.y,
     left: node.x - item.width / 2, top: node.y - item.height / 2 };
   item.element.classList.add('editing');
   item.element.replaceChildren(input);
@@ -9278,11 +9282,11 @@ function focusAtlasPlace(place) {
   if (place.y - start <= height * .75) return;
   const distance = place.y - start - height * .55;
   // Keep the label under the pointer long enough to start a double-click.
-  const begin = performance.now() + 180;
+  const begin = performance.now() + 70;
   function tick(now) {
     if (atlasCurrent !== place) return;
     if (now >= begin) {
-      const t = reducedMotion.matches ? 1 : Math.min(1, (now - begin) / 320);
+      const t = reducedMotion.matches ? 1 : Math.min(1, (now - begin) / 140);
       panAtlas(atlasLeft, start + distance * t * t * (3 - 2 * t));
       if (t === 1) return;
     }
