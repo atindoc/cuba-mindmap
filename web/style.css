@@ -443,6 +443,7 @@ body[data-theme="metro"] #management-trigger { background: var(--focus); color: 
 .media-frame { position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: 6px; }
 .media-frame > img, .media-frame > video { display: block; width: 100%; height: 100%; object-fit: contain; }
 .media-frame > img { pointer-events: none; }
+.media-frame.native-pixels > img { image-rendering: pixelated; }
 .media-frame > .drop-thumbnail { position: absolute; inset: 0; }
 .map-node.media:has(.media-frame > img) > .media-tools {
   transform-origin: right bottom;
@@ -959,15 +960,15 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
 .media-frame:has(> video) { background: #171717; }
 .map-node.media .media-frame > video { max-height: none; }
 .image-results img { object-fit: contain; }
-/* The internal alpha channel defines the shadow, including animation frames. */
+/* Keep the original image out of offscreen filter layers when zooming. */
 .board .map-node.media:has(.media-frame > img),
 .board .map-node.media .media-frame:has(> img) {
   border: 0; background: transparent; box-shadow: none; filter: none;
 }
-.board .media-frame:has(> img) {
-  filter: drop-shadow(0 1px .5px #fff8e6b8) drop-shadow(0 1.5px 1px #392a2060) drop-shadow(1px 4px 4px #281d1845) !important;
+.board .map-node.media .media-frame:has(> img) {
+  box-shadow: 0 1px 3px #281d181a;
 }
-/* Paint above the filtered image. Offset by exactly the stroke width to keep the inner edge flush. */
+/* Paint above the image. Offset by exactly the stroke width to keep the inner edge flush. */
 .map-node.media:is(.attachment-selected, .pulled-photo):has(.media-frame > img)::after {
   content: ''; position: absolute; pointer-events: none; z-index: 1;
   inset: -2px; border: 2px solid #000; border-radius: var(--photo-ring-radius, 5px);
@@ -1237,7 +1238,7 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
 
 .pending-image-drop {
   position: absolute; pointer-events: none; object-fit: contain; border-radius: 3px;
-  filter: drop-shadow(0 1px .5px #fff8e6b8) drop-shadow(0 1.5px 1px #392a2060) drop-shadow(1px 4px 4px #281d1845);
+  box-shadow: 0 1px 3px #281d181a;
 }
 .map-node.media:has(.video-result-details) { display: block; }
 .map-node.media:has(.video-result-details) .media-frame {
@@ -1278,6 +1279,8 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
   white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; tab-size: 4;
   letter-spacing: normal; text-transform: none;
 }
+.text-box-probe.wrap-identifiers,
+:is(#board, #atlas) .map-node.text-box.wrap-identifiers > :is(span, .inline-source) { word-break: break-all; }
 .text-box-probe { position: absolute; visibility: hidden; pointer-events: none; top: 0; left: 0; }
 :is(#board, #atlas) .map-node.text-box {
   display: grid; place-items: start center; padding: 11px 13px;
@@ -1298,10 +1301,10 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
   width: 100%; height: var(--box-lines); font: inherit; transform: none;
   overflow: clip; margin: 0; text-align: inherit;
 }
-:is(#board, #atlas) .map-node.text-box.question::after { content: "?"; }
-.map-node.question > .exclamation { right: 16px; }
+.map-node:has(> .question-mark) > .exclamation { right: 16px; }
+.question-mark { z-index: 2; }
 :is(.map-node, .atlas-card) > .exclamation { right: -9px; z-index: 2; }
-:is(#board, #atlas) .map-node.text-box.question::after,
+.question-mark,
 .exclamation {
   position: absolute; top: -22px; right: -15px; pointer-events: none;
   color: #ff591b; font: 1000 44px/1 Arial, sans-serif; transform: rotate(9deg);
@@ -1415,8 +1418,12 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
   & :is(#text-format, #atlas-format) [data-format="question"] { color: #000; background: var(--neo-orange); }
 }
 /* Continue the same screen-resolution desktop behind the search panel. */
-body[data-theme="macintosh"], #board[data-theme="macintosh"] .theme-scene,
 body[data-theme="macintosh"] #atlas-scroll {
+  background:
+    radial-gradient(circle, #0003 1px, transparent 1.3px) 0 0 / var(--atlas-grid) var(--atlas-grid),
+    repeating-conic-gradient(var(--theme-grid) 0 25%, transparent 0 50%) 0 0 / 2px 2px var(--theme-paper);
+}
+body[data-theme="macintosh"], #board[data-theme="macintosh"] .theme-scene {
   background: repeating-conic-gradient(var(--theme-grid) 0 25%, transparent 0 50%) 0 0 / 2px 2px var(--theme-paper);
 }
 :is(#board, #atlas)[data-theme="macintosh"] {
@@ -1980,10 +1987,10 @@ body[data-theme="graffiti"] #atlas { --sheet: #ede6d5; --tab-strip: #e9cd96; --g
 #study-list button:focus-visible { outline-offset: -2px; }
 #atlas-scroll {
   overflow: clip; flex: 1; min-height: 0; cursor: grab;
-  background: radial-gradient(circle, var(--grid) .75px, transparent 1px) center top / 20px 20px;
+  background: radial-gradient(circle, var(--grid) .75px, transparent 1px) 0 0 / var(--atlas-grid) var(--atlas-grid);
   outline: none; touch-action: none;
 }
-/* Keep the textured backdrop stationary while the transparent content layer moves. */
+/* The grid follows the same world origin as the cards. */
 #atlas-sheet { position: relative; height: 100%; contain: paint; will-change: transform; }
 #atlas-plane { position: absolute; top: 0; left: 0; width: 720px; height: 100%; transform-origin: 0 0; }
 #atlas-lines { overflow: visible; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; fill: none; stroke: var(--ink); stroke-linejoin: round; stroke-linecap: round; }

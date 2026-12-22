@@ -177,6 +177,7 @@ const keys = {
   arrow: { label: '切换箭头工具', bind: 'A' },
   lasso: { label: '套索', bind: 'L' },
   sticky: { label: '新建文本框或添加标注', bind: 'W' },
+  question: { label: '切换问号标记', bind: 'Shift+/' },
   exclamation: { label: '切换感叹号标记', bind: 'Shift+1' },
   toCode: { label: '转换为代码块', bind: String.fromCharCode(96) },
   selectAll: { label: '全选可见节点', bind: 'Ctrl+A' },
@@ -2919,6 +2920,12 @@ function draw() {
     const paint = nodePaint(item.node);
     const liftable = nodeCanLift(item.node, paint.shape, theme);
     const scale = nodeFeedback.get(item)?.current ?? 1;
+    if (item.node.media?.kind === 'image' && item.player?.naturalWidth) {
+      // At native resolution a fractional pan can blend adjacent pixels of screenshot text.
+      const sourceWidth = item.player.naturalWidth * (item.node.media.crop?.width ?? 1);
+      const screenWidth = item.width * scale * view.scale * devicePixelRatio;
+      item.frame.classList.toggle('native-pixels', Math.abs(screenWidth - sourceWidth) < 1);
+    }
     drawNodeContact(item, scale, paint, theme);
     item.element.style.scale = scale === 1 ? '' : String(scale);
     ctx.save();
@@ -3852,7 +3859,8 @@ function render() {
         if (item.pageLink && item.pageLink.parentNode !== element) element.append(item.pageLink);
       }
     }
-    syncExclamation(element, node.exclamation);
+    syncMark(element, 'exclamation', node.exclamation);
+    if (!isTextBox(node)) syncMark(element, 'question-mark', node.question);
     positionNode(item, edit?.id === node.id ? edit.text ?? edit.input.value : undefined);
   }
   updateBranchGroups();
@@ -4579,10 +4587,14 @@ function measureTextBox(node, text) {
     ? (edit?.id === node.id ? edit.initialTextWidth : undefined) ?? (text ? 0 : size * 5.5)
     : 0;
   const centered = Boolean(width && !node.arrowLabel && options.align === 'center');
+  // Long identifiers in mixed Chinese prose can otherwise leave half a line unused.
+  const wrapWords = Boolean(width && !node.arrowLabel && (options.align || 'left') === 'left' &&
+    /\p{Script=Han}/u.test(text) && /[a-zA-Z0-9_]/.test(text));
   const frameHeight = node.frameSize?.height || 0;
   let cached = boxSizes.get(node);
-  if (!cached || cached.labelMin !== labelMin || cached.centered !== centered || cached.frameHeight !== frameHeight ||
+  if (!cached || cached.wrapWords !== wrapWords || cached.labelMin !== labelMin || cached.centered !== centered || cached.frameHeight !== frameHeight ||
       cached.limit !== limit || cached.font !== font || cached.width !== width || cached.text !== text || cached.parts !== options.parts) {
+    boxProbe.classList.toggle('wrap-identifiers', wrapWords);
     boxProbe.style.font = font;
     boxProbe.style.width = width ? width - 32 + 'px' : 'max-content';
     renderBoxContent(boxProbe, text, options.parts);
@@ -4606,7 +4618,7 @@ function measureTextBox(node, text) {
       }
     }
     const height = Math.max(frameHeight, textHeight + 28);
-    cached = { limit, labelMin, width, font, text, textWidth, inset, parts: options.parts, centered, frameHeight,
+    cached = { limit, labelMin, wrapWords, width, font, text, textWidth, inset, parts: options.parts, centered, frameHeight,
       height, textHeight, displayFont: font };
     // Measure visual lines so automatic wraps and explicit breaks fit the same way.
     const lines = Math.round(textHeight / (size * 1.5));
@@ -4633,7 +4645,7 @@ function measureTextBox(node, text) {
     boxSizes.set(node, cached);
   }
   const { textWidth, textHeight, height, displayFont, inset } = cached;
-  return { width: textWidth + inset * 2, inset, height, textWidth, textHeight, font: displayFont,
+  return { width: textWidth + inset * 2, wrapWords, inset, height, textWidth, textHeight, font: displayFont,
     centeredTitle: cached.centeredTitle, multiline: textHeight > size * 2 };
 }
 
@@ -4660,6 +4672,7 @@ function styleTextBox(element, node, size) {
   element.style.paddingInline = size.inset < 16 ? size.inset - 3 + 'px' : '';
   element.style.paddingBlock = size.centeredTitle ? '5px' : '';
   element.style.alignItems = size.centeredTitle ? 'center' : '';
+  element.classList.toggle('wrap-identifiers', size.wrapWords);
   element.style.textAlign = options.align || 'left';
   element.style.setProperty('--box-lines', size.textHeight + 'px');
   const brutalist = selectedTheme() === themes.brutalist;
@@ -4686,7 +4699,7 @@ function styleTextBox(element, node, size) {
   element.classList.toggle('solid-border', boxBorder(options) === 'solid');
   element.classList.toggle('unfilled', !filled);
   element.style.backgroundColor = customFill;
-  element.classList.toggle('question', Boolean(options.question));
+  syncMark(element, 'question-mark', options.question);
 }
 
 function startTextDrag(event) {
@@ -4988,13 +5001,27 @@ window.addEventListener('pagehide', () => {
   if (edit?.type === 'box') finishEdit();
 });
 
-function syncBoxControls(textFormat, textSize, options) {
+// Reflow pasted plain text on request. Keep paragraphs and avoid joining Latin words.
+function joinBoxLines(input, text) {
+  const joined = text.replace(/([^\s])[^\S\n]*\n[^\S\n]*(?=([^\s]))/gu,
+    (_, before, after) => before + (/[a-z0-9]$/i.test(before) && /^[a-z0-9]/i.test(after) ? ' ' : ''));
+  if (joined === text) return;
+  input.focus({ preventScroll: true });
+  selectBoxText(input);
+  document.execCommand('insertText', false, joined);
+}
+
+function syncBoxControls(textFormat, textSize, options, text) {
   const size = options.size || 20;
   if (document.activeElement !== textSize) textSize.value = size;
   for (const button of textFormat.querySelectorAll('button')) {
     const key = button.dataset.format;
     if (['bold', 'italic', 'strikeThrough', 'insertOrderedList', 'insertUnorderedList'].includes(key)) {
       button.setAttribute('aria-pressed', String(document.queryCommandState(key)));
+      continue;
+    }
+    if (key === 'join') {
+      button.hidden = Boolean(options.parts) || !/\S[^\S\n]*\n[^\S\n]*\S/u.test(text);
       continue;
     }
     if (key === 'border') {
@@ -5019,7 +5046,7 @@ function positionTextFormat(reserveSpace = false) {
   if (textFormat.hidden) return;
   const { node, width, height } = item;
   const options = textOptions(node);
-  syncBoxControls(textFormat, textSize, options);
+  syncBoxControls(textFormat, textSize, options, edit.text);
   const x = view.x + node.x * view.scale, y = view.y + node.y * view.scale;
   const cos = Math.abs(Math.cos(item.labelAngle || 0)), sin = Math.abs(Math.sin(item.labelAngle || 0));
   const w = (width * cos + height * sin) * view.scale / 2;
@@ -5117,6 +5144,7 @@ textFormat.addEventListener('click', event => {
     updateBoxInput(item);
     return;
   }
+  if (key === 'join') return joinBoxLines(edit.input, edit.text);
   changeBoxFormat(options, key);
   reflowTextBox(item);
   if (!edit) persist();
@@ -6676,7 +6704,7 @@ board.addEventListener('click', event => {
         pickElbowLeg(byId(id), event);
         selectPointerNode(id);
         applyWorkbenchStyle([byId(id)]);
-      } else if (id) startWorkbenchArrow(id);
+      } else if (id && (!isTextBox(byId(id)) || id === selected || multiple.has(id))) startWorkbenchArrow(id);
       else if (edge) {
         clearMultiple();
         selected = clickAnchor = null;
@@ -7437,7 +7465,8 @@ board.addEventListener('pointerdown', event => {
   const drawingTool = mode === 'pen';
   const selectingStroke = drawingTool && gestureHeld(event, 'multiSelect');
   const id = pointerNodeId(event);
-  const areaKey = !id && gestureHeld(event, 'multiSelect', true);
+  const boxHit = isTextBox(byId(id));
+  const areaKey = (!id || boxHit) && gestureHeld(event, 'multiSelect', true);
   const modified = nodeGesture(event) || areaKey;
   if ((!mode || (drawingTool && penKind === 'nib')) && event.button === 0 &&
       !(edit || selectionMode || multiple.size || modified || event.altKey) &&
@@ -7479,7 +7508,7 @@ board.addEventListener('pointerdown', event => {
     event.preventDefault();
     if (isEmptyDraft(id)) return;
     focusBoard();
-    if (mode === 'arrow' && !id && !event.target.closest('[data-edge]') && !edgeAt(event)) {
+    if (mode === 'arrow' && (!id || (boxHit && id !== selected && !multiple.has(id))) && !event.target.closest('[data-edge]') && !edgeAt(event)) {
       startFreeArrow(event);
     }
     if (mode === 'text') startTextDrag(event);
@@ -7555,9 +7584,9 @@ board.addEventListener('pointerdown', event => {
     if (commentDraft) finishComment(false, id === commentDraft.node.id);
     focusBoard();
   }
-  const groupMove = areaMove || Boolean(event.button === 0 && id && multiple.has(id) && multiple.size > 1);
+  const groupMove = areaMove || Boolean(!areaKey && event.button === 0 && id && multiple.has(id) && multiple.size > 1);
   const dragId = areaMove && !multiple.has(id) ? multiple.values().next().value : id;
-  const hit = dragId && event.button === 0 && (!selectionMode || groupMove) ? byId(dragId) : null;
+  const hit = !areaKey && dragId && event.button === 0 && (!selectionMode || groupMove) ? byId(dragId) : null;
   // An unselected text box still receives clicks, but a drag pans from the camera origin.
   const node = isTextBox(hit) && dragId !== selected && !multiple.has(dragId) ? null : hit;
   const areaSelection = event.button === 0 && !groupMove && (selectionMode || areaKey);
@@ -7568,12 +7597,19 @@ board.addEventListener('pointerdown', event => {
   drag = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY, node, x: node?.x ?? view.x, y: node?.y ?? view.y,
     scale: view.scale, moved: false, target: null,
     owner: photoOwner(node), draftTitle,
+    selectionOrigin: areaSelection && boxHit ? nodes.get(id) : null,
     groupMove, lasso: areaSelection, paths: freshArea ? [] : selectionPaths,
     previousArea: freshArea ? { paths: selectionPaths, ids: [...multiple], mappedSelection } : null,
     points: areaSelection && selectionTool === 'lasso' ? [worldPoint(event)] : null,
     base: new Set(freshArea ? [] : multiple) };
   if (node && selectedTheme() === themes.brutalist) draw();
 });
+
+// A box used as the drawing surface should not join its own contents.
+function insideSelectionBox(item) {
+  const origin = drag.selectionOrigin;
+  return origin && (origin === item || (isTextBox(item.node) && containsTextBox(item, origin)));
+}
 
 function insidePolygon(point, polygon) {
   let contained = false;
@@ -7720,6 +7756,7 @@ function moveDrag(event) {
       const region = { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
       for (const [id, item] of nodes) {
         if (item.element.hidden || photoOwner(item.node)) continue;
+        if (insideSelectionBox(item)) continue;
         const hit = isInkNode(item.node) ? strokeInSelection(item.node, region, drag.points) : insidePolygon(item.node, drag.points);
         if (hit) multiple.add(id);
       }
@@ -7739,7 +7776,7 @@ function moveDrag(event) {
     clearMultiple();
     for (const id of drag.base) multiple.add(id);
     for (const item of nodes.values()) {
-      if (item.element.hidden || photoOwner(item.node)) continue;
+      if (item.element.hidden || photoOwner(item.node) || insideSelectionBox(item)) continue;
       if (isInkNode(item.node)) {
         if (strokeInSelection(item.node, { left, top, right, bottom })) multiple.add(item.node.id);
         continue;
@@ -8013,6 +8050,8 @@ function shortcut(event) {
   // While a Chinese IME is composing, some browsers report "Process" or even a
   // committed CJK character instead of the letter. The physical key is still in
   // event.code, so use it for capture and for shortcuts in general.
+  if (!event.ctrlKey && !event.metaKey && !event.altKey &&
+      (raw === '?' || raw === '？' || (event.shiftKey && event.code === 'Slash'))) return 'Shift+/';
   if (raw === '!' || raw === '！') {
     if (!event.ctrlKey && !event.metaKey && !event.altKey) return 'Shift+1';
   }
@@ -8031,8 +8070,8 @@ function shortcut(event) {
 function keyFor(action) {
   if (action === 'paste') return keys.paste.bind;
   if (onlineEdition && action === 'source') return '';
-  if (action === 'exclamation' && workspace.shortcuts.exclamation === undefined &&
-      Object.values(workspace.shortcuts).includes(keys.exclamation.bind)) return '';
+  if ((action === 'exclamation' || action === 'question') && workspace.shortcuts[action] === undefined &&
+      Object.values(workspace.shortcuts).includes(keys[action].bind)) return '';
   if ((action === 'atlas' || action === 'atlasToggle' || action === 'arrow' || action === 'shortcutMode') && workspace.shortcuts[action] === undefined &&
       Object.values(workspace.shortcuts).includes(keys[action].bind)) return '';
   // Keep existing custom bindings when introducing the default B shortcut.
@@ -8045,7 +8084,7 @@ const keyGroups = [
   { title: '常用', actions: ['arrow', 'lasso', ...Object.keys(gestures), 'atlas', 'atlasToggle'] },
   { title: '项目', actions: ['newMap', 'importProject', 'save', 'openFolder'] },
   { title: '画布', actions: ['organize', 'fold', 'zen', 'shortcutMode', 'workbench', 'sticky', 'branchLeft', 'branchRight'] },
-  { title: '节点', actions: ['edit', 'child', 'childLeft', 'childRight', 'exclamation', 'toCode', 'parent', 'source', 'comment', 'search', 'findNode', 'remove'] },
+  { title: '节点', actions: ['edit', 'child', 'childLeft', 'childRight', 'exclamation', 'question', 'toCode', 'parent', 'source', 'comment', 'search', 'findNode', 'remove'] },
 ];
 function drawShortcuts() {
   const list = $('key-list');
@@ -8278,27 +8317,31 @@ function pasteNodes(point) {
   render();
 }
 
-function syncExclamation(element, marked) {
-  const existing = element.querySelector(':scope > .exclamation');
+function syncMark(element, kind, marked) {
+  const existing = element.querySelector(':scope > .' + kind);
   if (!marked) {
     existing?.remove();
   } else if (!existing) {
     const mark = document.createElement('i');
-    mark.className = 'exclamation';
-    mark.textContent = '!';
+    mark.className = kind;
+    mark.textContent = kind === 'question-mark' ? '?' : '!';
     mark.setAttribute('aria-hidden', 'true');
     element.append(mark);
   }
 }
 
+function toggleNodeMark(kind) {
+  const node = byId(multiple.size === 1 ? [...multiple][0] : selected);
+  if (!node || multiple.size > 1 || activeEdge) return;
+  const target = kind === 'question' && isTextBox(node) ? textOptions(node) : node;
+  target[kind] = !target[kind];
+  persist();
+  render();
+}
+
 const actions = {
-  exclamation() {
-    const node = byId(multiple.size === 1 ? [...multiple][0] : selected);
-    if (!node || multiple.size > 1 || activeEdge) return;
-    node.exclamation = !node.exclamation;
-    persist();
-    render();
-  },
+  exclamation: () => toggleNodeMark('exclamation'),
+  question: () => toggleNodeMark('question'),
   newMap: createMap,
   importProject: openImportOptions,
   selectAll() {
@@ -8610,8 +8653,8 @@ document.addEventListener('keydown', event => {
     render();
     return;
   }
-  if (drag?.moved || (event.repeat && [keyFor('fold'), keyFor('zen'), keyFor('exclamation')].includes(combination))) return;
-  if (event.key === '?' && !event.ctrlKey && !event.metaKey) {
+  if (drag?.moved || (event.repeat && [keyFor('fold'), keyFor('zen'), keyFor('exclamation'), keyFor('question')].includes(combination))) return;
+  if (combination === 'Shift+/' && keyFor('question') === combination && !selected && !multiple.size && !activeEdge) {
     event.preventDefault();
     openDialog('key-dialog');
     return;
@@ -9275,6 +9318,8 @@ function panAtlas(left, top, scrolling = false) {
     atlasTop = top;
   }
   const x = -atlasLeft * atlasScale, y = -atlasTop * atlasScale;
+  atlasScroll.style.backgroundPosition = x + 'px ' + y + 'px';
+  atlasScroll.style.setProperty('--atlas-grid', 32 * atlasScale + 'px');
   atlasPlane.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + atlasScale + ')';
   positionAtlasFormat?.();
 }
@@ -9405,7 +9450,7 @@ function editAtlasBox(place, card) {
     item.node.x = left + measured.width / 2;
     item.node.y = top + measured.height / 2;
     positionNode(item, text);
-    syncBoxControls(toolbar, size, options);
+    syncBoxControls(toolbar, size, options, item.node.content.note);
     position();
     drawAtlasLinks();
   }
@@ -9467,6 +9512,7 @@ function editAtlasBox(place, card) {
   toolbar.onclick = event => {
     const key = event.target.closest('button')?.dataset.format;
     if (!key) return;
+    if (key === 'join') return joinBoxLines(input, item.node.content.note);
     if (['strikeThrough', 'insertOrderedList', 'insertUnorderedList'].includes(key) ||
         (['bold', 'italic'].includes(key) && !window.getSelection().isCollapsed)) document.execCommand(key);
     else changeBoxFormat(options, key);
@@ -9474,7 +9520,7 @@ function editAtlasBox(place, card) {
   };
   input.focus({ preventScroll: true });
   selectBoxText(input);
-  syncBoxControls(toolbar, size, options);
+  syncBoxControls(toolbar, size, options, item.node.content.note);
   position();
 }
 
@@ -9760,7 +9806,8 @@ function renderAtlas() {
     if (!place.text) card.append(document.createElement('canvas'));
     card.append(label);
     updateAreaButtons(place, card);
-    syncExclamation(card, place.exclamation);
+    syncMark(card, 'exclamation', place.exclamation);
+    if (!place.text) syncMark(card, 'question-mark', place.question);
     atlasPlane.append(card);
     atlasCards.set(place, card);
   }
@@ -9949,7 +9996,9 @@ atlasScroll.onpointerdown = event => {
   if (atlas.contains(document.activeElement)) document.activeElement.blur();
   atlasScroll.focus({ preventScroll: true });
   const tool = activeWorkbenchMode();
-  const mode = tool === 'arrow' ? 'arrow' : side ? 'resize' : place ? 'move' : tool === 'text' ? 'text' : 'scroll';
+  // Dragging an unselected card pans the sheet without changing the card's coordinates.
+  const move = place && place === atlasCurrent;
+  const mode = tool === 'arrow' ? 'arrow' : side ? 'resize' : move ? 'move' : !place && tool === 'text' ? 'text' : 'scroll';
   const card = atlasCards.get(place);
   atlasDrag = { id: event.pointerId, mode, point, place, origin: place && { ...place },
     width: card?.offsetWidth, height: card?.offsetHeight,
@@ -9975,7 +10024,7 @@ atlasScroll.onpointermove = event => {
   const point = atlasPoint(event);
   const dx = point.x - d.point.x, dy = point.y - d.point.y;
   if (!d.moved && Math.hypot(dx, dy) * atlasScale < 4) return;
-  if (!d.moved && d.place && d.mode !== 'arrow') selectPlace(d.place);
+  if (!d.moved && d.place && d.mode !== 'arrow' && d.mode !== 'scroll') selectPlace(d.place);
   d.moved = true;
   if (d.mode === 'scroll') {
     panAtlas(d.left + (d.x - event.clientX) / atlasScale, d.top + (d.y - event.clientY) / atlasScale);
@@ -10049,7 +10098,7 @@ atlasScroll.onpointerup = atlasScroll.onpointercancel = event => {
     connectAtlas(place?.id ?? point, target?.id ?? end, true);
     selectPlace(null);
   } else if (d.moved) {
-    if (place) {
+    if (place && mode !== 'scroll') {
       panAtlas(atlasLeft, atlasTop);
       saveAtlas();
     }
@@ -10122,10 +10171,13 @@ atlas.onkeydown = event => {
   } else if (['Ctrl+Z', 'Meta+Z', 'Ctrl+Shift+Z', 'Meta+Shift+Z', 'Ctrl+Y'].includes(key)) {
     replayAtlas(key.includes('Shift') || key.endsWith('+Y'));
   } else if (event.target.closest('button')) return;
-  else if (atlasCurrent && key === keyFor('exclamation')) {
+  else if (atlasCurrent && [keyFor('exclamation'), keyFor('question')].includes(key)) {
     if (!event.repeat) {
-      atlasCurrent.exclamation = !atlasCurrent.exclamation;
-      syncExclamation(atlasCards.get(atlasCurrent), atlasCurrent.exclamation);
+      const question = key === keyFor('question');
+      const kind = question ? 'question' : 'exclamation';
+      const target = question && atlasCurrent.text ? (atlasCurrent.format ??= {}) : atlasCurrent;
+      target[kind] = !target[kind];
+      syncMark(atlasCards.get(atlasCurrent), question ? 'question-mark' : kind, target[kind]);
       saveAtlas();
     }
   }
