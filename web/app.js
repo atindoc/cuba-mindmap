@@ -9318,8 +9318,10 @@ function panAtlas(left, top, scrolling = false) {
     atlasTop = top;
   }
   const x = -atlasLeft * atlasScale, y = -atlasTop * atlasScale;
-  atlasScroll.style.backgroundPosition = x + 'px ' + y + 'px';
-  atlasScroll.style.setProperty('--atlas-grid', 32 * atlasScale + 'px');
+  // Moving the 2px Macintosh checkerboard by one pixel reverses its light and dark pixels.
+  if (selectedTheme() !== themes.macintosh) {
+    atlasScroll.style.setProperty('--atlas-origin', 'calc(50% + ' + Math.round(x) + 'px) ' + Math.round(y) + 'px');
+  }
   atlasPlane.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + atlasScale + ')';
   positionAtlasFormat?.();
 }

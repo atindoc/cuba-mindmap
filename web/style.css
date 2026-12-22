@@ -1418,12 +1418,8 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
   & :is(#text-format, #atlas-format) [data-format="question"] { color: #000; background: var(--neo-orange); }
 }
 /* Continue the same screen-resolution desktop behind the search panel. */
+body[data-theme="macintosh"], #board[data-theme="macintosh"] .theme-scene,
 body[data-theme="macintosh"] #atlas-scroll {
-  background:
-    radial-gradient(circle, #0003 1px, transparent 1.3px) 0 0 / var(--atlas-grid) var(--atlas-grid),
-    repeating-conic-gradient(var(--theme-grid) 0 25%, transparent 0 50%) 0 0 / 2px 2px var(--theme-paper);
-}
-body[data-theme="macintosh"], #board[data-theme="macintosh"] .theme-scene {
   background: repeating-conic-gradient(var(--theme-grid) 0 25%, transparent 0 50%) 0 0 / 2px 2px var(--theme-paper);
 }
 :is(#board, #atlas)[data-theme="macintosh"] {
@@ -1987,10 +1983,10 @@ body[data-theme="graffiti"] #atlas { --sheet: #ede6d5; --tab-strip: #e9cd96; --g
 #study-list button:focus-visible { outline-offset: -2px; }
 #atlas-scroll {
   overflow: clip; flex: 1; min-height: 0; cursor: grab;
-  background: radial-gradient(circle, var(--grid) .75px, transparent 1px) 0 0 / var(--atlas-grid) var(--atlas-grid);
+  background: radial-gradient(circle, var(--grid) .75px, transparent 1px) var(--atlas-origin, center top) / 20px 20px;
   outline: none; touch-action: none;
 }
-/* The grid follows the same world origin as the cards. */
+/* Isolate the moving content from the screen-resolution paper texture. */
 #atlas-sheet { position: relative; height: 100%; contain: paint; will-change: transform; }
 #atlas-plane { position: absolute; top: 0; left: 0; width: 720px; height: 100%; transform-origin: 0 0; }
 #atlas-lines { overflow: visible; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; fill: none; stroke: var(--ink); stroke-linejoin: round; stroke-linecap: round; }
