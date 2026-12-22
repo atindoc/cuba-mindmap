@@ -7372,7 +7372,8 @@ function resizeNodeGeometry(state, dx, dy) {
     const change = horizontal && vertical ? (horizontal * dx + vertical * dy * ratio) / (1 + ratio * ratio)
       : horizontal ? horizontal * dx : vertical * dy / ratio;
     node.media.captionWidth = state.previous.captionWidth ?? width;
-    node.media.width = clamp(width + change, 80, 1300);
+    // A pasted image can start outside the usual resize range at extreme zoom.
+    node.media.width = clamp(width + change, Math.min(80, width), Math.max(1300, width));
     node.media.height = node.media.width * ratio;
   } else {
     node.frameSize = { ...state.previous };
@@ -13308,9 +13309,17 @@ function mediaPlacement(node, point, others) {
   return { x: right + size.width / 2 + 20, y: point.y };
 }
 
+function mediaGridPoint(point, index, size, stepX = 226, stepY = 165) {
+  return {
+    x: point.x + index % 3 * Math.max(stepX, (size?.width ?? 0) + 24),
+    y: point.y + Math.floor(index / 3) * Math.max(stepY, (size?.height ?? 0) + 24),
+  };
+}
+
 function dropMedia(mapId, point, assets, ownerId, exact = false) {
   const destination = workspace.maps.find(item => item.id === mapId);
   if (!destination || !assets.length) return;
+  const imageSize = assets.find(asset => asset.kind === 'image')?.size;
   const created = assets.map((asset, index) => {
     const video = asset.kind === 'video';
     // A video dropped from the browser stays one card, exactly like the result
@@ -13327,7 +13336,7 @@ function dropMedia(mapId, point, assets, ownerId, exact = false) {
     // fallback is a square that does not match the source result card.
     const size = video && !asset.size?.sizedToImage ? { width: 320, height: 180 } : asset.size;
     return {
-      id: uid(), x: point.x + (index % 3) * 226, y: point.y + Math.floor(index / 3) * 165, title,
+      id: uid(), ...mediaGridPoint(point, index, imageSize), title,
       color: (destination.nodes.length + index) % colors.length,
       media: { id: asset.id, url: asset.url, source: asset.source, sourceTitle: title, kind: asset.kind,
         ...(video && { poster: asset.poster, page: asset.page, width: 320, height: 180, info }),
@@ -13826,9 +13835,10 @@ async function addLocalFiles(files, mapId, point, owner, exact = false, size, dr
       ghost.alt = '';
       ghost.src = preview.src;
       if (size?.shape === 'circle') ghost.style.borderRadius = '50%';
+      const center = mediaGridPoint(point, index, size);
       Object.assign(ghost.style, { width: width + 'px', height: height + 'px',
-        left: point.x + (index % 3) * 226 - width / 2 + 'px',
-        top: point.y + Math.floor(index / 3) * 165 - height / 2 + 'px' });
+        left: center.x - width / 2 + 'px',
+        top: center.y - height / 2 + 'px' });
       layer.append(ghost);
       staged.push(ghost);
     }
@@ -13849,12 +13859,12 @@ async function addLocalFiles(files, mapId, point, owner, exact = false, size, dr
     $('status').hidden = false;
   }
 }
-async function addInlineImage(payload, mapId, point, owner) {
+async function addInlineImage(payload, mapId, point, owner, size) {
   try {
     if (!/^data:image\//i.test(payload.data)) return;
     const blob = await (await fetch(payload.data)).blob();
     await addLocalFiles([new File([blob], payload.title, { type: blob.type })], mapId, point, owner, true,
-      droppedImageSize(payload.width, payload.height, 160, payload.shape));
+      size ?? droppedImageSize(payload.width, payload.height, 160, payload.shape));
   } catch { workspaceError('无法读取粘贴的图片'); }
 }
 
@@ -13971,6 +13981,20 @@ document.addEventListener('copy', event => {
   if (snapshot && writeNodeClipboard(event, snapshot)) clipboard = snapshot;
 });
 
+// Fit the original aspect ratio in mediaLoaded. Convert the screen bounds
+// once so subsequent zooms scale the pasted image with the rest of the map.
+function pastedImageSize(shape) {
+  const size = {
+    width: Math.min(420, viewport.width * .65) / view.scale,
+    height: Math.min(480, viewport.height * .65) / view.scale,
+  };
+  if (shape === 'circle') {
+    const side = Math.min(size.width, size.height);
+    return { width: side, height: side, shape };
+  }
+  return size;
+}
+
 function pasteTransfer(transfer, prevent, { mapId, point }) {
   if (clipboard?.token && (transfer.getData('application/x-cuba-node') === clipboard.token ||
       transfer.getData('text/plain') === clipboard.text)) {
@@ -13987,19 +14011,22 @@ function pasteTransfer(transfer, prevent, { mapId, point }) {
     /\.(?:gif|webp|apng|avif)(?:$|[?#])/i.test(remote.url));
   if (remote?.data && (!files.length || /^data:image\/(gif|apng|webp)/i.test(remote.data))) {
     prevent();
-    addInlineImage(remote, mapId, point);
+    addInlineImage(remote, mapId, point, null, pastedImageSize(remote.shape));
   } else if (files.length && !preferSource) {
     prevent();
-    addLocalFiles(files, mapId, point, null, true);
+    addLocalFiles(files, mapId, point, null, true, pastedImageSize());
   } else if (links.length || remote) {
     prevent();
     const entries = preferSource ? [remote] : links.length ? links : [remote];
+    const size = pastedImageSize();
+    const hasImages = entries.some(entry => imageExtension.test(entry.url) ||
+      (remote?.url === entry.url && remote.kind !== 'video'));
     for (const [index, entry] of entries.entries()) {
-      const dest = { x: point.x + index % 3 * 240, y: point.y + Math.floor(index / 3) * 170 };
+      const dest = mediaGridPoint(point, index, hasImages ? size : null, 240, 170);
       const media = remote?.url === entry.url || imageExtension.test(entry.url) || videoExtension.test(entry.url);
       if (media) {
         const kind = videoExtension.test(entry.url) || (remote?.url === entry.url && remote.kind === 'video') ? 'video' : 'image';
-        dropMedia(mapId, dest, [{ ...entry, kind, title: entry.title || (kind === 'video' ? '视频' : '图片') }], null, true);
+        dropMedia(mapId, dest, [{ ...entry, kind, size: kind === 'image' ? size : undefined, title: entry.title || (kind === 'video' ? '视频' : '图片') }], null, true);
       } else addWebNode(entry, dest, false);
     }
   } else if (transfer.getData('text/plain').trim()) {
