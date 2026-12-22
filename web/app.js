@@ -6739,13 +6739,6 @@ board.addEventListener('click', event => {
       }
       if (isNib(node)) pickNibSegment(node, event);
       selectPointerNode(id);
-      if (event.detail === 1 && !event.altKey && isShapeableNode(node) && !cameraMotion?.zooming) {
-        const y = view.y + node.y * view.scale;
-        if (y > viewport.height * .75) {
-          // Allow a second press to cancel the pan before the double-click target moves.
-          moveCamera(view.x, viewport.height * .55 - node.y * view.scale, focusDuration, view.scale, 200);
-        }
-      }
     } else {
       clearMultiple();
       if (event.detail < 2) {
@@ -9091,6 +9084,7 @@ function closeAtlas() {
   if (atlasDrag) return;
   if (atlas.contains(document.activeElement)) document.activeElement.blur();
   if (atlasGraph) atlasOffsets.set(atlasGraph.id, { left: atlasLeft, top: atlasTop, scale: atlasScale });
+  cancelAnimationFrame(atlasFocusFrame);
   atlasWheel = null;
   atlasMenu.open = studyJump.open = false;
   atlas.hidden = true;
@@ -9235,13 +9229,14 @@ $('atlas-tabs').onwheel = event => {
 };
 
 // The viewport moves independently of the node and link coordinates.
-let atlasWheel = null, positionAtlasFormat = null;
+let atlasWheel = null, positionAtlasFormat = null, atlasFocusFrame = 0;
 function atlasHome() {
   // Existing maps were centered at x = 360 in the original 720-unit plane.
   return { left: 360 - atlasScroll.clientWidth / (2 * atlasBaseScale), top: 0, scale: atlasBaseScale };
 }
 
 function panAtlas(left, top, scrolling = false) {
+  cancelAnimationFrame(atlasFocusFrame);
   if (!scrolling) atlasWheel = null;
   // Clamp to the closest view containing a node, including sparse diagonal layouts.
   const width = atlasScroll.clientWidth / atlasScale, height = atlasScroll.clientHeight / atlasScale;
@@ -9277,6 +9272,25 @@ function panAtlas(left, top, scrolling = false) {
   positionAtlasFormat?.();
 }
 
+function focusAtlasPlace(place) {
+  const height = atlasScroll.clientHeight / atlasScale;
+  const start = atlasTop;
+  if (place.y - start <= height * .75) return;
+  const distance = place.y - start - height * .55;
+  // Keep the label under the pointer long enough to start a double-click.
+  const begin = performance.now() + 180;
+  function tick(now) {
+    if (atlasCurrent !== place) return;
+    if (now >= begin) {
+      const t = reducedMotion.matches ? 1 : Math.min(1, (now - begin) / 320);
+      panAtlas(atlasLeft, start + distance * t * t * (3 - 2 * t));
+      if (t === 1) return;
+    }
+    atlasFocusFrame = requestAnimationFrame(tick);
+  }
+  atlasFocusFrame = requestAnimationFrame(tick);
+}
+
 function revealAtlasElement(element) {
   const rect = element.getBoundingClientRect(), bounds = atlasScroll.getBoundingClientRect();
   const dx = rect.left < bounds.left ? rect.left - bounds.left : Math.max(0, rect.right - bounds.right);
@@ -9288,6 +9302,7 @@ atlasScroll.addEventListener('wheel', event => {
   if (event.target.closest('textarea') && !event.ctrlKey && !event.metaKey) return;
   event.preventDefault();
   if (!atlasGraph || atlasDrag || !event.deltaY) return;
+  cancelAnimationFrame(atlasFocusFrame);
   const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? atlasScroll.clientHeight : 1;
   const target = clamp((atlasWheel?.target ?? atlasScale) * Math.exp(-event.deltaY * unit * .0015),
     atlasMinScale, atlasMaxScale);
@@ -9456,6 +9471,7 @@ function editAtlasBox(place, card) {
 }
 
 function editPlace(place, comment = false) {
+  cancelAnimationFrame(atlasFocusFrame);
   const card = atlasCards.get(place);
   if (card.querySelector('textarea,[contenteditable]')) return;
   if (place.text && !comment) return editAtlasBox(place, card);
@@ -9903,6 +9919,7 @@ function atlasTextDrag(frame, start, end) {
 }
 
 atlasScroll.onpointerdown = event => {
+  cancelAnimationFrame(atlasFocusFrame);
   if (!atlasGraph || event.button !== 0 || atlasDrag || event.target.closest('textarea,[contenteditable],button,.hit')) return;
   atlasWheel = null;
   const hit = atlasPlaceAt(event.target);
@@ -10037,7 +10054,10 @@ atlasScroll.onpointerup = atlasScroll.onpointercancel = event => {
   } else if (['shape', 'color'].includes(activeWorkbenchMode())) {
     selectPlace(place);
     styleAtlasSelection(workbenchChoices[workbenchMode]);
-  } else visitPlace(place);
+  } else {
+    visitPlace(place);
+    focusAtlasPlace(place);
+  }
 };
 
 atlasScroll.ondblclick = event => {
@@ -11492,23 +11512,23 @@ function blogTags(node, refresh) {
   return bar;
 }
 
-function moveCamera(x, y, duration, scale = view.scale, delay = 0) {
+function moveCamera(x, y, duration, scale = view.scale) {
   if (cameraMotion?.scale === scale && Math.hypot(cameraMotion.x - x, cameraMotion.y - y) < 1) return;
   const origin = { x: view.x, y: view.y, scale: view.scale };
   const motion = { x, y, scale, zooming: scale > origin.scale };
   cameraMotion = motion;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const stationary = scale === origin.scale && Math.hypot(x - origin.x, y - origin.y) < 1;
-  if ((reduced && !delay) || stationary) {
+  if (reduced || stationary) {
     cameraMotion = null;
     Object.assign(view, { x, y, scale });
     draw();
     return;
   }
-  const start = performance.now() + delay;
+  const start = performance.now();
   function tick(now) {
     if (cameraMotion !== motion) return;
-    const t = reduced ? 1 : clamp((now - start) / duration, 0, 1);
+    const t = clamp((now - start) / duration, 0, 1);
     const amount = t * t * (3 - 2 * t);
     view.scale = origin.scale + (scale - origin.scale) * amount;
     view.x = origin.x + (x - origin.x) * amount;
@@ -11517,8 +11537,7 @@ function moveCamera(x, y, duration, scale = view.scale, delay = 0) {
     if (t < 1) requestAnimationFrame(tick);
     else cameraMotion = null;
   }
-  if (delay) setTimeout(() => requestAnimationFrame(tick), delay);
-  else requestAnimationFrame(tick);
+  requestAnimationFrame(tick);
 }
 
 // Use the same destination from every overview zoom. A draft title needs
