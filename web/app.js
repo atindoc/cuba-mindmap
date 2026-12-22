@@ -160,7 +160,8 @@ const keys = {
   atlasToggle: { label: '切换 Map', bind: 'M' },
   organize: { label: '一键整理', bind: 'I' },
   fold: { label: '折叠或展开分支', bind: 'Q' },
-  zen: { label: '专注模式', bind: 'Z' },
+  zen: { label: 'Zen Mode', bind: 'Z' },
+  shortcutMode: { label: '快捷键模式（Esc 退出）', bind: 'X' },
   edit: { label: '编辑标题', bind: 'Enter' },
   child: { label: '新建子节点', bind: 'Tab' },
   childLeft: { label: '左侧新建子节点', bind: 'J' },
@@ -8031,7 +8032,7 @@ function keyFor(action) {
   if (onlineEdition && action === 'source') return '';
   if (action === 'exclamation' && workspace.shortcuts.exclamation === undefined &&
       Object.values(workspace.shortcuts).includes(keys.exclamation.bind)) return '';
-  if ((action === 'atlas' || action === 'atlasToggle' || action === 'arrow') && workspace.shortcuts[action] === undefined &&
+  if ((action === 'atlas' || action === 'atlasToggle' || action === 'arrow' || action === 'shortcutMode') && workspace.shortcuts[action] === undefined &&
       Object.values(workspace.shortcuts).includes(keys[action].bind)) return '';
   // Keep existing custom bindings when introducing the default B shortcut.
   if (action === 'workbench' && workspace.shortcuts.workbench === undefined &&
@@ -8042,7 +8043,7 @@ function keyFor(action) {
 const keyGroups = [
   { title: '常用', actions: ['arrow', 'lasso', ...Object.keys(gestures), 'atlas', 'atlasToggle'] },
   { title: '项目', actions: ['newMap', 'importProject', 'save', 'openFolder'] },
-  { title: '画布', actions: ['organize', 'fold', 'zen', 'workbench', 'sticky', 'branchLeft', 'branchRight'] },
+  { title: '画布', actions: ['organize', 'fold', 'zen', 'shortcutMode', 'workbench', 'sticky', 'branchLeft', 'branchRight'] },
   { title: '节点', actions: ['edit', 'child', 'childLeft', 'childRight', 'exclamation', 'toCode', 'parent', 'source', 'comment', 'search', 'findNode', 'remove'] },
 ];
 function drawShortcuts() {
@@ -8315,6 +8316,7 @@ const actions = {
   organize: organizeCurrentMap,
   fold: toggleBranches,
   zen: toggleZenMode,
+  shortcutMode: enterShortcutMode,
   edit() {
     if (multiple.size > 1) { packSelection(); return; }
     if (multiple.size === 1) { selected = [...multiple][0]; clearMultiple(); }
@@ -10336,7 +10338,8 @@ function openProjectsFolder() {
 }
 $('undo').addEventListener('click', () => replay());
 $('redo').addEventListener('click', () => replay(true));
-$('shortcut-mode').addEventListener('click', () => {
+function enterShortcutMode() {
+  if (document.body.classList.contains('shortcut-mode')) return;
   finishEdit();
   closeMenus();
   cancelBranchLink();
@@ -10346,7 +10349,8 @@ $('shortcut-mode').addEventListener('click', () => {
   drawResizeFrame();
   hideSidebar(false);
   focusBoard();
-});
+}
+$('shortcut-mode').addEventListener('click', enterShortcutMode);
 $('shortcuts')?.addEventListener('click', () => {
   $('other-dialog')?.close();
   openDialog('key-dialog');

@@ -1596,6 +1596,7 @@ body[data-theme="macintosh"] {
     button:not(:disabled, .workbench-swatch):is(:hover, :active, :focus-visible, [aria-pressed="true"], [aria-expanded="true"], [aria-current="true"]) {
     background: var(--ui-active); color: var(--ui-active-text);
   }
+  & #key-list { --ui-active: #000; --ui-active-text: #fff; }
   & #management { --map-icon-size: 18px; }
   & #projects .map-icon { background: transparent; color: inherit; border: none; }
   & #workbench {
