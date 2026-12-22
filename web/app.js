@@ -8046,8 +8046,7 @@ const keyGroups = [
   { title: '常用', actions: ['arrow', 'lasso', ...Object.keys(gestures), 'atlas', 'atlasToggle'] },
   { title: '项目', actions: ['newMap', 'importProject', 'save', 'openFolder'] },
   { title: '画布', actions: ['organize', 'fold', 'zen', 'workbench', 'sticky', 'branchLeft', 'branchRight'] },
-  { title: '节点', actions: ['edit', 'child', 'childLeft', 'childRight', 'exclamation', 'toCode', 'parent', 'source', 'comment', 'search', 'findNode'] },
-  { title: '编辑', actions: ['selectAll', 'copy', 'cut', 'paste', 'remove'] },
+  { title: '节点', actions: ['edit', 'child', 'childLeft', 'childRight', 'exclamation', 'toCode', 'parent', 'source', 'comment', 'search', 'findNode', 'remove'] },
 ];
 function drawShortcuts() {
   const list = $('key-list');
@@ -8065,7 +8064,7 @@ function drawShortcuts() {
       const row = document.createElement('div');
       row.className = 'shortcut-row';
       const term = document.createElement('span');
-      const binding = document.createElement(action === 'paste' ? 'kbd' : 'button');
+      const binding = document.createElement('button');
       term.className = 'shortcut-label';
       term.textContent = keys[action].label;
       if (gestures[action]) {
@@ -8080,10 +8079,8 @@ function drawShortcuts() {
       }
       binding.className = 'shortcut-key';
       binding.textContent = capturingKey === action ? '按下快捷键…' : (keyFor(action) || '未设置');
-      if (action !== 'paste') {
-        binding.dataset.shortcut = action;
-        binding.setAttribute('aria-pressed', String(capturingKey === action));
-      }
+      binding.dataset.shortcut = action;
+      binding.setAttribute('aria-pressed', String(capturingKey === action));
       row.append(term, binding);
       section.append(row);
     }
@@ -8131,7 +8128,7 @@ function applyShortcut(event) {
     }
     const directionArrow = ['branchLeft', 'branchRight'].includes(capturingKey) && ['ArrowLeft', 'ArrowRight'].includes(combination);
     if ((gesture && ['Delete', 'Backspace', 'Home', 'Ctrl+Z', 'Ctrl+Y', 'Ctrl+Shift+Z', 'Meta+Z', 'Meta+Shift+Z', 'Meta+A', 'Meta+C', 'Meta+V'].includes(combination)) ||
-        combination === keys.paste.bind || combination === 'Shift+Enter' ||
+        ['selectAll', 'copy', 'cut', 'paste'].some(action => keyFor(action) === combination) || combination === 'Shift+Enter' ||
         (combination.startsWith('Arrow') && !directionArrow) || combination === '?') {
       $('key-status').textContent = '该按键不能用于快捷键';
       $('key-status').hidden = false;
