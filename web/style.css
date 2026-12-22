@@ -2038,6 +2038,7 @@ body[data-theme="graffiti"] .atlas-areas button { border-radius: 48% 54% 46% 52%
   #mcp-prompt { font-size: 12px; }
 }
 #key-dialog { height: min(780px, 90dvh); }
+#key-dialog::backdrop { background: transparent; }
 #keys-page, #mcp-help { flex: 1; min-height: 0; }
 #keys-page { display: flex; flex-direction: column; }
 

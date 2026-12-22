@@ -147,8 +147,8 @@ const videoExtension = /\.(?:mp4|m4v|webm|ogv|mov)(?:$|[?#])/i;
 const hlsExtension = /\.m3u8(?:$|[?#])/i;
 const videoStream = url => videoExtension.test(url) || hlsExtension.test(url);
 const gestures = {
-  multiSelect: { label: '框选 / 套索 / 多选', bind: 'Ctrl', hint: '拖动空白处框选或套索，单击节点多选或取消选中。' },
-  clickLink: { label: '节点连线', bind: 'Shift', hint: '画布和 Map 中单击另一节点连线，画布中也可拖动节点连线。' },
+  multiSelect: { label: '框选 / 套索 / 多选', bind: 'Ctrl', hint: '拖动框选或套索，点击增减选中节点。' },
+  clickLink: { label: '节点连线', bind: 'Shift', hint: '点击另一节点连线，画布上也可拖动连线。' },
 };
 const keys = {
   ...gestures,
@@ -157,32 +157,32 @@ const keys = {
   save: { label: '导出当前脑图', bind: 'Ctrl+S' },
   openFolder: { label: '打开脑图保存文件夹', bind: 'Ctrl+Shift+O' },
   atlas: { label: '框选 Map', bind: '3' },
-  atlasToggle: { label: '打开 / 关闭 Map', bind: 'M' },
+  atlasToggle: { label: '切换 Map', bind: 'M' },
   organize: { label: '一键整理', bind: 'I' },
-  fold: { label: '折叠／展开子节点', bind: 'Q' },
-  zen: { label: 'Zen mode', bind: 'Z' },
-  edit: { label: '编辑标题／继续输入', bind: 'Enter' },
-  child: { label: '创建子节点', bind: 'Tab' },
-  childLeft: { label: '在左侧新建子节点', bind: 'J' },
-  childRight: { label: '在右侧新建子节点', bind: 'K' },
+  fold: { label: '折叠或展开分支', bind: 'Q' },
+  zen: { label: '专注模式', bind: 'Z' },
+  edit: { label: '编辑标题', bind: 'Enter' },
+  child: { label: '新建子节点', bind: 'Tab' },
+  childLeft: { label: '左侧新建子节点', bind: 'J' },
+  childRight: { label: '右侧新建子节点', bind: 'K' },
   parent: { label: '选中父节点', bind: 'Shift+Tab' },
   source: { label: '打开／关闭博客', bind: onlineEdition ? '' : 'B' },
-  workbench: { label: '展开／收起画布工具', bind: onlineEdition ? 'B' : '' },
-  comment: { label: '编辑节点评论', bind: 'O' },
-  search: { label: '用搜索引擎搜索选中节点', bind: 'S' },
-  findNode: { label: '在脑图中查找节点', bind: 'F' },
+  workbench: { label: '切换画布工具栏', bind: onlineEdition ? 'B' : '' },
+  comment: { label: '编辑评论', bind: 'O' },
+  search: { label: '网页搜索选中节点', bind: 'S' },
+  findNode: { label: '图内查找节点', bind: 'F' },
   branchLeft: { label: '分支向左', bind: 'ArrowLeft' },
   branchRight: { label: '分支向右', bind: 'ArrowRight' },
-  arrow: { label: '打开 / 关闭箭头工具', bind: 'A' },
+  arrow: { label: '切换箭头工具', bind: 'A' },
   lasso: { label: '套索', bind: 'L' },
-  sticky: { label: '文本框（选中图片、链接、代码卡片或箭头时添加标注）', bind: 'W' },
-  exclamation: { label: '选中节点添加感叹号（！），再按取消', bind: 'Shift+1' },
+  sticky: { label: '新建文本框或添加标注', bind: 'W' },
+  exclamation: { label: '切换感叹号标记', bind: 'Shift+1' },
   toCode: { label: '转换为代码块', bind: String.fromCharCode(96) },
   selectAll: { label: '全选可见节点', bind: 'Ctrl+A' },
-  copy: { label: '复制节点', bind: 'Ctrl+C' },
-  cut: { label: '剪切知识点', bind: 'Ctrl+X' },
-  paste: { label: '粘贴知识点', bind: 'Ctrl+V' },
-  remove: { label: '删除选中项', bind: 'D' },
+  copy: { label: '复制', bind: 'Ctrl+C' },
+  cut: { label: '剪切', bind: 'Ctrl+X' },
+  paste: { label: '粘贴', bind: 'Ctrl+V' },
+  remove: { label: '删除', bind: 'D' },
 };
 const uid = () => crypto.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 const strokePaths = new WeakMap();
@@ -8043,7 +8043,7 @@ function keyFor(action) {
 }
 
 const keyGroups = [
-  { title: '常用快捷键', actions: ['arrow', 'lasso', ...Object.keys(gestures), 'atlas', 'atlasToggle'] },
+  { title: '常用', actions: ['arrow', 'lasso', ...Object.keys(gestures), 'atlas', 'atlasToggle'] },
   { title: '项目', actions: ['newMap', 'importProject', 'save', 'openFolder'] },
   { title: '画布', actions: ['organize', 'fold', 'zen', 'workbench', 'sticky', 'branchLeft', 'branchRight'] },
   { title: '节点', actions: ['edit', 'child', 'childLeft', 'childRight', 'exclamation', 'toCode', 'parent', 'source', 'comment', 'search', 'findNode'] },
@@ -8075,7 +8075,7 @@ function drawShortcuts() {
         if (hint.textContent) term.append(hint);
       } else if (action === 'atlas' && keyFor(action)) {
         const hint = document.createElement('small');
-        hint.textContent = `按住 ${keyFor(action)} 框选，或框选 / 套索后按 ${keyFor(action)} 创建地图节点`;
+        hint.textContent = `按住框选，或选中后按 ${keyFor(action)} 创建地图节点。`;
         term.append(hint);
       }
       binding.className = 'shortcut-key';
@@ -8091,10 +8091,9 @@ function drawShortcuts() {
   }
   const fixed = document.createElement('section');
   fixed.className = 'shortcut-group';
-  addHeading(fixed, '固定鼠标操作与快捷键', 'h2').className = 'shortcut-group-title';
-  for (const [label, gesture, note] of [
+  addHeading(fixed, '固定操作', 'h2').className = 'shortcut-group-title';
+  for (const [label, gesture] of [
     ['新建画布节点', '双击空白处'],
-    ['缩放 Map', '滚轮', '以鼠标位置为中心缩放（70%～160%），拖动空白处平移。'],
     ['重置 Map 视图', 'Home'],
     ['重命名 Map', '双击标签页'],
     ['退出', 'Esc'],
@@ -8105,11 +8104,6 @@ function drawShortcuts() {
     term.className = 'shortcut-label';
     key.className = 'shortcut-key shortcut-gesture';
     term.textContent = label;
-    if (note) {
-      const hint = document.createElement('small');
-      hint.textContent = note;
-      term.append(hint);
-    }
     key.textContent = gesture;
     row.append(term, key);
     fixed.append(row);
@@ -15925,7 +15919,23 @@ function closeMcpList() {
   $('mcp-maps').replaceChildren();
   $('mcp-count').textContent = '连接中的脑图（0）';
 }
-$('key-dialog').addEventListener('close', closeMcpList);
+const helpDialog = $('key-dialog');
+helpDialog.addEventListener('close', closeMcpList);
+// Backdrop clicks target the dialog itself, as do clicks on its padding.
+function outsideHelpDialog(event) {
+  if (event.target !== helpDialog) return false;
+  const rect = helpDialog.getBoundingClientRect();
+  return event.clientX < rect.left || event.clientX >= rect.right ||
+    event.clientY < rect.top || event.clientY >= rect.bottom;
+}
+let helpPressedOutside = false;
+helpDialog.addEventListener('pointerdown', event => {
+  helpPressedOutside = outsideHelpDialog(event);
+});
+helpDialog.addEventListener('click', event => {
+  if (helpPressedOutside && outsideHelpDialog(event)) helpDialog.close();
+  helpPressedOutside = false;
+});
 
 function showHelpPage(mcp) {
   capturingKey = null;
