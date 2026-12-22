@@ -9282,11 +9282,11 @@ function focusAtlasPlace(place) {
   if (place.y - start <= height * .75) return;
   const distance = place.y - start - height * .55;
   // Keep the label under the pointer long enough to start a double-click.
-  const begin = performance.now() + 70;
+  const begin = performance.now() + 180;
   function tick(now) {
     if (atlasCurrent !== place) return;
     if (now >= begin) {
-      const t = reducedMotion.matches ? 1 : Math.min(1, (now - begin) / 140);
+      const t = reducedMotion.matches ? 1 : Math.min(1, (now - begin) / 320);
       panAtlas(atlasLeft, start + distance * t * t * (3 - 2 * t));
       if (t === 1) return;
     }
