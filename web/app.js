@@ -16418,12 +16418,13 @@ commandButton.onclick = async () => {
 };
 
 // Retain only visual preferences. Node IDs and geometry stay in this session.
-// Retire the old browser cache. It must never override a user's file.
-try {
-  localStorage.removeItem('cuba.layout.preferences.v1');
-  localStorage.removeItem('cuba.layout.remember.v1');
-} catch {}
+// Keep the switch across visits, but never let cached styles override cuba.json.
 const mcpRemember = $('mcp-remember');
+const mcpRememberKey = 'cuba.layout.remember.v1';
+try {
+  mcpRemember.checked = localStorage.getItem(mcpRememberKey) === 'true';
+  localStorage.removeItem('cuba.layout.preferences.v1');
+} catch { /* The switch still works for this page without storage. */ }
 // Shared by the page and downloaded script. Never persist text, IDs or raw coordinates.
 function validateStyleFile(saved, shapesAllowed, arrowsAllowed, personal) {
   const { direction, rootColor, palette, shapes, arrow, branchScale, step } = saved ?? {};
@@ -16620,7 +16621,18 @@ async function syncMcpMemory() {
   await syncStyleFile(session, 'load');
   await session.sync;
 }
-mcpRemember.onchange = syncMcpMemory;
+mcpRemember.onchange = () => {
+  try { localStorage.setItem(mcpRememberKey, String(mcpRemember.checked)); }
+  catch { /* Keep the current choice for this page. */ }
+  syncMcpMemory();
+};
+window.addEventListener('storage', event => {
+  if (event.key !== mcpRememberKey || event.storageArea !== localStorage) return;
+  const checked = event.newValue === 'true';
+  if (checked === mcpRemember.checked) return;
+  mcpRemember.checked = checked;
+  syncMcpMemory();
+});
 localStyleButton.onclick = async () => {
   try {
     const [handle] = await window.showOpenFilePicker({
