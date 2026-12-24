@@ -4753,13 +4753,17 @@ function boxInk(element) {
     (rgb ? '#' + rgb.slice(1).map(n => Number(n).toString(16).padStart(2, '0')).join('') : '');
 }
 
-function readBoxContent(root, range = null, color = '', inherited = '', parts = []) {
+function validBoxSize(size) {
+  return Number.isFinite(size) && size >= 12 && size <= 72;
+}
+
+function readBoxContent(root, range = null, color = '', inherited = '', parts = [], size = null) {
   function append(text, ink) {
     if (!text) return;
     const last = parts.at(-1);
-    if (!ink) parts.push(text);
-    else if (last?.[0] === 'SPAN' && last[2] === ink) last[1][0] += text;
-    else parts.push(['SPAN', [text], ink]);
+    if (!ink && !size) parts.push(text);
+    else if (last?.[0] === 'SPAN' && last[2] === ink && (last[3] ?? null) === size) last[1][0] += text;
+    else parts.push(size ? ['SPAN', [text], ink, size] : ['SPAN', [text], ink]);
   }
   for (const child of root.childNodes) {
     if (child.nodeType === Node.TEXT_NODE) {
@@ -4777,9 +4781,11 @@ function readBoxContent(root, range = null, color = '', inherited = '', parts = 
       const tag = child.nodeName === 'P' ? 'DIV' :
         child.nodeName === 'SPAN' && /^(bold|[6-9]00)$/.test(child.style.fontWeight) ? 'B' : child.nodeName;
       const ink = boxInk(child) || inherited;
-      if (boxTags.has(tag)) parts.push([tag, readBoxContent(child, range, color, ink)]);
-      // Flatten color wrappers so repeated recoloring never nests spans.
-      else readBoxContent(child, range, color, ink, parts);
+      const px = parseFloat(child.style.fontSize);
+      const childSize = validBoxSize(px) ? px : size;
+      // Flatten inline styles and merge adjacent runs with the same color and size.
+      if (boxTags.has(tag)) parts.push([tag, readBoxContent(child, range, color, ink, [], childSize)]);
+      else readBoxContent(child, range, color, ink, parts, childSize);
     }
   }
   return parts;
@@ -4815,9 +4821,10 @@ function renderBoxContent(root, text, parts) {
   }
   for (const part of parts) {
     if (typeof part === 'string') root.append(part);
-    else if (Array.isArray(part) && part[0] === 'SPAN' && cssInk(part[2])) {
+    else if (Array.isArray(part) && part[0] === 'SPAN' && (cssInk(part[2]) || validBoxSize(part[3]))) {
       const span = document.createElement('span');
-      span.style.color = part[2];
+      if (cssInk(part[2])) span.style.color = part[2];
+      if (validBoxSize(part[3])) span.style.fontSize = part[3] + 'px';
       renderBoxContent(span, '', part[1]);
       root.append(span);
     } else if (Array.isArray(part) && boxTags.has(part[0])) {
@@ -4856,7 +4863,7 @@ function followBoxCaret(input) {
 
 function boxInputValue(input, options) {
   const parts = readBoxContent(input);
-  if (input.querySelector('b, i, strong, em, u, s, strike, ol, ul, font[color], [style*="color"], [style*="font-weight"]')) options.parts = parts;
+  if (input.querySelector('b, i, strong, em, u, s, strike, ol, ul, font[color], [style*="font-size"], [style*="color"], [style*="font-weight"]')) options.parts = parts;
   else delete options.parts;
   return boxPlainText(parts);
 }
@@ -4946,6 +4953,9 @@ function createBoxEditor(node, options) {
     delete options.bold;
     boxInputValue(input, options);
   }
+  input.addEventListener('input', event => {
+    if (event.inputType === 'historyRedo') resolveBoxSizeMarks(input);
+  });
   // Only prepare the first IME update. Later updates select the provisional text.
   let startingComposition = false;
   input.addEventListener('compositionstart', () => { startingComposition = true; });
@@ -4989,7 +4999,11 @@ function editTextBox(node, freshBox = false, pointer = null, originalLeg = node.
   item.element.replaceChildren(input);
   input.addEventListener('input', () => updateBoxInput(item));
   input.addEventListener('blur', event => {
-    if (edit?.input !== input || event.relatedTarget === textSize) return;
+    if (edit?.input !== input) return;
+    if (event.relatedTarget === textSize) {
+      edit.sizeRange = boxSelection(input)?.cloneRange();
+      return;
+    }
     if (edit.colorRange && workbenchPanel.contains(event.relatedTarget)) return;
     finishEdit();
   });
@@ -5050,8 +5064,56 @@ function joinBoxLines(input, text) {
   document.execCommand('insertText', false, joined);
 }
 
+function boxRangeSize(options, range) {
+  if (!range) return options.size || 20;
+  const start = range.startContainer;
+  const walker = document.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+  walker.currentNode = start;
+  let run = start;
+  while (run && (run.nodeType !== Node.TEXT_NODE || !range.intersectsNode(run) ||
+      (run === start && range.startOffset === run.length))) run = walker.nextNode();
+  return run ? Math.round(parseFloat(getComputedStyle(run.parentElement).fontSize)) : options.size || 20;
+}
+
+// Redo can restore the browser's original size attribute on the same element.
+const boxSizeMarks = new WeakMap();
+function resolveBoxSizeMarks(input, size) {
+  for (const mark of input.querySelectorAll('font[size="1"]')) {
+    const px = size ?? boxSizeMarks.get(mark);
+    if (!px) continue;
+    boxSizeMarks.set(mark, px);
+    mark.removeAttribute('size');
+    mark.style.fontSize = px + 'px';
+  }
+}
+
+function setBoxSize(input, options, range, size) {
+  if (!range) {
+    options.size = size;
+    return;
+  }
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+  // Let the browser split inline formatting and list items as one undoable edit.
+  // Native fontSize only accepts 1–7. Replace the temporary mark with exact pixels.
+  document.execCommand('fontSize', false, '1');
+  resolveBoxSizeMarks(input, size);
+}
+
+function commitBoxSize(field, input, options, range) {
+  const value = field.value.trim();
+  const size = clamp(Math.round(Number(value)), 12, 72);
+  if (value && Number.isFinite(size) && value !== field.dataset.initial) setBoxSize(input, options, range, size);
+  else if (range) {
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+}
+
 function syncBoxControls(textFormat, textSize, options, text, input) {
-  const size = options.size || 20;
+  const size = boxRangeSize(options, boxSelection(input));
   if (document.activeElement !== textSize) textSize.value = size;
   for (const button of textFormat.querySelectorAll('button')) {
     const key = button.dataset.format;
@@ -5138,7 +5200,10 @@ textFormat.addEventListener('pointerdown', event => {
   event.preventDefault();
   if (document.activeElement === textSize) (edit?.input ?? board).focus({ preventScroll: true });
 });
-textSize.addEventListener('focus', () => textSize.select());
+textSize.addEventListener('focus', () => {
+  textSize.dataset.initial = textSize.value;
+  textSize.select();
+});
 textSize.addEventListener('click', () => textSize.select());
 textSize.addEventListener('keydown', event => {
   event.stopPropagation();
@@ -5150,20 +5215,18 @@ textSize.addEventListener('keydown', event => {
 textSize.addEventListener('blur', event => {
   const item = nodes.get(selected);
   if (!isTextBox(item?.node)) return;
-  const options = textOptions(item.node);
-  const value = textSize.value.trim();
-  const size = clamp(Math.round(Number(value)), 12, 72);
-  if (value && Number.isFinite(size) && size !== (options.size || 20)) {
-    options.size = size;
-    reflowTextBox(item);
-    if (!edit) persist();
-  }
-  textSize.value = options.size || 20;
-  if (edit?.type === 'box' && event.relatedTarget !== edit.input) finishEdit();
+  if (edit?.type !== 'box') return;
+  commitBoxSize(textSize, edit.input, edit.options, edit.sizeRange);
+  delete edit.sizeRange;
+  updateBoxInput(item);
+  if (event.relatedTarget !== edit.input) finishEdit();
 });
-function changeBoxFormat(options, key) {
-  if (key === 'larger' || key === 'smaller') options.size = clamp((options.size || 20) + (key === 'larger' ? 2 : -2), 12, 72);
-  else if (['left', 'center', 'right'].includes(key)) options.align = key;
+function changeBoxFormat(options, key, input) {
+  if (key === 'larger' || key === 'smaller') {
+    const range = boxSelection(input);
+    const size = boxRangeSize(options, range);
+    setBoxSize(input, options, range, clamp(size + (key === 'larger' ? 2 : -2), 12, 72));
+  } else if (['left', 'center', 'right'].includes(key)) options.align = key;
   else if (key === 'border') {
     options.fill = boxFilled(options);
     const next = boxBorders[boxBorder(options)].next;
@@ -5187,9 +5250,12 @@ textFormat.addEventListener('click', event => {
     return;
   }
   if (key === 'join') return joinBoxLines(edit.input, edit.text);
-  changeBoxFormat(options, key);
-  reflowTextBox(item);
-  if (!edit) persist();
+  changeBoxFormat(options, key, edit?.input);
+  if (edit) updateBoxInput(item);
+  else {
+    reflowTextBox(item);
+    persist();
+  }
 });
 
 function startInlineSource(node, type, caretOffset = 0) {
@@ -5363,6 +5429,8 @@ function removeEdge(id) {
 
 function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
   if (!edit) return false;
+  // Board pointerdown can finish editing before the size field loses focus.
+  if (!cancel && edit.type === 'box' && document.activeElement === textSize) edit.input.focus({ preventScroll: true });
   const session = edit;
   const { id, input, draft, type, returnId, manuallyPlaced, inline } = session;
   const scroll = type === 'code' && !inline ? [input.scrollLeft, input.scrollTop] : null;
@@ -9654,7 +9722,11 @@ function editAtlasBox(place, card) {
     layoutAtlas();
   }
   input.oninput = reflow;
-  input.onblur = event => { if (event.relatedTarget !== size) finish(); };
+  let sizeRange;
+  input.onblur = event => {
+    if (event.relatedTarget === size) sizeRange = boxSelection(input)?.cloneRange();
+    else finish();
+  };
   input.onkeydown = event => {
     if (event.isComposing || event.keyCode === 229) return;
     if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) {
@@ -9671,7 +9743,10 @@ function editAtlasBox(place, card) {
       input.focus({ preventScroll: true });
     }
   };
-  size.onfocus = () => size.select();
+  size.onfocus = () => {
+    size.dataset.initial = size.value;
+    size.select();
+  };
   size.onkeydown = event => {
     if (event.key !== 'Enter' && event.key !== 'Escape') return;
     event.preventDefault();
@@ -9680,7 +9755,7 @@ function editAtlasBox(place, card) {
     input.focus({ preventScroll: true });
   };
   size.onblur = event => {
-    if (size.value.trim() && Number.isFinite(Number(size.value))) options.size = clamp(Math.round(Number(size.value)), 12, 72);
+    commitBoxSize(size, input, options, sizeRange);
     reflow();
     if (event.relatedTarget !== input) finish();
   };
@@ -9691,7 +9766,7 @@ function editAtlasBox(place, card) {
     if (key === 'bold') toggleBoxBold(input);
     else if (['strikeThrough', 'insertOrderedList', 'insertUnorderedList'].includes(key) ||
         (key === 'italic' && !window.getSelection().isCollapsed)) document.execCommand(key);
-    else changeBoxFormat(options, key);
+    else changeBoxFormat(options, key, input);
     reflow();
   };
   input.focus({ preventScroll: true });
