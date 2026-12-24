@@ -2101,8 +2101,6 @@ body[data-theme="graffiti"] .atlas-areas button { border-radius: 48% 54% 46% 52%
 @media (max-width: 580px) { #mcp-progress { bottom: 78px; } }
 .map-node[data-mcp-moving] { outline: 3px solid var(--focus); outline-offset: 5px; }
 
-#sidebar-body .image-results .copy-image { padding: 3px 6px; border: 1px solid currentColor; border-radius: 4px; }
-
 #ask-area, #area-chat, #go-lab {
   background: var(--sheet, white); color: var(--ink, #161922); border: 1px solid currentColor;
   box-shadow: 0 5px 25px #13254322; border-radius: 12px; font: 14px/1.5 system-ui;

@@ -12896,22 +12896,12 @@ async function appendSearchImages(term, body, signal, capture) {
       });
       dragWebImage(image, { url: full, source, title });
       figure.append(image);
-      const media = { kind: 'image', url, source, sourceTitle: title,
-        ...droppedImageSize(page.thumbnail.width, page.thumbnail.height) };
       if (capture && new URL(url).origin === 'https://upload.wikimedia.org') {
         const imageId = uid();
         capture.images.push({ imageId, title, source });
-        capture.assets.set(imageId, media);
+        capture.assets.set(imageId, { kind: 'image', url, source, sourceTitle: title,
+          ...droppedImageSize(page.thumbnail.width, page.thumbnail.height) });
       }
-      const copy = actionButton('复制图片', async () => {
-        const node = { id: uid(), x: 0, y: 0, title, color: 0, media };
-        const ok = await writeCanvasClipboard({ map: map.id, nodes: [node], edges: [], selectedIds: [node.id], token: uid(), text: url });
-        copy.textContent = ok ? '已复制到画布剪贴板' : '请拖动图片到画布';
-        focusBoard();
-        setTimeout(() => { copy.textContent = '复制图片'; }, 2200);
-      });
-      copy.className = 'copy-image';
-      figure.append(copy);
       if (source) figure.append(actionButton(title, () => openWebPreview(source)));
       gallery.append(figure);
     }
