@@ -8839,21 +8839,40 @@ function organizeMap() {
   const changed = new Set();
   const gap = 28;
   const clearance = 18;
-  for (const side of [-1, 1]) {
-    const children = direct.filter(child => (Math.sign(child.x - center.x) || direction) === side)
-      .sort((a, b) => a.y - b.y || a.x - b.x);
+  // A steep outer branch may still belong to a column. Use vertical
+  // ports only when the child actually clears the indicated parent face.
+  const rowAnchors = [...cards.values()].filter(({ node, box }) => {
+    const yGap = Math.max(box.top - parentBox.bottom, parentBox.top - box.bottom);
+    if (yGap <= 0) return false;
+    const xGap = Math.max(box.left - parentBox.right, parentBox.left - box.right);
+    if (xGap <= 0) return true;
+    if (xGap > Math.max(gap, yGap)) return false;
+    const side = Math.sign(node.y - center.y);
+    const edge = incoming.get(node.id).find(edge => edge.from === center.id);
+    return edge.startPort?.[1] === side && edge.endPort?.[1] === -side;
+  });
+  const vertical = new Set(direct.filter(node => rowAnchors.some(anchor =>
+    Math.abs(anchor.node.y - node.y) < Math.min(anchor.box.bottom - anchor.box.top,
+      cards.get(node).box.bottom - cards.get(node).box.top) / 2)));
+
+  for (const [axis, side] of [['x', -1], ['x', 1], ['y', -1], ['y', 1]]) {
+    const row = axis === 'y', cross = row ? 'x' : 'y';
+    const children = direct.filter(child => vertical.has(child) === row &&
+      (Math.sign(child[axis] - center[axis]) || direction) === side)
+      .sort((a, b) => a[cross] - b[cross] || a[axis] - b[axis]);
     if (!children.length) continue;
-    const near = side > 0 ? 'left' : 'right';
-    const far = side > 0 ? 'right' : 'left';
+    const [low, high, before, after] = row ? ['top', 'bottom', 'left', 'right'] : ['left', 'right', 'top', 'bottom'];
+    const near = side > 0 ? low : high;
+    const far = side > 0 ? high : low;
     const stack = children.map(child => cards.get(child));
 
-    let nextTop = 0;
+    let cursor = 0;
     for (const card of stack) {
-      card.dy = nextTop - card.footprint.top;
-      nextTop = card.footprint.bottom + card.dy + gap;
+      card.offset = cursor - card.footprint[before];
+      cursor = card.footprint[after] + card.offset + gap;
     }
     const first = stack[0], last = stack.at(-1);
-    const originY = center.y - (first.box.top + first.dy + last.box.bottom + last.dy) / 2;
+    const origin = center[cross] - (first.box[before] + first.offset + last.box[after] + last.offset) / 2;
 
     // Keep the column close to its parent and in front of the next generation.
     const parentEdge = side * parentBox[far];
@@ -8863,44 +8882,45 @@ function organizeMap() {
       for (const id of outgoing.get(node.id) ?? []) {
         if (!isVisible(id) || childIds.has(id) || fixed.has(id) || parentOf(id) !== node.id) continue;
         const grandchild = byId(id);
-        if (!grandchild || photoOwner(grandchild) || side * (grandchild.x - center.x) <= 0) continue;
+        if (!grandchild || photoOwner(grandchild) || side * (grandchild[axis] - center[axis]) <= 0) continue;
         const edge = side * nodeObstacle(grandchild)[near];
-        maximum = Math.min(maximum, edge - (box.right - box.left) - clearance);
+        maximum = Math.min(maximum, edge - (box[high] - box[low]) - clearance);
       }
     }
     maximum = Math.max(minimum, maximum);
     const preferred = Math.min(parentEdge + 102, maximum);
 
-    // Each obstacle rules out a range of columns and vertical shifts for a card.
+    // Project obstacles onto the layout axis and the perpendicular axis.
     const blocked = [];
     for (const card of stack) {
-      card.dy += originY;
-      const { box, footprint, dy } = card;
+      card.offset += origin;
+      const { box, footprint, offset } = card;
       for (const obstacle of obstacles) {
         const left = side * (obstacle[near] - footprint[far] + box[near]) - clearance;
         const right = side * (obstacle[far] - footprint[near] + box[near]) + clearance;
         if (left >= maximum || right <= minimum) continue;
-        blocked.push({ left, right, top: obstacle.top - footprint.bottom - dy - clearance,
-          bottom: obstacle.bottom - footprint.top - dy + clearance });
+        blocked.push({ left, right, top: obstacle[before] - footprint[after] - offset - clearance,
+          bottom: obstacle[after] - footprint[before] - offset + clearance });
       }
     }
     const centered = nearestOpenPosition(preferred, blocked.filter(box => box.top < 0 && box.bottom > 0)
       .map(box => [box.left, box.right]), minimum, maximum);
     const candidates = new Set([preferred, minimum, maximum]);
     if (centered !== null) candidates.add(centered);
-    let column = preferred, shiftY = 0, best = Infinity;
+    let column = preferred, shift = 0, best = Infinity;
     for (const candidate of candidates) {
       const y = nearestOpenPosition(0, blocked.filter(box => box.left < candidate && box.right > candidate)
         .map(box => [box.top, box.bottom]));
       const cost = Math.abs(candidate - preferred) * 1.5 + Math.abs(y);
       if (cost >= best) continue;
       column = candidate;
-      shiftY = y;
+      shift = y;
       best = cost;
     }
 
-    for (const { node, box, footprint, dy: centeredY } of stack) {
-      const dx = side * column - box[near], dy = centeredY + shiftY;
+    for (const { node, box, footprint, offset } of stack) {
+      const along = side * column - box[near], across = offset + shift;
+      const dx = row ? across : along, dy = row ? along : across;
       if (Math.abs(dx) > .01 || Math.abs(dy) > .01) {
         node.x += dx;
         node.y += dy;
@@ -8910,10 +8930,17 @@ function organizeMap() {
         top: footprint.top + dy, bottom: footprint.bottom + dy });
     }
   }
-  if (!changed.size) return;
+  // Dragging either endpoint pins both. Re-route even when every card
+  // was already aligned, without disturbing manual connections elsewhere.
+  let rerouted = false;
   for (const edge of map.edges) {
-    if (changed.has(edge.from) || changed.has(edge.to)) delete edge.routeGuide;
+    if (edge.from === center.id && cards.has(byId(edge.to)) &&
+        (edge.startPort || edge.endPort || edge.startCorner || edge.endCorner || edge.routeGuide)) {
+      resetEdgePorts(edge);
+      rerouted = true;
+    } else if (changed.has(edge.from) || changed.has(edge.to)) delete edge.routeGuide;
   }
+  if (!changed.size && !rerouted) return;
   if (!region) selected = center.id;
   activeEdge = clickAnchor = branchLink = null;
   renderLayoutChange();
