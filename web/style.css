@@ -756,7 +756,8 @@ body { --sidebar-width: min(456px, calc(100vw - 82px)); }
 .blog-reader a { color: #194ab3; }
 #sidebar-body .clip-button { width: 22px; height: 22px; padding: 3px; background: #fdf6e3; border: 1px solid #25221c; border-radius: 3px; }
 #sidebar-body .clip-button svg, .blog-tabs .icon-button svg, .blog-reader .icon-button svg { width: 13px; height: 13px; }
-.board.grabbing .map-node[aria-pressed="true"]:not(.collected-photo) { filter: drop-shadow(0 3px 4px #46331a28); }
+/* Images already cast their own shadow. A second filter resamples the screenshot. */
+.board.grabbing .map-node[aria-pressed="true"]:not(.collected-photo, :has(.media-frame > img)) { filter: drop-shadow(0 3px 4px #46331a28); }
 .map-node.collecting-attachment { opacity: .72; }
 .media-tools button { color: #59483e; opacity: 1; }
 .media-tools button svg { stroke-width: 1.95; }
@@ -967,6 +968,9 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   border: 0; background: transparent; box-shadow: none; filter: none;
 }
 .board .map-node.media .media-frame:has(> img) {
+  /* Keep the image on a stable layer when the ring and crop tool appear.
+     Avoid will-change: transform so zoom can still rerasterize at screen resolution. */
+  will-change: opacity;
   filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 10%));
 }
 .board .map-node.media:not(.round-media) .media-frame:has(> img) { border-radius: 0; }

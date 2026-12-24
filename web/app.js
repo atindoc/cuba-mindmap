@@ -4777,7 +4777,9 @@ function readBoxContent(root, range = null, color = '', inherited = '', parts = 
       append(child.data.slice(start, end), color);
       append(child.data.slice(end), inherited);
     } else if (child.nodeType === Node.ELEMENT_NODE) {
-      const tag = child.nodeName === 'P' ? 'DIV' : child.nodeName;
+      // Chromium can merge a bold tag and a color span when typing past them.
+      const tag = child.nodeName === 'P' ? 'DIV' :
+        child.nodeName === 'SPAN' && /^(bold|[6-9]00)$/.test(child.style.fontWeight) ? 'B' : child.nodeName;
       const ink = boxInk(child) || inherited;
       if (boxTags.has(tag)) parts.push([tag, readBoxContent(child, range, color, ink)]);
       // Flatten color wrappers so repeated recoloring never nests spans.
@@ -4858,7 +4860,7 @@ function followBoxCaret(input) {
 
 function boxInputValue(input, options) {
   const parts = readBoxContent(input);
-  if (input.querySelector('b, i, strong, em, u, s, strike, ol, ul, font[color], [style*="color"]')) options.parts = parts;
+  if (input.querySelector('b, i, strong, em, u, s, strike, ol, ul, font[color], [style*="color"], [style*="font-weight"]')) options.parts = parts;
   else delete options.parts;
   return boxPlainText(parts);
 }
@@ -4891,7 +4893,34 @@ function boxEditingKey(event) {
   document.execCommand(command);
 }
 
-function createBoxEditor(node) {
+// A caret has its own typing mode. A selection only changes the selected text.
+const boldInputs = new WeakSet();
+function toggleBoxBold(input) {
+  if (!window.getSelection().isCollapsed) {
+    boldInputs.delete(input);
+    document.execCommand('bold');
+  } else if (boldInputs.has(input)) boldInputs.delete(input);
+  else boldInputs.add(input);
+}
+
+function prepareBoxTyping(input, replacing = false) {
+  const selection = window.getSelection();
+  if (!input.contains(selection.anchorNode) || !input.contains(selection.focusNode)) return;
+  const color = getComputedStyle(input).color;
+  const bold = boldInputs.has(input);
+  if (!selection.isCollapsed) {
+    // Let native editing group the replacement with its deletion for undo.
+    if (!replacing || (document.queryCommandState('bold') === bold &&
+        document.queryCommandValue('foreColor') === color && !document.queryCommandIndeterm('bold'))) return;
+    document.execCommand('delete');
+    if (!selection.isCollapsed) return;
+  }
+  // Set the browser's pending marks without inserting placeholder characters.
+  if (document.queryCommandState('bold') !== bold) document.execCommand('bold');
+  if (document.queryCommandValue('foreColor') !== color) document.execCommand('foreColor', false, color);
+}
+
+function createBoxEditor(node, options) {
   const input = document.createElement('div');
   input.className = 'inline-source';
   input.contentEditable = 'true';
@@ -4899,17 +4928,50 @@ function createBoxEditor(node) {
   input.setAttribute('aria-multiline', 'true');
   input.setAttribute('aria-label', '编辑文本框');
   input.spellcheck = false;
-  if (!node.content.textBox.parts && node.content.note.includes('\n')) {
+  if (!options.parts && node.content.note.includes('\n')) {
     for (const line of node.content.note.split('\n')) {
       const block = document.createElement('div');
       block.append(line || document.createElement('br'));
       input.append(block);
     }
-  } else renderBoxContent(input, node.content.note, node.content.textBox.parts);
+  } else renderBoxContent(input, node.content.note, options.parts);
+  // Older boxes stored bold on the whole box. Keep it on their existing text only.
+  if (options.bold) {
+    input.style.fontWeight = '400';
+    const walker = document.createTreeWalker(input, NodeFilter.SHOW_TEXT);
+    const runs = [];
+    while (walker.nextNode()) runs.push(walker.currentNode);
+    for (const run of runs) {
+      if (run.parentElement.closest('b, strong')) continue;
+      const bold = document.createElement('b');
+      run.replaceWith(bold);
+      bold.append(run);
+    }
+    delete options.bold;
+    boxInputValue(input, options);
+  }
+  // Only prepare the first IME update. Later updates select the provisional text.
+  let startingComposition = false;
+  input.addEventListener('compositionstart', () => { startingComposition = true; });
+  input.addEventListener('compositionend', () => { startingComposition = false; });
+  input.addEventListener('beforeinput', event => {
+    if (event.inputType === 'formatBold') {
+      event.preventDefault();
+      toggleBoxBold(input);
+      input.dispatchEvent(new Event('input'));
+    } else if (startingComposition && event.inputType === 'insertCompositionText' && event.data) {
+      startingComposition = false;
+      prepareBoxTyping(input, true);
+    } else if (!event.isComposing && event.inputType.startsWith('insert')) {
+      prepareBoxTyping(input, event.inputType === 'insertText' && Boolean(event.data));
+    }
+  });
   input.addEventListener('paste', event => {
     event.preventDefault();
     const text = event.clipboardData.getData('text/plain');
-    if (text) document.execCommand('insertText', false, text);
+    if (!text) return;
+    prepareBoxTyping(input, true);
+    document.execCommand('insertText', false, text);
   });
   input.addEventListener('keydown', boxEditingKey);
   return input;
@@ -4919,12 +4981,13 @@ function editTextBox(node, freshBox = false, pointer = null, originalLeg = node.
   const item = nodes.get(node.id);
   // Pointer clicks already handle zoom, including the Alt-click opt-out.
   if (!pointer) focusForReading(item);
-  const input = createBoxEditor(node);
+  const options = { ...node.content.textBox };
+  const input = createBoxEditor(node, options);
   // An empty editable can paint its caret at the left edge until it has a line box.
   const emptyLabel = node.arrowLabel && !input.hasChildNodes();
   if (emptyLabel) input.append(document.createElement('br'));
   edit = { id: node.id, type: 'box', text: node.content.note, input, inline: true, freshBox,
-    initialTextWidth: item.textWidth, options: { ...node.content.textBox }, originalLeg, originalX: node.x, originalY: node.y,
+    initialTextWidth: item.textWidth, options, originalLeg, originalX: node.x, originalY: node.y,
     left: node.x - item.width / 2, top: node.y - item.height / 2 };
   item.element.classList.add('editing');
   item.element.replaceChildren(input);
@@ -4991,13 +5054,15 @@ function joinBoxLines(input, text) {
   document.execCommand('insertText', false, joined);
 }
 
-function syncBoxControls(textFormat, textSize, options, text) {
+function syncBoxControls(textFormat, textSize, options, text, input) {
   const size = options.size || 20;
   if (document.activeElement !== textSize) textSize.value = size;
   for (const button of textFormat.querySelectorAll('button')) {
     const key = button.dataset.format;
     if (['bold', 'italic', 'strikeThrough', 'insertOrderedList', 'insertUnorderedList'].includes(key)) {
-      button.setAttribute('aria-pressed', String(document.queryCommandState(key)));
+      const active = key === 'bold' && window.getSelection().isCollapsed
+        ? boldInputs.has(input) : document.queryCommandState(key);
+      button.setAttribute('aria-pressed', String(active));
       continue;
     }
     if (key === 'join') {
@@ -5026,7 +5091,7 @@ function positionTextFormat(reserveSpace = false) {
   if (textFormat.hidden) return;
   const { node, width, height } = item;
   const options = textOptions(node);
-  syncBoxControls(textFormat, textSize, options, edit.text);
+  syncBoxControls(textFormat, textSize, options, edit.text, edit.input);
   const x = view.x + node.x * view.scale, y = view.y + node.y * view.scale;
   const cos = Math.abs(Math.cos(item.labelAngle || 0)), sin = Math.abs(Math.sin(item.labelAngle || 0));
   const w = (width * cos + height * sin) * view.scale / 2;
@@ -5118,9 +5183,10 @@ textFormat.addEventListener('click', event => {
   if (!key || !isTextBox(item?.node)) return;
   const options = textOptions(item.node);
   if (key === 'strikeThrough' || key === 'insertOrderedList' || key === 'insertUnorderedList' ||
-      ((key === 'bold' || key === 'italic') && edit?.type === 'box' && !window.getSelection().isCollapsed)) {
+      key === 'bold' || (key === 'italic' && edit?.type === 'box' && !window.getSelection().isCollapsed)) {
     if (!edit) editTextBox(item.node);
-    document.execCommand(key);
+    if (key === 'bold') toggleBoxBold(edit.input);
+    else document.execCommand(key);
     updateBoxInput(item);
     return;
   }
@@ -9403,8 +9469,8 @@ function addAtlasPlace(point, fields = {}) {
 
 function editAtlasBox(place, card) {
   const item = card.atlasItem;
-  const input = createBoxEditor(item.node);
   const options = item.node.content.textBox;
+  const input = createBoxEditor(item.node, options);
   const left = place.x - item.width / 2, top = place.y - item.height / 2;
   const toolbar = textFormat.cloneNode(true);
   toolbar.id = 'atlas-format';
@@ -9434,12 +9500,17 @@ function editAtlasBox(place, card) {
     item.node.x = left + measured.width / 2;
     item.node.y = top + measured.height / 2;
     positionNode(item, text);
-    syncBoxControls(toolbar, size, options, item.node.content.note);
+    syncBoxControls(toolbar, size, options, item.node.content.note, input);
     position();
     drawAtlasLinks();
   }
+  function syncSelection() {
+    syncBoxControls(toolbar, size, options, item.node.content.note, input);
+  }
+  document.addEventListener('selectionchange', syncSelection);
   function finish() {
     if (!toolbar.isConnected) return;
+    document.removeEventListener('selectionchange', syncSelection);
     positionAtlasFormat = null;
     toolbar.remove();
     input.remove();
@@ -9497,14 +9568,15 @@ function editAtlasBox(place, card) {
     const key = event.target.closest('button')?.dataset.format;
     if (!key) return;
     if (key === 'join') return joinBoxLines(input, item.node.content.note);
-    if (['strikeThrough', 'insertOrderedList', 'insertUnorderedList'].includes(key) ||
-        (['bold', 'italic'].includes(key) && !window.getSelection().isCollapsed)) document.execCommand(key);
+    if (key === 'bold') toggleBoxBold(input);
+    else if (['strikeThrough', 'insertOrderedList', 'insertUnorderedList'].includes(key) ||
+        (key === 'italic' && !window.getSelection().isCollapsed)) document.execCommand(key);
     else changeBoxFormat(options, key);
     reflow();
   };
   input.focus({ preventScroll: true });
   selectBoxText(input);
-  syncBoxControls(toolbar, size, options, item.node.content.note);
+  syncSelection();
   position();
 }
 
