@@ -7713,8 +7713,8 @@ function moveDrag(event) {
     const mouseCard = event.pointerType === 'mouse' && isShapeableNode(drag.node);
     const threshold = drag.owner && drag.node?.content?.code ? 9 : mouseCard ? 3 : 5;
     if (Math.hypot(dx, dy) < threshold) return;
-    // Require a separate click before dragging a free arrow.
-    if (isFreeArrow(drag.node) && drag.node.id !== selected && !multiple.has(drag.node.id)) {
+    // Only regular map nodes can move without a prior selection.
+    if (drag.node && !isShapeableNode(drag.node) && drag.node.id !== selected && !multiple.has(drag.node.id)) {
       preventClick = true;
       drag = null;
       return;

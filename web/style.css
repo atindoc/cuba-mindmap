@@ -39,6 +39,7 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
   display: grid; place-items: center; padding: 3px 12px 6px; user-select: none; cursor: grab;
   font: 550 20px/1.2 var(--hand); white-space: pre-wrap; overflow-wrap: anywhere; text-align: center;
 }
+.map-node:where(.media, .web-card, .code-card, .note-card, .text-box)[aria-pressed="false"] { cursor: pointer; }
 .map-node.main { font-size: 36px; }
 .map-node > span { pointer-events: none; }
 .map-node > span { max-width: 100%; }
