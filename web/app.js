@@ -9164,7 +9164,7 @@ function closeAtlas() {
   if (atlasDrag) return;
   if (atlas.contains(document.activeElement)) document.activeElement.blur();
   if (atlasGraph) atlasOffsets.set(atlasGraph.id, { left: atlasLeft, top: atlasTop, scale: atlasScale });
-  cancelAnimationFrame(atlasFocusFrame);
+  stopAtlasFocus();
   atlasWheel = null;
   atlasMenu.open = studyJump.open = false;
   atlas.hidden = true;
@@ -9316,7 +9316,7 @@ function atlasHome() {
 }
 
 function panAtlas(left, top, scrolling = false) {
-  cancelAnimationFrame(atlasFocusFrame);
+  stopAtlasFocus();
   if (!scrolling) atlasWheel = null;
   // Clamp to the closest view containing a node, including sparse diagonal layouts.
   const width = atlasScroll.clientWidth / atlasScale, height = atlasScroll.clientHeight / atlasScale;
@@ -9347,31 +9347,53 @@ function panAtlas(left, top, scrolling = false) {
     atlasLeft = left;
     atlasTop = top;
   }
-  const x = -atlasLeft * atlasScale, y = -atlasTop * atlasScale;
-  // Moving the 2px Macintosh checkerboard by one pixel reverses its light and dark pixels.
+  positionAtlasPlane();
+}
+
+function positionAtlasPlane(offsetX = 0) {
+  const x = offsetX - atlasLeft * atlasScale, y = -atlasTop * atlasScale;
+  // The local background is positioned within the full scrollable sheet.
   if (selectedTheme() !== themes.macintosh) {
-    atlasScroll.style.setProperty('--atlas-origin', 'calc(50% + ' + Math.round(x) + 'px) ' + Math.round(y) + 'px');
+    const center = atlasScroll.clientWidth / 2 - 10;
+    atlasScroll.style.setProperty('--atlas-origin', (center + x) + 'px ' + y + 'px');
   }
   atlasPlane.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + atlasScale + ')';
   positionAtlasFormat?.();
 }
 
+function stopAtlasFocus() {
+  if (!atlasFocusFrame) return;
+  cancelAnimationFrame(atlasFocusFrame);
+  atlasFocusFrame = 0;
+  atlasScroll.scrollTo(0, 0);
+  atlasScroll.classList.remove('panning');
+  positionAtlasPlane();
+}
+
 function focusAtlasPlace(place) {
-  const width = atlasScroll.clientWidth / atlasScale;
-  const height = atlasScroll.clientHeight / atlasScale;
+  const width = atlasScroll.clientWidth, height = atlasScroll.clientHeight;
   const left = atlasLeft, top = atlasTop;
-  if (place.y - top <= height * .75) return;
-  const dx = place.x - left - width / 2;
-  const dy = place.y - top - height / 2;
-  const duration = clamp(380 + Math.hypot(dx, dy) * atlasScale * .6, 460, 720);
+  if ((place.y - top) * atlasScale <= height * .75) return;
+  const dx = (place.x - left) * atlasScale - width / 2;
+  const dy = (place.y - top) * atlasScale - height / 2;
+  if (reducedMotion.matches) return panAtlas(left + dx / atlasScale, top + dy / atlasScale);
+
+  // Give the viewport room to scroll in either direction. Keep the plane fixed
+  // for the entire shot, then rebase it at the last visible point on interruption.
+  const startX = dx < 0 ? Math.ceil(-dx) : 0;
+  atlasScroll.classList.add('panning');
+  positionAtlasPlane(startX);
+  atlasScroll.scrollTo(startX, 0);
   const begin = performance.now();
   function tick(now) {
-    if (atlasCurrent !== place) return;
-    const t = reducedMotion.matches ? 1 : clamp((now - begin) / duration, 0, 1);
-    // A steady camera pan with smooth acceleration and braking over the outer quarters.
-    const progress = t < .25 ? 8 * t * t / 3 : t > .75 ? 1 - 8 * (1 - t) ** 2 / 3 : (t - .125) / .75;
-    panAtlas(left + dx * progress, top + dy * progress);
-    if (t < 1) atlasFocusFrame = requestAnimationFrame(tick);
+    if (atlasCurrent !== place) return stopAtlasFocus();
+    const t = clamp((now - begin) / 240, 0, 1);
+    if (t === 1) return panAtlas(left + dx / atlasScale, top + dy / atlasScale);
+    const progress = t * t * (3 - 2 * t);
+    atlasScroll.scrollTo(startX + dx * progress, dy * progress);
+    atlasLeft = left + (atlasScroll.scrollLeft - startX) / atlasScale;
+    atlasTop = top + atlasScroll.scrollTop / atlasScale;
+    atlasFocusFrame = requestAnimationFrame(tick);
   }
   atlasFocusFrame = requestAnimationFrame(tick);
 }
@@ -9387,7 +9409,7 @@ atlasScroll.addEventListener('wheel', event => {
   if (event.target.closest('textarea') && !event.ctrlKey && !event.metaKey) return;
   event.preventDefault();
   if (!atlasGraph || atlasDrag || !event.deltaY) return;
-  cancelAnimationFrame(atlasFocusFrame);
+  stopAtlasFocus();
   const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? atlasScroll.clientHeight : 1;
   const target = clamp((atlasWheel?.target ?? atlasScale) * Math.exp(-event.deltaY * unit * .0015),
     atlasMinScale, atlasMaxScale);
@@ -9563,7 +9585,7 @@ function editAtlasBox(place, card) {
 }
 
 function editPlace(place, comment = false) {
-  cancelAnimationFrame(atlasFocusFrame);
+  stopAtlasFocus();
   const card = atlasCards.get(place);
   if (card.querySelector('textarea,[contenteditable]')) return;
   if (place.text && !comment) return editAtlasBox(place, card);
@@ -10012,7 +10034,7 @@ function atlasTextDrag(frame, start, end) {
 }
 
 atlasScroll.onpointerdown = event => {
-  cancelAnimationFrame(atlasFocusFrame);
+  stopAtlasFocus();
   if (!atlasGraph || event.button !== 0 || atlasDrag || event.target.closest('textarea,[contenteditable],button,.hit')) return;
   atlasWheel = null;
   const hit = atlasPlaceAt(event.target);
