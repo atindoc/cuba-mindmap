@@ -3825,6 +3825,8 @@ function render() {
     element.classList.toggle('ink-node', isInkNode(node));
     element.classList.toggle('text-box', isTextBox(node));
     element.classList.toggle('media', Boolean(node.media));
+    element.classList.toggle('image-sheet', node.media?.kind === 'image' && node.media.shape !== 'circle' &&
+      !node.media.siteIcon && !node.media.flowIcon);
     element.classList.toggle('round-media', node.media?.kind === 'image' && node.media.shape === 'circle');
     element.classList.toggle('web-card', Boolean(node.content?.web));
     element.classList.toggle('code-card', Boolean(node.content?.code));
