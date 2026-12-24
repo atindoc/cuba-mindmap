@@ -9225,7 +9225,7 @@ function drawAtlasTabs() {
   tabs.replaceChildren();
   list.replaceChildren();
   for (const tab of atlasBook.tabs) {
-    const option = actionButton((tab.closed ? '重新打开 · ' : '') + tab.title, () => showAtlasTab(tab));
+    const option = actionButton(tab.title, () => showAtlasTab(tab));
     list.append(option);
     if (tab.closed) continue;
     const group = document.createElement('div');
