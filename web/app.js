@@ -3501,9 +3501,12 @@ function collectedScale(value) {
   return Number.isFinite(value) ? clamp(value, .4, 2.3) : 1;
 }
 
+function attachmentOwnerId(node) {
+  return node?.media?.kind === 'image' ? node.media.ownerId : node?.content?.code?.ownerId;
+}
+
 function photoOwner(node) {
-  const ownerId = node?.media?.kind === 'image' ? node.media.ownerId
-    : node?.content?.code ? node.content.code.ownerId : null;
+  const ownerId = attachmentOwnerId(node);
   const owner = ownerId && byId(ownerId);
   return canHoldAttachments(owner) ? owner : null;
 }
@@ -5012,7 +5015,7 @@ function reflowTextBox(item) {
 }
 
 function finishTextBox(node, { text, freshBox, options, originalLeg, originalX, originalY }, cancel) {
-  if (freshBox && (cancel || (node.arrowLabel && !text.trim()))) removeNode(node.id);
+  if (freshBox && (cancel || (node.arrowLabel && !text.trim()))) removeNodes([node.id]);
   else if (cancel) Object.assign(node, { x: originalX, y: originalY, elbowLeg: originalLeg ?? undefined });
   else {
     const format = boxFormat(options);
@@ -5324,31 +5327,34 @@ function startTitle(node, draft = false, renameOnly = false, returnId) {
   input.select();
 }
 
-function removeNode(id) {
-  if (commentDraft?.node.id === id) finishComment(true);
-  if (cropEdit?.item.node.id === id) finishCrop(false, false);
-  const removed = new Set([id]);
-  for (const edge of map.edges) if (edge.from === id || edge.to === id) removed.add(edge.id);
-  map.nodes = map.nodes.filter(node => node.id !== id);
-  for (const label of map.nodes.filter(node => removed.has(node.arrowLabel))) removeNode(label.id);
-  map.edges = map.edges.filter(edge => edge.from !== id && edge.to !== id);
-  for (const photo of map.nodes.filter(node => node.media?.ownerId === id)) {
-    delete photo.media.ownerId;
-    Object.assign(photo, mediaPlacement(photo, photo, map.nodes.filter(node => node !== photo && !photoOwner(node))));
+function removeNodes(ids) {
+  const removed = new Set(ids);
+  // Include collected cards even when only their holder is inside the selection.
+  for (const node of map.nodes) {
+    const owner = attachmentOwnerId(node);
+    if (owner && removed.has(owner)) removed.add(node.id);
   }
-  for (const child of map.nodes.filter(node => node.content?.code?.ownerId === id)) {
-    delete child.content.code.ownerId;
-  }
-  if (pulledPhoto === id) pulledPhoto = null;
-  if (selected === id) selected = null;
-  if (clickAnchor === id) clickAnchor = null;
-  if (branchLink?.from === id) branchLink = null;
-  multiple.delete(id);
+  if (commentDraft && removed.has(commentDraft.node.id)) finishComment(true);
+  if (cropEdit && removed.has(cropEdit.item.node.id)) finishCrop(false, false);
+  map.nodes = map.nodes.filter(node => !removed.has(node.id));
+  map.edges = map.edges.filter(edge => {
+    if (!removed.has(edge.from) && !removed.has(edge.to)) return true;
+    if (edge.id) removed.add(edge.id);
+    return false;
+  });
+  if (removed.has(pulledPhoto)) pulledPhoto = null;
+  if (removed.has(selected)) selected = null;
+  if (removed.has(activeEdge)) activeEdge = null;
+  if (removed.has(clickAnchor)) clickAnchor = null;
+  if (removed.has(branchLink?.from)) branchLink = null;
+  for (const id of removed) multiple.delete(id);
+  const labels = map.nodes.filter(node => node.arrowLabel && removed.has(node.arrowLabel));
+  if (labels.length) removeNodes(labels.map(node => node.id));
 }
 
 function removeEdge(id) {
   const label = map.nodes.find(node => node.arrowLabel === id);
-  if (label) removeNode(label.id);
+  if (label) removeNodes([label.id]);
   map.edges = map.edges.filter(edge => edge.id !== id);
   if (activeEdge === id) activeEdge = null;
   persist();
@@ -5421,7 +5427,7 @@ function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
   if ((draft && (cancel || !value)) || (removeEmpty && !cancel && !value)) {
     const returnTo = byId(returnId) ?? branchParent(item);
     const wasSelected = selected === id;
-    removeNode(id);
+    removeNodes([id]);
     // A pointer that lands elsewhere is about to pick its own target; restoring
     // the parent here would flash it as selected and pan the camera first.
     if (wasSelected && !pointer) selected = returnTo?.id ?? null;
@@ -8355,9 +8361,7 @@ function copyNodes(cut = false) {
   if (!snapshot) return;
   writeCanvasClipboard(snapshot);
   if (cut) {
-    // Remove collected cards before their holders so they stay in the snapshot.
-    for (const node of snapshot.nodes.filter(photoOwner)) removeNode(node.id);
-    for (const node of snapshot.nodes) if (byId(node.id)) removeNode(node.id);
+    removeNodes(snapshot.selectedIds);
     persist();
     render();
   }
@@ -8530,8 +8534,7 @@ const actions = {
   copy: () => copyNodes(),
   cut: () => copyNodes(true),
   remove() {
-    if (multiple.size) for (const id of [...multiple]) removeNode(id);
-    else if (selected) removeNode(selected);
+    if (multiple.size || selected) removeNodes(multiple.size ? multiple : [selected]);
     else if (activeEdge) return removeEdge(activeEdge);
     else return;
     persist();
