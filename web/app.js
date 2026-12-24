@@ -4617,16 +4617,13 @@ function measureTextBox(node, text) {
       }
     }
     const height = Math.max(frameHeight, textHeight + 28);
-    // Alignment only affects placement. Use the same font and line breaks for every alignment.
-    const lines = Math.round(textHeight / (size * 1.5));
-    const canCenterVertically = Boolean(width && !node.arrowLabel && lines <= 3 && text.trim() && !boxProbe.querySelector('ul, ol'));
     cached = { limit, labelMin, wrapWords, width, font, text, textWidth, inset, parts: options.parts,
-      frameHeight, height, textHeight, canCenterVertically };
+      frameHeight, height, textHeight };
     boxSizes.set(node, cached);
   }
   const { textWidth, textHeight, height, inset } = cached;
   return { width: textWidth + inset * 2, wrapWords, inset, height, textWidth, textHeight, font,
-    centeredTitle: options.align === 'center' && cached.canCenterVertically, multiline: textHeight > size * 2 };
+    multiline: textHeight > size * 2 };
 }
 
 const boxBorders = {
@@ -4650,8 +4647,6 @@ function styleTextBox(element, node, size) {
   const options = textOptions(node);
   element.style.font = size.font;
   element.style.paddingInline = size.inset < 16 ? size.inset - 3 + 'px' : '';
-  element.style.paddingBlock = size.centeredTitle ? '5px' : '';
-  element.style.alignItems = size.centeredTitle ? 'center' : '';
   element.classList.toggle('wrap-identifiers', size.wrapWords);
   element.style.textAlign = options.align || 'left';
   element.style.setProperty('--box-lines', size.textHeight + 'px');
