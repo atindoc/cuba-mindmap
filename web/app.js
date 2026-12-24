@@ -7534,10 +7534,28 @@ function resizeFromBorder(state, dx, dy) {
   draw();
 }
 
+function resizeTextBoxWidth(state, delta) {
+  const { item: { node }, width, height } = state;
+  const frame = node.frameSize;
+  // Keep the displayed height, including space previously required by wrapping.
+  frame.height = height;
+  frame.width = Math.max(state.minWidth ?? 80, width + delta);
+  if (delta >= 0 || state.minWidth || measure(node).height <= height) return;
+  // Stop narrowing before another line would push the bottom edge down.
+  // Find the limit once per drag, even when the pointer jumps past it.
+  let low = frame.width, high = width;
+  while (high - low > 1) {
+    frame.width = (low + high) / 2;
+    if (measure(node).height > height) low = frame.width;
+    else high = frame.width;
+  }
+  state.minWidth = frame.width = high;
+}
+
 function resizeNodeGeometry(state, dx, dy) {
   const { item, side, width, height, x, y } = state;
-  const horizontal = side.includes('w') ? -1 : Number(side.includes('e'));
-  const vertical = side.includes('n') ? -1 : Number(side.includes('s'));
+  let horizontal = side.includes('w') ? -1 : Number(side.includes('e'));
+  let vertical = side.includes('n') ? -1 : Number(side.includes('s'));
   const node = item.node;
   if (state.attachment) {
     const { bounds, previousScale } = state.attachment;
@@ -7552,6 +7570,15 @@ function resizeNodeGeometry(state, dx, dy) {
     const factor = 1 + (run * dx + rise * dy) / (run * run + rise * rise);
     node.frameSize = { scale: clamp(inkScale({ frameSize: state.previous }) * factor, .15, 12) };
   } else if (isTextBox(node)) {
+    // A straight pull on a corner acts like the corresponding edge.
+    if (horizontal && vertical) {
+      if (!state.axis) {
+        if (Math.hypot(dx, dy) * (node.mapLabel ? atlasScale : view.scale) < 5) return;
+        state.axis = Math.abs(dx) > 2 * Math.abs(dy) ? 'x' : Math.abs(dy) > 2 * Math.abs(dx) ? 'y' : 'both';
+      }
+      if (state.axis === 'x') vertical = 0;
+      if (state.axis === 'y') horizontal = 0;
+    }
     node.frameSize = { ...state.previous };
     if (horizontal && vertical) {
       const factor = 1 + (horizontal * dx * width + vertical * dy * height) / (width ** 2 + height ** 2);
@@ -7560,7 +7587,7 @@ function resizeNodeGeometry(state, dx, dy) {
       node.content.textBox = { ...state.textStyle, size };
       if (state.previous?.width) node.frameSize.width = Math.max(80, (width - 32) * size / before + 32);
       if (state.previous?.height) node.frameSize.height = (height - 28) * size / before + 28;
-    } else if (horizontal) node.frameSize.width = Math.max(80, width + horizontal * dx);
+    } else if (horizontal) resizeTextBoxWidth(state, horizontal * dx);
     else node.frameSize.height = Math.max(48, height + vertical * dy);
   } else if (node.appearance?.shape === 'sector') {
     const frame = node.frameSize = { ...state.previous, resizedShape: 'sector', width, height };
