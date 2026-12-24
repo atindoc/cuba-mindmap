@@ -1058,7 +1058,7 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   padding: 8px 10px;
   font-size: calc((var(--code-size) + 1px) * var(--content-scale, 1));
 }
-/* Only comments step back to grey; every other token stays the theme ink. */
+/* Explicit code colors override the theme ink and muted comments. */
 :is(.map-node.code-card, #code-preview) .code-comment { color: var(--code-muted); font-style: normal; }
 
 #code-preview {
@@ -1333,7 +1333,8 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
   width: min(44px, 12vw); height: 44px; border-radius: 5px; padding: 0;
   display: grid; place-items: center; color: inherit; font-size: 24px;
 }
-:is(#board, #atlas)[data-workbench="color"] .text-box > span {
+:is(#board, #atlas)[data-workbench="color"] .text-box > span,
+#board[data-workbench="color"] .code-card > .code-content {
   pointer-events: auto; user-select: text; cursor: text;
 }
 :is(#text-format, #atlas-format) button:hover { background: #f0f1f3; }

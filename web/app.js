@@ -625,7 +625,7 @@ function codeText(node) {
   if (typeof code?.text === 'string') return code.text;
   return node?.content?.note ?? node?.title ?? '';
 }
-// Code cards only step comments back to grey. This tiny scanner skips strings
+// Uncolored comments use the muted theme ink. This scanner skips strings
 // first, so a URL or a CSS colour is never mistaken for a comment.
 function codeCommentRanges(text) {
   const ranges = [];
@@ -5190,10 +5190,17 @@ function startInlineSource(node, type, caretOffset = 0) {
   input.spellcheck = false;
   input.wrap = type === 'code' ? 'off' : 'soft';
   edit = { id: node.id, type, input, inline: true };
-  if (type === 'code') installCodeIndent(input);
+  if (type === 'code') {
+    const draft = edit.code = { ...node.content.code };
+    const update = () => updateCodeText(draft, input.value);
+    input.addEventListener('input', update);
+    installCodeIndent(input, update);
+  }
   item.element.classList.add('editing');
   item.element.replaceChildren(input);
-  input.addEventListener('blur', () => { if (edit?.input === input) finishEdit(); });
+  input.addEventListener('blur', event => {
+    if (edit?.input === input && !(edit.colorRange && workbenchPanel.contains(event.relatedTarget))) finishEdit();
+  });
   input.focus({ preventScroll: true });
   if (type === 'code') input.setSelectionRange(caretOffset, caretOffset);
   else input.select();
@@ -5214,12 +5221,14 @@ function startCode(node, caretOffset = 0) {
   input.spellcheck = false;
   input.setAttribute('autocapitalize', 'off');
   input.wrap = 'off';
-  edit = { id: node.id, type: 'code', input };
+  const draft = { ...node.content.code };
+  edit = { id: node.id, type: 'code', input, code: draft };
   codePreviewReader.hidden = true;
   codePreviewEditor.hidden = false;
   codePreviewEditor.append(input);
   const highlight = () => {
-    renderCodeText(codePreviewHighlight.firstElementChild, input.value);
+    updateCodeText(draft, input.value);
+    renderCodeText(codePreviewHighlight.firstElementChild, input.value, codeColors(draft));
     fitCodePreview(codePreviewHighlight.firstElementChild);
     syncCodeHighlight(input);
   };
@@ -5227,7 +5236,8 @@ function startCode(node, caretOffset = 0) {
   input.addEventListener('scroll', () => syncCodeHighlight(input));
   installCodeIndent(input, highlight);
   input.addEventListener('blur', event => {
-    if (edit?.input === input && !codePreview.contains(event.relatedTarget)) finishEdit();
+    if (edit?.input === input && !codePreview.contains(event.relatedTarget) &&
+        !(edit.colorRange && workbenchPanel.contains(event.relatedTarget))) finishEdit();
   });
   input.focus({ preventScroll: true });
   input.setSelectionRange(caretOffset, caretOffset);
@@ -5371,11 +5381,16 @@ function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
     return !cancel;
   }
   if (type === 'code') {
-    if (!cancel && item.content?.code && item.content.code.text !== input.value) {
-      // Keep the code verbatim: indentation and blank lines are part of it.
-      item.content.code.text = input.value;
-      delete item.draft;
-      persist();
+    if (!cancel && item.content?.code) {
+      updateCodeText(session.code, input.value);
+      const code = item.content.code;
+      if (code.text !== input.value || code.colors !== session.code.colors) {
+        code.text = input.value;
+        if (session.code.colors?.length) code.colors = session.code.colors;
+        else delete code.colors;
+        delete item.draft;
+        persist();
+      }
     }
     render();
     if (scroll) {
@@ -5476,12 +5491,17 @@ function activeWorkbenchMode() {
   return workbenchMode && workbenchChoices[workbenchMode] !== null ? workbenchMode : '';
 }
 
+function selectedCodeText() {
+  return edit?.type === 'code' && edit.input.selectionStart !== edit.input.selectionEnd;
+}
+
 function setWorkbenchMode(mode) {
   if (drag?.textBox) endDrag({ pointerId: drag.id }, true);
   if (liveStroke) endStroke(null, liveStroke.stroke.kind !== 'nib');
   if (shapeDrag) finishShapeDrag();
   if (branchLink?.workbench) cancelBranchLink();
   workbenchMode = mode;
+  if (mode !== 'color' && edit?.type === 'code') delete edit.colorRange;
   if (mode) {
     if (mode !== 'text' && mode !== lastWorkbenchMode) {
       lastWorkbenchMode = mode;
@@ -5490,7 +5510,9 @@ function setWorkbenchMode(mode) {
     }
     const selection = mode === 'color' && edit?.type === 'box' && boxSelection(edit.input);
     // Native color pickers take focus away from the editable selection.
-    if (selection) edit.colorRange = selection.cloneRange();
+    if (mode === 'color' && selectedCodeText()) {
+      edit.colorRange = [edit.input.selectionStart, edit.input.selectionEnd];
+    } else if (selection) edit.colorRange = selection.cloneRange();
     else finishEdit();
     finishCrop(false, false);
     cancelBranchLink();
@@ -5537,10 +5559,20 @@ function rememberWorkbenchArrow() {
 function chooseWorkbenchValue(value) {
   const range = workbenchMode === 'color' && edit?.colorRange;
   if (range) {
-    edit.options.parts = readBoxContent(edit.input, range, value);
+    if (edit.type === 'code') {
+      const [start, end] = range;
+      edit.code.colors = replaceCodeRange(codeColors(edit.code), start, end, end - start, value);
+    } else edit.options.parts = readBoxContent(edit.input, range, value);
     finishEdit();
     setWorkbenchMode('');
     return;
+  }
+  if (!atlasOwnsTools && workbenchMode === 'color' && displayedCode && boxSelection(codePreviewContent)) {
+    const node = byId(displayedCode.id);
+    if (node && dyeCode(node.content.code, codePreviewContent, null, value)) {
+      render();
+      persist();
+    }
   }
   if (atlasOwnsTools && workbenchMode === 'color') styleAtlasSelection(value);
   if (workbenchMode === 'shape' || workbenchMode === 'arrow') {
@@ -5790,7 +5822,7 @@ function boxSelection(root) {
 
 const boxWords = typeof Intl.Segmenter === 'function' && new Intl.Segmenter('zh', { granularity: 'word' });
 
-function boxWordAt(title, x, y) {
+function boxWordAt(title, x, y, includeSymbols = false) {
   // A word can span multiple formatting elements. Segment each paragraph as a whole.
   const caret = textCaretAt(title, x, y);
   if (!caret) return null;
@@ -5815,7 +5847,7 @@ function boxWordAt(title, x, y) {
   for (const word of words) {
     const start = word.index, end = start + (word.segment ?? word[0]).length;
     if (start > offset) break;
-    if (end < offset || word.isWordLike === false) continue;
+    if (end < offset || (word.isWordLike === false && !(includeSymbols && word.segment.trim()))) continue;
     const first = runs.findLast(r => r.start <= start);
     const last = runs.findLast(r => r.start < end);
     const range = document.createRange();
@@ -5889,6 +5921,13 @@ function applyWorkbenchStyle(targets, value = workbenchChoices[workbenchMode], e
         }
       } else if (setWorkbenchArrow(target, value)) changed = true;
       continue;
+    }
+    if (mode === 'color' && target.content?.code && event) {
+      const root = nodes.get(target.id)?.codeContent;
+      if (root?.contains(event.target) || boxSelection(root)) {
+        if (dyeCode(target.content.code, root, event, value)) changed = true;
+        continue;
+      }
     }
     if (mode === 'color' && isTextBox(target)) {
       if (event && dyeTextBox(nodes.get(target.id), event, value)) changed = true;
@@ -5977,14 +6016,16 @@ workbenchPanel.addEventListener('lostpointercapture', finishShapeDrag);
 
 // Keep the contenteditable selection intact while opening the palette.
 workbench.addEventListener('pointerdown', event => {
-  if (edit?.type === 'box' && event.target.closest('#workbench-toggle, [data-tool="color"], .workbench-swatch, .workbench-custom')) {
+  if ((edit?.type === 'box' || selectedCodeText() || boxSelection(codePreviewContent)) &&
+      event.target.closest('#workbench-toggle, [data-tool="color"], .workbench-swatch, .workbench-custom')) {
     event.preventDefault();
   }
 });
 
 function toggleWorkbench() {
   const open = workbenchToggle.getAttribute('aria-expanded') !== 'true';
-  setWorkbenchOpen(open, open && edit?.type === 'box' && boxSelection(edit.input) ? 'color' : undefined);
+  const selection = selectedCodeText() || boxSelection(codePreviewContent) || (edit?.type === 'box' && boxSelection(edit.input));
+  setWorkbenchOpen(open, open && selection ? 'color' : undefined);
   if (!open) focusBoard();
 }
 updateWorkbenchShortcut();
@@ -7515,8 +7556,9 @@ board.addEventListener('pointerdown', event => {
     }
   }
   const stylingNode = id && mode === 'color';
-  // Let the browser select characters instead of dragging the entire box.
-  if (stylingNode && isTextBox(byId(id)) && nodes.get(id).title.contains(event.target)) return;
+  // Let the browser select characters instead of dragging the card.
+  if (stylingNode && (isTextBox(byId(id)) && nodes.get(id).title.contains(event.target) ||
+      byId(id)?.content?.code && nodes.get(id).codeContent?.contains(event.target))) return;
   if ((!mode || mode === 'arrow') && event.button === 0 && !selectionMode && !multiple.size &&
       !modified && !event.target.closest(controls)) {
     const node = byId(selected);
@@ -12380,23 +12422,83 @@ function webTitleRuns(runs) {
   return inheritRunColors(cleaned);
 }
 
-function renderCodeText(element, text) {
+// Code stays plain text. Sorted, non-overlapping UTF-16 ranges match both DOM and textarea offsets.
+function codeColors(code) {
+  const colors = code?.colors;
+  return Array.isArray(colors) && colors.every((run, i) => Array.isArray(run) &&
+    Number.isInteger(run[0]) && Number.isInteger(run[1]) && run[0] >= (i ? colors[i - 1][1] : 0) &&
+    run[0] < run[1] && run[1] <= code.text?.length && cssInk(run[2])) ? colors : [];
+}
+
+function replaceCodeRange(colors, start, end, length, color) {
+  const next = [];
+  const shift = length - (end - start);
+  function append(a, b, ink) {
+    if (b <= a || !ink) return;
+    const last = next.at(-1);
+    if (last && last[1] === a && last[2] === ink) last[1] = b;
+    else next.push([a, b, ink]);
+  }
+  for (const [a, b, ink] of colors) {
+    append(a, Math.min(b, start), ink);
+    if (a < start && end < b) color ??= ink;
+  }
+  append(start, start + length, color);
+  for (const [a, b, ink] of colors) append(Math.max(a, end) + shift, b + shift, ink);
+  return next;
+}
+
+function updateCodeText(code, text) {
+  const old = typeof code.text === 'string' ? code.text : '';
+  if (old === text) return;
+  const colors = codeColors(code);
+  if (colors.length) {
+    let start = 0, tail = 0;
+    const limit = Math.min(old.length, text.length);
+    while (start < limit && old[start] === text[start]) start++;
+    while (tail < limit - start && old.at(-1 - tail) === text.at(-1 - tail)) tail++;
+    code.colors = replaceCodeRange(colors, start, old.length - tail, text.length - start - tail);
+  }
+  code.text = text;
+}
+
+function dyeCode(code, root, event, color) {
+  const range = boxSelection(root) ?? (event && boxWordAt(root, event.clientX, event.clientY, true));
+  if (!range) return false;
+  const prefix = document.createRange();
+  prefix.selectNodeContents(root);
+  prefix.setEnd(range.startContainer, range.startOffset);
+  const start = prefix.toString().length, length = range.toString().length;
+  code.colors = replaceCodeRange(codeColors(code), start, start + length, length, color);
+  window.getSelection().removeAllRanges();
+  return true;
+}
+
+function renderCodeText(element, text, colors = []) {
   const ranges = codeCommentRanges(text);
-  if (!ranges.length) {
+  if (!ranges.length && !colors.length) {
     element.textContent = text;
     return;
   }
   const fragment = document.createDocumentFragment();
-  let at = 0;
-  for (const [start, end] of ranges) {
-    if (start > at) fragment.append(text.slice(at, start));
-    const comment = document.createElement('span');
-    comment.className = 'code-comment';
-    comment.textContent = text.slice(start, end);
-    fragment.append(comment);
+  // Explicit ink takes priority over the theme's muted comment color.
+  let at = 0, i = 0, j = 0;
+  while (at < text.length) {
+    while (ranges[i]?.[1] <= at) i++;
+    while (colors[j]?.[1] <= at) j++;
+    const comment = ranges[i], run = colors[j];
+    const ink = run?.[0] <= at ? run[2] : '';
+    const muted = comment?.[0] <= at;
+    const end = ink ? run[1] : Math.min(run?.[0] ?? text.length, muted ? comment[1] : comment?.[0] ?? text.length);
+    if (ink || muted) {
+      const span = document.createElement('span');
+      if (ink) span.style.color = ink;
+      else span.className = 'code-comment';
+      span.textContent = text.slice(at, end);
+      fragment.append(span);
+    } else fragment.append(text.slice(at, end));
     at = end;
   }
-  if (at < text.length) fragment.append(text.slice(at));
   element.replaceChildren(fragment);
 }
 
@@ -12408,11 +12510,13 @@ function updateCodePreview(node) {
     return;
   }
   const text = codeText(node);
-  if (displayedCode?.id === node.id && displayedCode.text === text) return;
-  displayedCode = { id: node.id, text };
-  renderCodeText(codePreviewContent, text);
+  const code = node.content.code;
+  const sameText = displayedCode?.id === node.id && displayedCode.text === text;
+  if (sameText && displayedCode.colors === code.colors) return;
+  displayedCode = { id: node.id, text, colors: code.colors };
+  renderCodeText(codePreviewContent, text, codeColors(code));
   fitCodePreview(codePreviewContent);
-  codePreviewReader.scrollTo(0, 0);
+  if (!sameText) codePreviewReader.scrollTo(0, 0);
 }
 
 function dismissCodePreview() {
@@ -12439,6 +12543,14 @@ codePreviewReader.addEventListener('click', event => {
   if (codePreviewReader.hidden) return;
   const node = byId(displayedCode?.id);
   if (!node) return;
+  if (workbenchMode === 'color') {
+    const color = workbenchChoices.color;
+    if (color && dyeCode(node.content.code, codePreviewContent, event, color)) {
+      render();
+      persist();
+    }
+    return;
+  }
   const selection = window.getSelection();
   if (selection && !selection.isCollapsed && codePreviewReader.contains(selection.anchorNode)) return;
   const rect = codePreviewReader.getBoundingClientRect();
@@ -12455,7 +12567,7 @@ codePreviewReader.addEventListener('click', event => {
   startCode(node, offset);
 });
 codePreviewReader.addEventListener('keydown', event => {
-  if (event.key !== 'Enter' || event.isComposing) return;
+  if (workbenchMode === 'color' || event.key !== 'Enter' || event.isComposing) return;
   const node = byId(displayedCode?.id);
   if (!node) return;
   event.preventDefault();
@@ -12603,7 +12715,7 @@ function openCodeLab(id, launch) {
     if (source.value !== code.text || picker.value !== labLanguage(code) || stdin.value !== (demo.stdin ?? '')) {
       code.demo = { ...demo, expected: undefined, stdin: picker.value === 'Go' ? '' : stdin.value };
     }
-    code.text = source.value;
+    updateCodeText(code, source.value);
     if (picker.value) code.language = picker.value;
     persist();
     render();
@@ -12647,11 +12759,13 @@ function renderCodeCard(item) {
     item.codeContent = document.createElement('div');
     item.codeContent.className = 'code-content';
   }
-  if (item.codeText !== text || item.renderedAsNote !== note) {
+  const code = item.node.content?.code;
+  if (item.codeText !== text || item.renderedAsNote !== note || item.codeColors !== code?.colors) {
+    item.codeColors = code?.colors;
     item.codeText = text;
     item.renderedAsNote = note;
     if (note) item.codeContent.textContent = text;
-    else renderCodeText(item.codeContent, text);
+    else renderCodeText(item.codeContent, text, codeColors(code));
   }
   if (item.codeContent.parentElement !== item.element) item.element.replaceChildren(item.codeContent);
   labButton(item.element, item.node);
@@ -15085,7 +15199,7 @@ function mcpEdit(actions, session, composing = null) {
         }
       } else if (node.content?.code) {
         const code = { ...node.content.code };
-        if (a.text !== undefined) code.text = mcpText(a.text, 100000);
+        if (a.text !== undefined) updateCodeText(code, mcpText(a.text, 100000));
         if (a.language !== undefined) code.language = mcpText(a.language, 80);
         if (a.runnable !== undefined) code.runnable = a.runnable === true;
         if (code.runnable !== true) delete code.demo;
