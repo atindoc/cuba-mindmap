@@ -5541,7 +5541,7 @@ function setWorkbenchOpen(open, mode = open ? lastWorkbenchMode : '') {
   workbenchTools.hidden = !open;
   workbenchToggle.setAttribute('aria-expanded', String(open));
   updateWorkbenchShortcut();
-  if (!open && !mode && freePenActive()) {
+  if (!open && !mode && activeWorkbenchMode() === 'pen') {
     workbenchPanel.hidden = true;
     return;
   }
@@ -6117,7 +6117,7 @@ workbenchToggle.addEventListener('click', toggleWorkbench);
 workbenchTools.addEventListener('click', event => {
   const button = event.target.closest('[data-tool]');
   if (!button) return;
-  if (button.dataset.tool === 'pen' && freePenActive()) {
+  if (button.dataset.tool === 'pen' && activeWorkbenchMode() === 'pen') {
     workbenchPanel.hidden = !workbenchPanel.hidden;
     focusBoard();
     return;
