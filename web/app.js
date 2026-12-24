@@ -9359,12 +9359,10 @@ function panAtlas(left, top, scrolling = false) {
     atlasTop = top;
   }
   const x = -atlasLeft * atlasScale, y = -atlasTop * atlasScale;
-  // Keep the grid on the same plane as the cards. Recycle whole tiles beyond the viewport.
-  const tile = 96;
-  atlasPlane.style.setProperty('--grid-x', Math.floor(atlasLeft / tile) * tile + 'px');
-  atlasPlane.style.setProperty('--grid-y', Math.floor(atlasTop / tile) * tile + 'px');
-  atlasPlane.style.setProperty('--grid-width', width + tile + 'px');
-  atlasPlane.style.setProperty('--grid-height', height + tile + 'px');
+  // Moving the 2px Macintosh checkerboard by one pixel reverses its light and dark pixels.
+  if (selectedTheme() !== themes.macintosh) {
+    atlasScroll.style.setProperty('--atlas-origin', 'calc(50% + ' + Math.round(x) + 'px) ' + Math.round(y) + 'px');
+  }
   atlasPlane.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + atlasScale + ')';
   positionAtlasFormat?.();
 }
@@ -9376,13 +9374,13 @@ function focusAtlasPlace(place) {
   if (place.y - top <= height * .75) return;
   const dx = place.x - left - width / 2;
   const dy = place.y - top - height / 2;
-  const duration = clamp(300 + Math.hypot(dx, dy) * atlasScale * .45, 360, 580);
+  const duration = clamp(380 + Math.hypot(dx, dy) * atlasScale * .6, 460, 720);
   const begin = performance.now();
   function tick(now) {
     if (atlasCurrent !== place) return;
     const t = reducedMotion.matches ? 1 : clamp((now - begin) / duration, 0, 1);
-    // Ease the camera along a straight line with zero velocity and acceleration at both ends.
-    const progress = t * t * t * (10 + t * (6 * t - 15));
+    // A steady camera pan with smooth acceleration and braking over the outer quarters.
+    const progress = t < .25 ? 8 * t * t / 3 : t > .75 ? 1 - 8 * (1 - t) ** 2 / 3 : (t - .125) / .75;
     panAtlas(left + dx * progress, top + dy * progress);
     if (t < 1) atlasFocusFrame = requestAnimationFrame(tick);
   }
