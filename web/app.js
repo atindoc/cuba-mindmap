@@ -282,6 +282,8 @@ function load() {
 }
 
 function resetEdgePorts(edge) {
+  delete edge.manualPorts;
+  delete edge.portsOrganized;
   delete edge.startPort;
   delete edge.startPortPinned;
   delete edge.startOffset;
@@ -1734,6 +1736,7 @@ function chooseRoute(edge, from, to) {
   }
 
   const candidates = [];
+  const comparePorts = edge.manualPorts === 'start' || edge.manualPorts === 'end';
   let best = null, bestCost = Infinity;
   const consider = (route, rank) => {
     if (!route || !clearPath(route.samples, boxes)) return;
@@ -1742,11 +1745,17 @@ function chooseRoute(edge, from, to) {
   };
   for (const { a, b, rank } of ports) {
     const returnCurve = sideReturnCurve(a, b, boxes[1]);
-    if (returnCurve && clearPath(returnCurve.samples, boxes)) return returnCurve;
-    const route = aestheticRoute(a, b, profile);
-    if (route && clearPath(route.samples, boxes)) return route;
+    if (comparePorts) {
+      consider(returnCurve, rank);
+      consider(aestheticRoute(a, b, profile), rank);
+    } else {
+      if (returnCurve && clearPath(returnCurve.samples, boxes)) return returnCurve;
+      const route = aestheticRoute(a, b, profile);
+      if (route && clearPath(route.samples, boxes)) return route;
+    }
     candidates.push({ a, b, rank });
   }
+  if (best) return best;
   for (const { a, b, rank } of candidates.slice(0, 6)) {
     if (pointDistance(a, b) + rank * 16 >= bestCost) continue;
     consider(spiralRoute(a, b), rank);
@@ -1870,7 +1879,7 @@ function edgeGeometry(edge, preview = false) {
   const fromScale = nodeFeedback.get(from)?.current ?? 1;
   const toScale = nodeFeedback.get(to)?.current ?? 1;
   const branch = preview ? undefined : branchLimit(edge);
-  const key = [edge.from, edge.to, branch?.axis, branch?.limit, from.routeKey, to.routeKey, from.shift, to.shift, fromScale, toScale, edge.startPort, edge.startOffset, edge.startPortPinned,
+  const key = [edge.from, edge.to, branch?.axis, branch?.limit, from.routeKey, to.routeKey, from.shift, to.shift, fromScale, toScale, edge.startPort, edge.startOffset, edge.startPortPinned, edge.manualPorts,
     edge.startCorner, edge.endPort, edge.endOffset, edge.endCorner, edge.appearance?.arrowStyle, edge.appearance?.arrowWidth,
     JSON.stringify(edge.routeGuide), mapAppearance().theme, isTextBox(from.node) && nodeIsActive(from.node), nodeIsActive(to.node), macintoshEdgeSelected(edge)].join('/');
   const cached = routeCache.get(edge.id);
@@ -5822,7 +5831,7 @@ function boxSelection(root) {
 
 const boxWords = typeof Intl.Segmenter === 'function' && new Intl.Segmenter('zh', { granularity: 'word' });
 
-function boxWordAt(title, x, y, includeSymbols = false) {
+function boxWordAt(title, x, y) {
   // A word can span multiple formatting elements. Segment each paragraph as a whole.
   const caret = textCaretAt(title, x, y);
   if (!caret) return null;
@@ -5843,11 +5852,12 @@ function boxWordAt(title, x, y, includeSymbols = false) {
     runs.push({ run, start: text.length });
     text += run.data;
   }
-  const words = boxWords ? boxWords.segment(text) : text.matchAll(/\S+/gu);
+  const words = boxWords ? boxWords.segment(text) : text.matchAll(/[\p{L}\p{M}\p{N}_]+|\S/gu);
   for (const word of words) {
-    const start = word.index, end = start + (word.segment ?? word[0]).length;
+    const segment = word.segment ?? word[0];
+    const start = word.index, end = start + segment.length;
     if (start > offset) break;
-    if (end < offset || (word.isWordLike === false && !(includeSymbols && word.segment.trim()))) continue;
+    if (end < offset || !segment.trim()) continue;
     const first = runs.findLast(r => r.start <= start);
     const last = runs.findLast(r => r.start < end);
     const range = document.createRange();
@@ -7631,16 +7641,13 @@ board.addEventListener('pointerdown', event => {
       const endpointHitRadius = Math.min(20 / view.scale, Math.min(item.width, item.height) * .4);
       if (!id || (id === item.node.id && pointDistance(point, endpoint) <= endpointHitRadius)) {
         const prefix = atTarget ? 'end' : 'start';
-        const fixedPrefix = atTarget ? 'start' : 'end';
-        const fixed = atTarget ? geometry.startAnchor : geometry.endAnchor;
         const sideOf = anchor => Math.abs(anchor.nx) >= Math.abs(anchor.ny)
           ? [Math.sign(anchor.nx), 0] : [0, Math.sign(anchor.ny)];
         const previous = Object.fromEntries(['startPort', 'startOffset', 'startCorner', 'startPortPinned',
-          'endPort', 'endOffset', 'endCorner', 'routeGuide'].map(key => [key, edge[key]]));
+          'endPort', 'endOffset', 'endCorner', 'routeGuide', 'manualPorts', 'portsOrganized'].map(key => [key, edge[key]]));
         cameraMotion = null;
         edgeDrag = { edge, pointer: event.pointerId, point, endpoint, item, port: sideOf(endpoint), prefix, previous,
-          fixed: { [fixedPrefix + 'Port']: sideOf(fixed), [fixedPrefix + 'Offset']: fixed.offset,
-            [fixedPrefix + 'Corner']: fixed.corner }, moved: false };
+          moved: false };
         return;
       }
     }
@@ -7690,6 +7697,23 @@ function insidePolygon(point, polygon) {
     if ((a.y > point.y) !== (b.y > point.y) && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) contained = !contained;
   }
   return contained;
+}
+
+// Only an explicit drag locks an endpoint. A port inferred during link
+// creation is a placement hint, not a second manual edit.
+function pinEdgePort(edge, prefix) {
+  const other = prefix === 'start' ? 'end' : 'start';
+  if (edge.manualPorts === other || edge.manualPorts === 'both') {
+    edge.manualPorts = 'both';
+  } else {
+    edge.manualPorts = prefix;
+    delete edge[other + 'Port'];
+    delete edge[other + 'Offset'];
+    delete edge[other + 'Corner'];
+  }
+  edge.startPortPinned = edge.manualPorts !== 'end';
+  delete edge.portsOrganized;
+  edge.routeGuide = null;
 }
 
 function moveEdgePort(state, point) {
@@ -7745,9 +7769,9 @@ function moveDrag(event) {
       clearMultiple();
       selected = null;
       activeEdge = state.edge.id;
+      pinEdgePort(state.edge, state.prefix);
       focusBoard();
     }
-    Object.assign(state.edge, state.fixed, { startPortPinned: true, routeGuide: null });
     moveEdgePort(state, point);
     draw();
     return;
@@ -8835,6 +8859,28 @@ function organizeMap() {
     footprint.bottom = Math.max(footprint.bottom, box.bottom);
   }
 
+  const branches = map.edges.filter(edge => edge.from === center.id && cards.has(byId(edge.to)));
+  // Old drags saved both offsets without identifying the edited end.
+  // Prefer the start for these ambiguous links on their first pass.
+  for (const edge of branches) {
+    if (!edge.manualPorts && edge.startPortPinned && edge.startPort && edge.endPort && edge.startOffset != null) {
+      pinEdgePort(edge, 'start');
+    }
+  }
+  // A second pass releases manual ports even when no card moved.
+  // Dragging any endpoint in this group starts a fresh pass.
+  const release = branches.every(edge => !edge.manualPorts || edge.portsOrganized);
+  let rerouted = false;
+  for (const edge of branches) {
+    if (!edge.manualPorts) continue;
+    if (release) resetEdgePorts(edge);
+    else {
+      edge.portsOrganized = true;
+      delete edge.routeGuide;
+    }
+    rerouted = true;
+  }
+
   const direction = childDirection(center, direct);
   const changed = new Set();
   const gap = 28;
@@ -8849,7 +8895,8 @@ function organizeMap() {
     if (xGap > Math.max(gap, yGap)) return false;
     const side = Math.sign(node.y - center.y);
     const edge = incoming.get(node.id).find(edge => edge.from === center.id);
-    return edge.startPort?.[1] === side && edge.endPort?.[1] === -side;
+    return (edge.startPort?.[1] === side && (!edge.endPort || edge.endPort[1] === -side)) ||
+      (!edge.startPort && edge.endPort?.[1] === -side);
   });
   const vertical = new Set(direct.filter(node => rowAnchors.some(anchor =>
     Math.abs(anchor.node.y - node.y) < Math.min(anchor.box.bottom - anchor.box.top,
@@ -8930,11 +8977,8 @@ function organizeMap() {
         top: footprint.top + dy, bottom: footprint.bottom + dy });
     }
   }
-  // Dragging either endpoint pins both. Re-route even when every card
-  // was already aligned, without disturbing manual connections elsewhere.
-  let rerouted = false;
   for (const edge of map.edges) {
-    if (edge.from === center.id && cards.has(byId(edge.to)) &&
+    if (edge.from === center.id && cards.has(byId(edge.to)) && !edge.manualPorts &&
         (edge.startPort || edge.endPort || edge.startCorner || edge.endCorner || edge.routeGuide)) {
       resetEdgePorts(edge);
       rerouted = true;
@@ -12490,7 +12534,7 @@ function updateCodeText(code, text) {
 }
 
 function dyeCode(code, root, event, color) {
-  const range = boxSelection(root) ?? (event && boxWordAt(root, event.clientX, event.clientY, true));
+  const range = boxSelection(root) ?? (event && boxWordAt(root, event.clientX, event.clientY));
   if (!range) return false;
   const prefix = document.createRange();
   prefix.selectNodeContents(root);
