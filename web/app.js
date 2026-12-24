@@ -4389,6 +4389,7 @@ boxProbe.className = 'text-box-probe';
 boxProbe.setAttribute('aria-hidden', 'true');
 board.append(boxProbe);
 let boxSizes = new WeakMap();
+const editingBoxes = new WeakSet();
 
 let elbowPick = null;
 
@@ -4584,6 +4585,25 @@ function textOptions(node) {
   return edit?.type === 'box' && edit.id === node.id ? edit.options : node.content.textBox;
 }
 
+// Trim only the measurement copy. Keep internal blank lines and visible list markers.
+function trimBoxProbeEnd(root) {
+  while (root.lastChild) {
+    const child = root.lastChild;
+    if (child.nodeType === Node.TEXT_NODE) {
+      let end = child.length;
+      while (end && /[\s\u200b]/u.test(child.data[end - 1])) end--;
+      if (end) {
+        if (end < child.length) child.deleteData(end, child.length - end);
+        return;
+      }
+    } else {
+      trimBoxProbeEnd(child);
+      if (child.hasChildNodes() || child.nodeName === 'LI') return;
+    }
+    child.remove();
+  }
+}
+
 // Measure the same wrapped lines in map units for the label, editor and edge routing.
 function measureTextBox(node, text) {
   const options = textOptions(node);
@@ -4602,8 +4622,11 @@ function measureTextBox(node, text) {
   const wrapWords = Boolean(width && !node.arrowLabel &&
     /\p{Script=Han}/u.test(text) && /[a-zA-Z0-9_]/.test(text));
   const frameHeight = node.frameSize?.height || 0;
+  // A manually sized frame can shrink past trailing blank lines. While typing,
+  // measure the full editor so Enter always leaves room for the caret.
+  const fitContent = Boolean(frameHeight && !node.arrowLabel && !editingBoxes.has(node));
   let cached = boxSizes.get(node);
-  if (!cached || cached.wrapWords !== wrapWords || cached.labelMin !== labelMin || cached.frameHeight !== frameHeight ||
+  if (!cached || cached.fitContent !== fitContent || cached.wrapWords !== wrapWords || cached.labelMin !== labelMin || cached.frameHeight !== frameHeight ||
       cached.limit !== limit || cached.font !== font || cached.width !== width || cached.text !== text || cached.parts !== options.parts) {
     boxProbe.classList.toggle('wrap-identifiers', wrapWords);
     boxProbe.style.font = font;
@@ -4616,10 +4639,11 @@ function measureTextBox(node, text) {
     if (limit && !width) textWidth = Math.min(textWidth, limit - 32);
     textWidth = Math.max(textWidth, labelMin);
     boxProbe.style.width = textWidth + 'px';
+    if (fitContent) trimBoxProbeEnd(boxProbe);
     // Keep the input origin fixed as the first line fills and wraps.
     const textHeight = Math.max(size * 1.5, Math.ceil(boxProbe.getBoundingClientRect().height));
     const height = Math.max(frameHeight, textHeight + 28);
-    cached = { limit, labelMin, wrapWords, width, font, text, textWidth, parts: options.parts,
+    cached = { limit, labelMin, wrapWords, fitContent, width, font, text, textWidth, parts: options.parts,
       frameHeight, height, textHeight };
     boxSizes.set(node, cached);
   }
@@ -4925,6 +4949,7 @@ function prepareBoxTyping(input, replacing = false) {
 
 function createBoxEditor(node, options) {
   const input = document.createElement('div');
+  editingBoxes.add(node);
   input.className = 'inline-source';
   input.contentEditable = 'true';
   input.setAttribute('role', 'textbox');
@@ -4997,6 +5022,7 @@ function editTextBox(node, freshBox = false, pointer = null, originalLeg = node.
     left: node.x - item.width / 2, top: node.y - item.height / 2 };
   item.element.classList.add('editing');
   item.element.replaceChildren(input);
+  if (node.frameSize?.height) reflowTextBox(item);
   input.addEventListener('input', () => updateBoxInput(item));
   input.addEventListener('blur', event => {
     if (edit?.input !== input) return;
@@ -5028,7 +5054,8 @@ function reflowTextBox(item) {
   draw();
 }
 
-function finishTextBox(node, { text, freshBox, options, originalLeg, originalX, originalY }, cancel) {
+function finishTextBox(node, { text, freshBox, options, originalLeg, originalX, originalY, top }, cancel) {
+  editingBoxes.delete(node);
   if (freshBox && (cancel || (node.arrowLabel && !text.trim()))) removeNodes([node.id]);
   else if (cancel) Object.assign(node, { x: originalX, y: originalY, elbowLeg: originalLeg ?? undefined });
   else {
@@ -5043,6 +5070,7 @@ function finishTextBox(node, { text, freshBox, options, originalLeg, originalX, 
     }
     node.content.note = text;
     node.content.textBox = options;
+    if (node.frameSize?.height && !node.arrowLabel) node.y = top + measureTextBox(node, text).height / 2;
     node.title = text.trimStart().split('\n', 1)[0].slice(0, 46) || '文本框';
     persist();
   }
@@ -9711,6 +9739,9 @@ function editAtlasBox(place, card) {
   function reflow() {
     const text = boxInputValue(input, options);
     item.node.content.note = text;
+    layoutEditor(text);
+  }
+  function layoutEditor(text) {
     const measured = measureTextBox(item.node, text);
     item.node.x = left + measured.width / 2;
     item.node.y = top + measured.height / 2;
@@ -9727,6 +9758,7 @@ function editAtlasBox(place, card) {
     if (!toolbar.isConnected) return;
     document.removeEventListener('selectionchange', syncSelection);
     positionAtlasFormat = null;
+    editingBoxes.delete(item.node);
     toolbar.remove();
     input.remove();
     label.hidden = false;
@@ -9742,7 +9774,7 @@ function editAtlasBox(place, card) {
       place.label = item.node.content.note;
       place.format = options;
       place.x = item.node.x;
-      place.y = item.node.y;
+      place.y = top + measureTextBox(item.node, place.label).height / 2;
       renderBoxContent(label, place.label, options.parts);
       saveAtlas();
     }
@@ -9798,8 +9830,7 @@ function editAtlasBox(place, card) {
   };
   input.focus({ preventScroll: true });
   selectBoxText(input);
-  syncSelection();
-  position();
+  layoutEditor(item.node.content.note);
 }
 
 function editPlace(place, comment = false) {
