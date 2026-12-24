@@ -5723,11 +5723,6 @@ function workbenchPalette(mode) {
   let palette = workbenchColors;
   if (theme === themes.brutalist) {
     palette = mode === 'pen' ? neoPenSwatches : [...neoNodeSwatches, ['墨黑', neo.ink], ['纯白', neo.paper]];
-  } else if (mode === 'color' && theme === themes.macintosh) {
-    palette = [
-      ['墨黑', '#242527'], ['朱红', '#ff354c'], ['金黄', '#ffce16'], ['叶绿', '#19d87c'],
-      ['湖蓝', '#0dcbd7'], ['群青', '#398bff'], ['葡萄紫', '#c052ed'],
-    ];
   }
   for (const [name, color] of palette) {
     const swatch = workbenchButton('', color, value, chooseWorkbenchValue);
