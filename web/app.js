@@ -13295,6 +13295,7 @@ function renderMedia(item) {
   const original = safeURL(asset.source) || safeURL(asset.url);
   const frame = document.createElement('div');
   frame.className = 'media-frame';
+  item.shadowImage = null;
   item.frame = frame;
   item.player = player;
   frame.append(player);
@@ -13451,6 +13452,16 @@ function renderMedia(item) {
     frame.querySelector('.drop-thumbnail')?.remove();
     if (pending && imageDropPreviews.get(node.id) === pending) imageDropPreviews.delete(node.id);
     if (asset.kind === 'image' && player.naturalWidth) {
+      // Clip the shadow source independently so transparent and cropped images keep their outline.
+      if (!item.shadowImage) {
+        const shadow = document.createElement('div');
+        shadow.className = 'image-shadow';
+        shadow.ariaHidden = 'true';
+        item.shadowImage = player.cloneNode(false);
+        item.shadowImage.alt = '';
+        shadow.append(item.shadowImage);
+        frame.before(shadow);
+      }
       player.alt = labelOf(item.node);
       if (asset.shape === 'circle') {
         // A round source stays round even when the underlying picture is not
@@ -13936,12 +13947,11 @@ function updateCrop(item) {
   const crop = item.node.media.crop;
   if (cropEdit?.item === item || !crop) {
     player.style.cssText = '';
-    return;
-  }
-  Object.assign(player.style, {
+  } else Object.assign(player.style, {
     position: 'absolute', width: 100 / crop.width + '%', height: 100 / crop.height + '%',
     left: -crop.x / crop.width * 100 + '%', top: -crop.y / crop.height * 100 + '%', objectFit: 'fill',
   });
+  if (item.shadowImage) item.shadowImage.style.cssText = player.style.cssText;
 }
 
 function updateCropArea() {
