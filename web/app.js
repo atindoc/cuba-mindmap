@@ -4604,25 +4604,15 @@ function measureTextBox(node, text) {
     if (limit && !width) textWidth = Math.min(textWidth, limit - 32);
     textWidth = Math.max(textWidth, labelMin);
     boxProbe.style.width = textWidth + 'px';
-    let textHeight = Math.max(size * 1.5, Math.ceil(boxProbe.getBoundingClientRect().height));
-    // Borrow up to 10px per side only when it avoids an automatic line break.
-    let inset = 16;
-    if (width && !node.arrowLabel && Math.round(textHeight / (size * 1.5)) === 2) {
-      boxProbe.style.width = width - 12 + 'px';
-      const compactHeight = boxProbe.getBoundingClientRect().height;
-      if (compactHeight <= size * 1.5 && boxProbe.scrollWidth <= boxProbe.clientWidth) {
-        inset = 6;
-        textWidth = width - 12;
-        textHeight = Math.ceil(compactHeight);
-      }
-    }
+    // Keep the input origin fixed as the first line fills and wraps.
+    const textHeight = Math.max(size * 1.5, Math.ceil(boxProbe.getBoundingClientRect().height));
     const height = Math.max(frameHeight, textHeight + 28);
-    cached = { limit, labelMin, wrapWords, width, font, text, textWidth, inset, parts: options.parts,
+    cached = { limit, labelMin, wrapWords, width, font, text, textWidth, parts: options.parts,
       frameHeight, height, textHeight };
     boxSizes.set(node, cached);
   }
-  const { textWidth, textHeight, height, inset } = cached;
-  return { width: textWidth + inset * 2, wrapWords, inset, height, textWidth, textHeight, font,
+  const { textWidth, textHeight, height } = cached;
+  return { width: textWidth + 32, wrapWords, height, textWidth, textHeight, font,
     multiline: textHeight > size * 2 };
 }
 
@@ -4646,7 +4636,6 @@ function boxFilled(options) {
 function styleTextBox(element, node, size) {
   const options = textOptions(node);
   element.style.font = size.font;
-  element.style.paddingInline = size.inset < 16 ? size.inset - 3 + 'px' : '';
   element.classList.toggle('wrap-identifiers', size.wrapWords);
   element.style.textAlign = options.align || 'left';
   element.style.setProperty('--box-lines', size.textHeight + 'px');
