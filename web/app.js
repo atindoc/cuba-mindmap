@@ -9626,32 +9626,59 @@ function atlasPoint(event) {
   return { x: (event.clientX - rect.left) / atlasScale, y: (event.clientY - rect.top) / atlasScale };
 }
 
-function nextAtlasSlot() {
-  const halfWidth = atlasScroll.clientWidth / (2 * atlasScale);
-  const cx = atlasLeft + halfWidth, cy = atlasTop + atlasScroll.clientHeight / (2 * atlasScale);
-  // Search outwards from the viewport center. Manual placement is unrestricted.
+function nextAtlasSlot(last, label = '') {
+  const { links } = atlasGraph;
+  const width = atlasScroll.clientWidth / atlasScale;
+  const center = atlasLeft + width / 2;
+  const x = last?.x ?? center;
+  const y = last?.y ?? atlasTop + atlasScroll.clientHeight / (2 * atlasScale);
+  // Leave room for a two-line title while the new entry is still blank.
+  const size = measure({ mapLabel: true, title: label, appearance: { shape: 'ellipse' } }, label);
+  const w = Math.max(96, size.width / 2) + 12, h = Math.max(42, size.height / 2) + 12;
   const boxes = [...atlasCards].map(([p, card]) => ({
-    x: p.x, y: p.y, w: card.offsetWidth / 2 + 60, h: card.offsetHeight / 2 + (p.regions.length > 1 ? 68 : 40),
+    left: p.x - card.offsetWidth / 2, right: p.x + card.offsetWidth / 2,
+    top: p.y - card.offsetHeight / 2, bottom: p.y + card.offsetHeight / 2 + (p.regions.length > 1 ? 30 : 0),
   }));
-  for (let row = 0; ; row++) {
-    const y = cy + Math.ceil(row / 2) * 95 * (row % 2 ? 1 : -1);
-    for (let col = 0; ; col++) {
-      const dx = Math.ceil(col / 2) * 130 * (col % 2 ? 1 : -1);
-      if (Math.abs(dx) > Math.max(0, halfWidth - 60)) break;
-      const x = cx + dx;
-      if (!boxes.some(p => Math.abs(p.x - x) < p.w && Math.abs(p.y - y) < p.h)) return { x, y };
-    }
+  const routes = links.map(atlasLinkPoints).filter(Boolean);
+  function free(x, y) {
+    const rect = { left: x - w, right: x + w, top: y - h, bottom: y + h };
+    if (boxes.some(b => b.right > rect.left && b.left < rect.right &&
+        b.bottom > rect.top && b.top < rect.bottom)) return false;
+    return !routes.some(points => points.some((point, i) => i && lineBlocked(points[i - 1], point, [rect])));
+  }
+  if (!last && free(x, y)) return { x, y };
+  const card = atlasCards.get(last);
+  const down = (card?.offsetHeight ?? 0) / 2 + h + 16 + (last?.regions.length > 1 ? 30 : 0);
+  // Leave space for the previous card when framing the draft.
+  const half = (card?.offsetWidth ?? 0) / 2;
+  const shift = Math.min(half + w + 12, width * .6 - half - 16);
+  const dx = x < center - 1 ? shift : -shift;
+  const columns = shift >= w ? [x + dx, x, x - dx] : [x];
+  for (const col of columns) if (free(col, y + down)) return { x: col, y: y + down };
+  for (const col of columns) if (col !== x && free(col, y)) return { x: col, y };
+  // A crowded cluster may need another row. Always allow the panel to pan down.
+  for (let row = y + down + 2 * h; ; row += 2 * h) {
+    for (const col of columns) if (free(col, row)) return { x: col, y: row };
   }
 }
 
 function addAtlasPlace(point, fields = {}) {
   if (!atlasGraph) return;
-  const place = { id: uid(), label: '', regions: [], ...(point ?? nextAtlasSlot()), ...fields };
-  atlasGraph.places.push(place);
+  const { places } = atlasGraph;
+  // Creation order survives closing Map. A moved entry carries its anchor with it.
+  const last = places.findLast(p => p.regions.length) ?? places.findLast(p => !p.text);
+  const place = { id: uid(), label: '', regions: [], ...(point ?? nextAtlasSlot(last, fields.label)), ...fields };
+  places.push(place);
   renderAtlas();
   atlasDraft = place;
   selectPlace(place);
-  revealAtlasElement(atlasCards.get(place));
+  if (point) revealAtlasElement(atlasCards.get(place));
+  else {
+    // Frame the new entry near the middle, with the previous entry beside it.
+    const width = atlasScroll.clientWidth / atlasScale;
+    const offset = last ? clamp((last.x - place.x) / 3, -width * .1, width * .1) : 0;
+    panAtlas(place.x + offset - width / 2, place.y - atlasScroll.clientHeight / (2 * atlasScale));
+  }
   editPlace(place);
 }
 
@@ -9935,7 +9962,8 @@ function animateAtlasSelection() {
     const item = card.atlasItem;
     if (!nodeFeedback.has(item) && place !== atlasCurrent) continue;
     const lift = place === atlasCurrent && nodeCanLift(item.node, atlasShape(place), theme);
-    if (advanceNodeScale(item, lift, false, theme, now, atlasDrag?.mode === 'resize') && !atlasFeedbackFrame) {
+    const instant = atlasDrag?.mode === 'resize' || (place === atlasDraft && place.regions.length > 0);
+    if (advanceNodeScale(item, lift, false, theme, now, instant) && !atlasFeedbackFrame) {
       atlasFeedbackFrame = requestAnimationFrame(animateAtlasSelection);
     }
     card.style.scale = nodeFeedback.get(item)?.current ?? 1;
@@ -10090,21 +10118,26 @@ function atlasBoundary(place, toward) {
   return { x: place.x + dx * t, y: place.y + dy * t };
 }
 
+function atlasLinkPoints(link) {
+  const from = atlasEndpoint(link.from), to = atlasEndpoint(link.to);
+  if (!from || !to) return null;
+  const elbow = link.style === 'elbow' && from.x !== to.x;
+  const a = atlasBoundary(from, elbow ? { x: to.x, y: from.y } : to);
+  const b = atlasBoundary(to, elbow ? { x: from.x, y: to.y } : from);
+  if (!elbow) return [a, b];
+  const x = (from.x + to.x) / 2;
+  return [a, { x, y: a.y }, { x, y: b.y }, b];
+}
+
 function drawAtlasLinks() {
   atlasLines.replaceChildren();
   if (!atlasGraph) return;
   const links = atlasDrag?.preview ? [...atlasGraph.links, atlasDrag.preview] : atlasGraph.links;
   for (const link of links) {
-    const from = atlasEndpoint(link.from), to = atlasEndpoint(link.to);
-    if (!from || !to) continue;
-    const elbow = link.style === 'elbow' && from.x !== to.x;
-    const middle = (from.x + to.x) / 2;
-    const a = atlasBoundary(from, elbow ? { x: to.x, y: from.y } : to);
-    const b = atlasBoundary(to, elbow ? { x: from.x, y: to.y } : from);
+    const points = atlasLinkPoints(link);
+    if (!points) continue;
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    let route = 'M' + a.x + ' ' + a.y;
-    if (elbow) route += ' H' + middle + ' V' + b.y;
-    route += ' L' + b.x + ' ' + b.y;
+    const route = 'M' + points.map(p => p.x + ' ' + p.y).join(' L');
     path.setAttribute('d', route);
     const hit = path.cloneNode();
     hit.classList.add('hit');
@@ -10130,7 +10163,8 @@ function drawAtlasLinks() {
     path.classList.toggle('active', link === atlasEdge);
     atlasLines.append(hit, path);
     if (link.style && link.style !== 'line') {
-      const angle = Math.atan2(elbow ? 0 : b.y - a.y, b.x - (elbow ? middle : a.x));
+      const a = points.at(-2), b = points.at(-1);
+      const angle = Math.atan2(b.y - a.y, b.x - a.x);
       const head = path.cloneNode();
       head.style.strokeDasharray = '';
       head.setAttribute('d', 'M-10 -5L0 0L-10 5');
