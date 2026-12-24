@@ -162,9 +162,13 @@ body.shortcut-mode {
   width: 100%; max-width: 19px; aspect-ratio: 1; border-radius: 50%;
   scale: .9;
 }
+body[data-theme="macintosh"] #workbench-panel .workbench-swatch:first-child i {
+  background-image: radial-gradient(ellipse at 35% 12%, #b6d4ff2b, transparent 65%),
+    linear-gradient(transparent 55%, #00000030);
+}
 body[data-theme="macintosh"] #workbench-panel .workbench-swatch:not(:first-child) i {
-  filter: saturate(1.13) brightness(1.05);
-  background-image: radial-gradient(circle at 32% 20%, #ffffff30, transparent 62%);
+  filter: saturate(1.23) brightness(1.08);
+  background-image: radial-gradient(circle at 32% 20%, #ffffff14, transparent 55%);
 }
 .workbench-custom { position: relative; border-radius: 8px; cursor: pointer; }
 .workbench-custom::before { content: ""; background: var(--workbench-spectrum); }
