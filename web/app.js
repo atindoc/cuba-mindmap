@@ -5298,7 +5298,7 @@ function startTitle(node, draft = false, renameOnly = false, returnId) {
   input.value = node.title;
   input.spellcheck = false;
   edit = { id: node.id, type: 'node', input, draft, renameOnly, returnId };
-  if (draft) {
+  if (draft || view.scale < readingThreshold) {
     cameraMotion = null;
     focusForReading(item);
   }
@@ -5310,7 +5310,7 @@ function startTitle(node, draft = false, renameOnly = false, returnId) {
     input.style.height = input.scrollHeight + 'px';
     draw();
     if (draft) keepDraftInView(node);
-    else ensureVisible(node, true);
+    else if (!cameraMotion?.zooming) ensureVisible(node, true);
   };
   input.addEventListener('input', resize);
   input.addEventListener('beforeinput', event => {
@@ -11785,7 +11785,7 @@ function moveCamera(x, y, duration, scale = view.scale) {
   requestAnimationFrame(tick);
 }
 
-// Use the same destination from every overview zoom. A draft title needs
+// Use the same destination from every overview zoom. A node title needs
 // a readable editing scale without stretching an empty card across the board.
 const readingThreshold = 0.55;
 const editingScale = 1.08;
@@ -11804,7 +11804,7 @@ function focusForReading(item) {
   if (!item || view.scale >= readingThreshold || cameraMotion?.zooming) return;
   let scale = Math.min(editingScale, frameFocusScale(item));
   if (!isTextBox(item.node)) {
-    // A new node inside a large frame should keep its surrounding context.
+    // A node inside a large frame should keep its surrounding context.
     let frame;
     for (const { item: box } of boxLayout) {
       if (largeTextFrame(box) && containsTextBox(box, item) &&
