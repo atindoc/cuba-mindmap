@@ -960,25 +960,21 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
 .media-frame:has(> video) { background: #171717; }
 .map-node.media .media-frame > video { max-height: none; }
 .image-results img { object-fit: contain; }
-/* Keep the original image out of offscreen filter layers when zooming. */
+/* Follow the visible pixels without adding a rectangular backing. */
 .board .map-node.media:has(.media-frame > img),
 .board .map-node.media .media-frame:has(> img) {
   border: 0; background: transparent; box-shadow: none; filter: none;
 }
 .board .map-node.media .media-frame:has(> img) {
-  box-shadow: 0 1px 3px rgb(0 0 0 / 10%);
+  filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 10%));
 }
-/* Keep canvas textures out of transparent diagrams without changing the source. */
-.board .map-node.media.image-sheet .media-frame:has(> img) {
-  background: #fff;
-  border-radius: 0;
-}
+.board .map-node.media:not(.round-media) .media-frame:has(> img) { border-radius: 0; }
 /* Paint above the image. Offset by exactly the stroke width to keep the inner edge flush. */
 .map-node.media:is(.attachment-selected, .pulled-photo):has(.media-frame > img)::after {
   content: ''; position: absolute; pointer-events: none; z-index: 1;
   inset: -2px; border: 2px solid #000; border-radius: var(--photo-ring-radius, 5px);
 }
-.map-node.media.image-sheet { --photo-ring-radius: 2px; }
+.map-node.media:not(.round-media) { --photo-ring-radius: 2px; }
 .map-node.media.round-media { --photo-ring-radius: 50%; }
 /* A picture that was round where it came from stays round on the canvas:
    square frame, clipped circle, image cropped to fill instead of letterboxed. */
@@ -995,10 +991,6 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   top: calc(100% + 5px * var(--content-scale, 1));
   font-size: calc(15px * var(--content-scale, 1));
 }
-.board .map-node.media[data-image-pending] .media-frame {
-  background-color: color-mix(in srgb, var(--canvas-ink) 8%, var(--canvas-paper));
-}
-.board .map-node.media[data-image-pending="preview"] .media-frame { background-color: transparent; }
 .map-node.media[data-image-pending] :is(.media-tools, .media-caption) { visibility: hidden; }
 /* A dropped link is a snapshot of a search result, so it keeps that page's
    palette: white sheet, blue headline, grey excerpt, hairline frame. */
@@ -1243,8 +1235,8 @@ body[data-theme="koch"] :is(.map-node.code-card, #code-preview) {
 .styled-web-link.web-link-only .web-card-content p { white-space: nowrap; }
 
 .pending-image-drop {
-  position: absolute; pointer-events: none; object-fit: contain; border-radius: 3px;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 10%);
+  position: absolute; pointer-events: none; object-fit: contain;
+  filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 10%));
 }
 .map-node.media:has(.video-result-details) { display: block; }
 .map-node.media:has(.video-result-details) .media-frame {
