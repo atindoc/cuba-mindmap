@@ -6932,7 +6932,9 @@ board.addEventListener('click', event => {
         return;
       }
     } else if (!isPhoto) pulledPhoto = null;
-    if (multiple.size > 1 && !multiple.has(id) && !linking && !multi && event.detail < 2) {
+    // A preview click must not create hidden links that appear when code is pulled out.
+    if (multiple.size > 1 && !multiple.has(id) && !linking && !multi && event.detail < 2 &&
+        !node?.content?.code && ![...multiple].some(member => byId(member)?.content?.code)) {
       selectionTarget = id;
       setSelectionMode(false);
       selected = id;
@@ -8043,7 +8045,10 @@ function moveDrag(event) {
     const attachment = node.media?.kind === 'image' || Boolean(node.content?.code);
     drag.target = null;
     if (!drag.groupMove && !drag.draftTitle) {
-      if (attachment) {
+      if (node.content?.code && !event.shiftKey) {
+        // A wide snippet can cover several topics. Only the pointer chooses a holder.
+        drag.target = photoDropOwner(cursor, drag.positions, null, 0);
+      } else if (attachment) {
         // Dropping over a node collects the attachment. Shift adds a wider target.
         const item = nodes.get(node.id);
         drag.target = event.shiftKey
