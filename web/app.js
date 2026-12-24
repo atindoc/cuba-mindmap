@@ -11820,7 +11820,10 @@ function refreshNodeSearch() {
       revealAncestors(node.id);
       hideSidebar(false);
       selectNode(node.id);
-      centerNode(node);
+      // The sidebar is closing. Use the final board width while its CSS transition runs.
+      resizeBoard();
+      const width = document.documentElement.clientWidth;
+      centerNode(node, { width, scale: readingScale(nodes.get(node.id), width), duration: focusDuration });
       focusBoard();
     });
     button.className = 'map-search-result';
@@ -12010,29 +12013,35 @@ function frameFocusScale(item, width = viewport.width, height = viewport.height)
   return zoomScale(Math.min(0.78 * width / item.width, 0.78 * height / item.height));
 }
 
-function largeTextFrame(item) {
-  return isTextFrame(item.node) && item.width >= viewport.width * 0.5 &&
+function largeTextFrame(item, width) {
+  return isTextFrame(item.node) && item.width >= width * 0.5 &&
     item.height >= viewport.height * 0.25;
 }
 
-function focusForReading(item) {
-  if (!item || view.scale >= readingThreshold || cameraMotion?.zooming) return;
-  let scale = Math.min(editingScale, frameFocusScale(item));
+function readingScale(item, width = viewport.width) {
+  if (!item || view.scale >= readingThreshold) return view.scale;
+  let scale = Math.min(editingScale, frameFocusScale(item, width));
   if (!isTextBox(item.node)) {
     // A node inside a large frame should keep its surrounding context.
     let frame;
     for (const { item: box } of boxLayout) {
-      if (largeTextFrame(box) && containsTextBox(box, item) &&
+      if (largeTextFrame(box, width) && containsTextBox(box, item) &&
           (!frame || box.boxDepth > frame.boxDepth)) frame = box;
     }
-    if (frame) scale = frameFocusScale(frame);
+    if (frame) scale = frameFocusScale(frame, width);
   }
+  return Math.max(view.scale, scale);
+}
+
+function focusForReading(item) {
+  if (cameraMotion?.zooming) return;
+  const scale = readingScale(item);
   if (scale > view.scale) centerNode(item.node, { scale, duration: focusDuration });
 }
 
-function centerNode(node, { scale = view.scale, duration = 360 } = {}) {
+function centerNode(node, { scale = view.scale, duration = 360, width = viewport.width } = {}) {
   dismissCodePreview();
-  const x = viewport.width / 2 - (node.x ?? 0) * scale;
+  const x = width / 2 - (node.x ?? 0) * scale;
   const y = viewport.height / 2 - (node.y ?? 0) * scale;
   moveCamera(x, y, duration, scale);
 }
