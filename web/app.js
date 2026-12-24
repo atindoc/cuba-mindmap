@@ -1633,18 +1633,46 @@ function branchAxis(from, to) {
   return dx - w >= dy - h ? 'x' : 'y';
 }
 
+// Siblings can align by center or by the edge facing their parent.
+function alignedSiblings(position, size, otherPosition, otherSize, side) {
+  return Math.abs(position - otherPosition) <= 28 ||
+    Math.abs(position - otherPosition - side * (size - otherSize) / 2) <= 28;
+}
+
+function siblingAxis(from, to, peers) {
+  const axis = branchAxis(from, to);
+  if (!peers?.length) return axis;
+  // A distant end of a column (or row) can be closer to another parent face.
+  const cross = axis === 'x' ? 'y' : 'x';
+  const size = cross === 'x' ? 'width' : 'height';
+  const delta = to.node[cross] - from.node[cross], side = Math.sign(delta);
+  if (Math.abs(delta) < (from[size] + to[size]) / 2 + 4) return axis;
+  const aligned = peers.some(peer => peer !== to &&
+    side * (peer.node[cross] - from.node[cross]) >= (from[size] + peer[size]) / 2 + 4 &&
+    alignedSiblings(to.node[cross], to[size], peer.node[cross], peer[size], side));
+  return aligned ? cross : axis;
+}
+
 // Share the exit on each face, but limit the bend separately on either side of its normal.
 const branchGroups = new Map();
 function updateBranchGroups() {
   branchGroups.clear();
   if (selectedTheme()?.routing === 'metro') return;
   const groups = new Map();
+  const siblings = new Map();
+  for (const edge of map.edges) {
+    if (!edge.branch || edge.relation === 'call' || !isVisible(edge.to)) continue;
+    const to = nodes.get(edge.to);
+    if (!to || photoOwner(to.node)) continue;
+    if (!siblings.has(edge.from)) siblings.set(edge.from, []);
+    siblings.get(edge.from).push(to);
+  }
   for (const edge of map.edges) {
     if (edge.relation === 'call' || edge.startCorner || edge.startOffset != null ||
         edge.endPort || edge.endCorner || !isVisible(edge.from) || !isVisible(edge.to)) continue;
     const from = nodes.get(edge.from), to = nodes.get(edge.to);
     if (!from || !to || photoOwner(from.node) || photoOwner(to.node)) continue;
-    const axis = branchAxis(from, to);
+    const axis = siblingAxis(from, to, edge.branch && siblings.get(edge.from));
     const horizontal = axis === 'x', cross = horizontal ? 'y' : 'x';
     const size = horizontal ? 'width' : 'height';
     const delta = to.node[axis] - from.node[axis], side = Math.sign(delta);
@@ -4234,37 +4262,49 @@ const siblingGap = 32;
 
 function childNodeSlot(parent, siblings, size, boxes, side) {
   const radius = (parent.width + size.width) / 2;
-  const limit = parent.x + side * (radius + 42);
   const baseX = parent.x + side * (radius + 102);
-  const columnTolerance = Math.max(28, size.width * .2);
   const onSide = siblings.filter(node => (node.x - parent.x) * side >= 24);
   const latest = onSide.at(-1);
-  if (!latest) return openNodeSlot({ x: baseX, y: parent.y }, size, boxes, { side, limit });
-  const column = onSide.filter(node => Math.abs(node.x - latest.x) <= columnTolerance);
-  const earlier = onSide.at(-2);
-  const dy = latest.y - (earlier?.y ?? latest.y);
+  if (!latest) return openNodeSlot({ x: baseX, y: parent.y }, size, boxes, { side, limit: parent.x + side * (radius + 42) });
+  const column = onSide.filter(node => alignedSiblings(node.x, node.width, latest.x, latest.width, side));
+  const earlier = column.at(-2);
+  const dy = latest.y - (earlier?.y ?? parent.y);
   const direction = dy < -Math.max(24, latest.height * .5) ? -1 : 1;
   const top = Math.min(...column.map(node => node.y - node.height / 2));
   const bottom = Math.max(...column.map(node => node.y + node.height / 2 + (node.caption ?? 0)));
   const y = direction > 0 ? bottom + size.height / 2 + siblingGap : top - size.height / 2 - siblingGap;
-  return openNodeSlot({ x: latest.x, y }, size, boxes, {
+  const x = latest.x + side * (size.width - latest.width) / 2;
+  const limit = parent.x + side * (radius + clamp(side * (x - parent.x) - radius, 18, 42));
+  return openNodeSlot({ x, y }, size, boxes, {
     side, limit, centerY: latest.y, ...(direction > 0 ? { minY: y } : { maxY: y }),
   });
 }
 
-// Center the first pair, append rows three and four, then keep the input row fixed.
+// For children above or below the parent, search along the row instead.
+function childRowSlot(parent, siblings, size, side) {
+  const transpose = node => ({ x: node.y, y: node.x, width: node.height, height: node.width });
+  const boxes = nodeObstacles().map(box => ({
+    left: box.top, right: box.bottom, top: box.left, bottom: box.right,
+  }));
+  const slot = childNodeSlot(transpose(layoutNode(parent)), siblings.map(node => transpose(layoutNode(node))),
+    transpose(size), boxes, side);
+  return { x: slot.y, y: slot.x };
+}
+
+// Keep the sibling column centered as each new row is added.
 function liftSiblingColumn(parent, siblings, last, size) {
   if (!last || Math.abs(last.x - parent.x) < 24) return null;
   const anchor = layoutNode(last);
   const side = Math.sign(last.x - parent.x);
-  const near = node => node.x - side * layoutNode(node).width / 2;
-  const edge = near(last);
+  const edge = last.x - side * anchor.width / 2;
   const column = siblings.filter(node => (node.x - parent.x) * side >= 24 &&
-    (Math.abs(node.x - last.x) <= 28 || Math.abs(near(node) - edge) <= 28));
+    alignedSiblings(node.x, layoutNode(node).width, last.x, anchor.width, side));
   if (column.some(node => node.y > last.y)) return null;
-  if (column.length === 2 || column.length === 3) return null;
 
   const step = (anchor.height + size.height) / 2 + anchor.caption + siblingGap;
+  // A stack placed entirely above or below the parent has its own direction.
+  if (Math.abs(last.y - parent.y) >= step / 2 &&
+      column.every(node => (node.y - parent.y) * (last.y - parent.y) > 0)) return null;
   const x = edge + side * size.width / 2;
   const slot = { left: x - size.width / 2, right: x + size.width / 2,
     top: last.y - size.height / 2, bottom: last.y + size.height / 2 };
@@ -4275,12 +4315,10 @@ function liftSiblingColumn(parent, siblings, last, size) {
   const moving = new Set(column);
   for (const node of map.nodes) if (descendants.has(node.id) && !photoOwner(node)) moving.add(node);
   const fixed = nodeObstacles(moving);
-  let y = anchor.y + step;
-  if (column.length === 1 && Math.abs(anchor.y - parent.y) < step / 2) {
-    y = parent.y + step / 2;
-  } else if (column.length >= 4) {
-    y = anchor.y;
-  }
+  const top = Math.min(...column.map(node => node.y - layoutNode(node).height / 2));
+  const bottom = anchor.y + step + size.height / 2;
+  // Allow an extra row of correction for older columns that grew only downward.
+  let y = anchor.y + step - clamp((top + bottom) / 2 - parent.y, 0, step * 1.5);
   // If another branch blocks the new row, try reusing the last row.
   if (fixed.some(box => overlaps(slot, box, y - anchor.y))) {
     y = anchor.y;
@@ -4309,11 +4347,25 @@ function addRelative(child, placedSide = null) {
   const frameSize = siblingFrame(parent, child ? null : previous);
   const size = measure(newNodeFrame(frameSize), '');
   const siblings = childNodes(parent).filter(node => !photoOwner(node));
+  const latest = siblings.at(-1);
+  if (child && latest && !placedSide && parent.branchSideReference !== latest.id) {
+    const edge = edgeBetween(parent.id, latest.id);
+    const axis = branchGroups.get(edge)?.axis ??
+      siblingAxis(nodes.get(parent.id), nodes.get(latest.id), siblings.map(node => nodes.get(node.id)));
+    if (axis === 'y') {
+      const side = Math.sign(latest.y - parent.y);
+      const position = childRowSlot(parent, siblings, size, side);
+      const start = nearestBranchStart(parent.id, side, position, 'y');
+      createNode(position.x, position.y, { parent, frameSize, start });
+      return;
+    }
+  }
   const direction = child && (placedSide ?? childDirection(parent, siblings));
   const last = child ? siblings.findLast(node => (node.x - parent.x) * direction >= 24) : previous;
   const lifted = parent && liftSiblingColumn(parent, siblings, last, size);
   if (lifted) {
-    createNode(lifted.x, lifted.y, { parent, returnId: previous.id, frameSize, placedSide });
+    const start = nearestBranchStart(parent.id, Math.sign(lifted.x - parent.x), lifted);
+    createNode(lifted.x, lifted.y, { parent, returnId: previous.id, frameSize, placedSide, start });
     edit.shiftedColumn = true;
     return;
   }
@@ -4331,7 +4383,8 @@ function addRelative(child, placedSide = null) {
     const tip = { x: position.x - side * (size.width / 2 + 4), y: position.y };
     position = branchDraftPlacement(parent, tip, size, side, boxes);
   }
-  createNode(position.x, position.y, { parent, returnId: previous.id, frameSize, placedSide });
+  const start = child ? nearestBranchStart(parent.id, direction, position) : undefined;
+  createNode(position.x, position.y, { parent, returnId: previous.id, frameSize, placedSide, start });
 }
 
 function settleNewNode(node) {
