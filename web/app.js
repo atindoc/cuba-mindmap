@@ -9298,10 +9298,12 @@ function panAtlas(left, top, scrolling = false) {
     atlasTop = top;
   }
   const x = -atlasLeft * atlasScale, y = -atlasTop * atlasScale;
-  // Moving the 2px Macintosh checkerboard by one pixel reverses its light and dark pixels.
-  if (selectedTheme() !== themes.macintosh) {
-    atlasScroll.style.setProperty('--atlas-origin', 'calc(50% + ' + Math.round(x) + 'px) ' + Math.round(y) + 'px');
-  }
+  // Keep the grid on the same plane as the cards. Recycle whole tiles beyond the viewport.
+  const tile = 96;
+  atlasPlane.style.setProperty('--grid-x', Math.floor(atlasLeft / tile) * tile + 'px');
+  atlasPlane.style.setProperty('--grid-y', Math.floor(atlasTop / tile) * tile + 'px');
+  atlasPlane.style.setProperty('--grid-width', width + tile + 'px');
+  atlasPlane.style.setProperty('--grid-height', height + tile + 'px');
   atlasPlane.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + atlasScale + ')';
   positionAtlasFormat?.();
 }
@@ -9311,16 +9313,16 @@ function focusAtlasPlace(place) {
   const height = atlasScroll.clientHeight / atlasScale;
   const left = atlasLeft, top = atlasTop;
   if (place.y - top <= height * .75) return;
-  const dx = (place.x - left - width / 2) * .7;
-  const dy = place.y - top - height * .55;
+  const dx = place.x - left - width / 2;
+  const dy = place.y - top - height / 2;
+  const duration = clamp(300 + Math.hypot(dx, dy) * atlasScale * .45, 360, 580);
   const begin = performance.now();
   function tick(now) {
     if (atlasCurrent !== place) return;
-    const t = reducedMotion.matches ? 1 : clamp((now - begin) / 220, 0, 1);
-    const progress = (1 - Math.cos(Math.PI * t)) / 2;
-    // Let the horizontal movement follow the lift in a shallow arc.
-    const across = progress * (.6 + .4 * progress);
-    panAtlas(left + dx * across, top + dy * progress);
+    const t = reducedMotion.matches ? 1 : clamp((now - begin) / duration, 0, 1);
+    // Ease the camera along a straight line with zero velocity and acceleration at both ends.
+    const progress = t * t * t * (10 + t * (6 * t - 15));
+    panAtlas(left + dx * progress, top + dy * progress);
     if (t < 1) atlasFocusFrame = requestAnimationFrame(tick);
   }
   atlasFocusFrame = requestAnimationFrame(tick);
