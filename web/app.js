@@ -5725,8 +5725,8 @@ function workbenchPalette(mode) {
     palette = mode === 'pen' ? neoPenSwatches : [...neoNodeSwatches, ['墨黑', neo.ink], ['纯白', neo.paper]];
   } else if (mode === 'color' && theme === themes.macintosh) {
     palette = [
-      ['墨黑', theme.text], ['炭灰', '#39393c'], ['深灰', '#444447'], ['石墨灰', '#555558'],
-      ['银灰', theme.texture], ['浅灰', '#dedede'], ['纸白', theme.surface],
+      ['青色', '#40e6ce'], ['黄色', '#e4cd0a'], ['棕色', '#ad673b'], ['红色', '#f02f38'],
+      ['绿色', '#2ccd73'], ['蓝色', '#3484e0'], ['紫色', '#b358ca'],
     ];
   }
   for (const [name, color] of palette) {
