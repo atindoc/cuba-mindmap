@@ -5725,8 +5725,8 @@ function workbenchPalette(mode) {
     palette = mode === 'pen' ? neoPenSwatches : [...neoNodeSwatches, ['墨黑', neo.ink], ['纯白', neo.paper]];
   } else if (mode === 'color' && theme === themes.macintosh) {
     palette = [
-      ['青色', '#40e6ce'], ['黄色', '#e4cd0a'], ['棕色', '#ad673b'], ['红色', '#f02f38'],
-      ['绿色', '#2ccd73'], ['蓝色', '#3484e0'], ['紫色', '#b358ca'],
+      ['墨黑', '#242527'], ['朱红', '#ff354c'], ['金黄', '#ffce16'], ['叶绿', '#19d87c'],
+      ['湖蓝', '#0dcbd7'], ['群青', '#398bff'], ['葡萄紫', '#c052ed'],
     ];
   }
   for (const [name, color] of palette) {
@@ -5735,7 +5735,7 @@ function workbenchPalette(mode) {
     swatch.setAttribute('aria-label', name);
     swatch.title = name;
     const sample = document.createElement('i');
-    sample.style.background = color;
+    sample.style.backgroundColor = color;
     swatch.append(sample);
     colors.append(swatch);
   }
