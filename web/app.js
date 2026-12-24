@@ -4586,13 +4586,12 @@ function measureTextBox(node, text) {
   const labelMin = node.arrowLabel && !width
     ? (edit?.id === node.id ? edit.initialTextWidth : undefined) ?? (text ? 0 : size * 5.5)
     : 0;
-  const centered = Boolean(width && !node.arrowLabel && options.align === 'center');
   // Long identifiers in mixed Chinese prose can otherwise leave half a line unused.
-  const wrapWords = Boolean(width && !node.arrowLabel && (options.align || 'left') === 'left' &&
+  const wrapWords = Boolean(width && !node.arrowLabel &&
     /\p{Script=Han}/u.test(text) && /[a-zA-Z0-9_]/.test(text));
   const frameHeight = node.frameSize?.height || 0;
   let cached = boxSizes.get(node);
-  if (!cached || cached.wrapWords !== wrapWords || cached.labelMin !== labelMin || cached.centered !== centered || cached.frameHeight !== frameHeight ||
+  if (!cached || cached.wrapWords !== wrapWords || cached.labelMin !== labelMin || cached.frameHeight !== frameHeight ||
       cached.limit !== limit || cached.font !== font || cached.width !== width || cached.text !== text || cached.parts !== options.parts) {
     boxProbe.classList.toggle('wrap-identifiers', wrapWords);
     boxProbe.style.font = font;
@@ -4618,35 +4617,16 @@ function measureTextBox(node, text) {
       }
     }
     const height = Math.max(frameHeight, textHeight + 28);
-    cached = { limit, labelMin, wrapWords, width, font, text, textWidth, inset, parts: options.parts, centered, frameHeight,
-      height, textHeight, displayFont: font };
-    // Measure visual lines so automatic wraps and explicit breaks fit the same way.
+    // Alignment only affects placement. Use the same font and line breaks for every alignment.
     const lines = Math.round(textHeight / (size * 1.5));
-    cached.centeredTitle = Boolean(centered && lines <= 3 && text.trim() && !boxProbe.querySelector('ul, ol'));
-    if (cached.centeredTitle) {
-      let low = Math.floor(size) + 1;
-      let high = Math.floor(Math.min(72, size * 1.4, (height - 16) / (lines * 1.25)));
-      // Reject a larger font if it only fits by breaking a word.
-      boxProbe.style.width = textWidth - 1 + 'px'; // Leave room for scrollWidth rounding.
-      boxProbe.style.overflowWrap = 'normal';
-      while (low <= high) {
-        const fitted = Math.floor((low + high) / 2);
-        boxProbe.style.font = weight + fitted + 'px/1.25 ' + family;
-        const measured = Math.ceil(boxProbe.getBoundingClientRect().height);
-        if (boxProbe.scrollWidth <= boxProbe.clientWidth && measured <= height - 16 &&
-            measured <= Math.ceil(lines * fitted * 1.25)) {
-          cached.displayFont = boxProbe.style.font;
-          cached.textHeight = measured;
-          low = fitted + 1;
-        } else high = fitted - 1;
-      }
-      boxProbe.style.overflowWrap = '';
-    }
+    const canCenterVertically = Boolean(width && !node.arrowLabel && lines <= 3 && text.trim() && !boxProbe.querySelector('ul, ol'));
+    cached = { limit, labelMin, wrapWords, width, font, text, textWidth, inset, parts: options.parts,
+      frameHeight, height, textHeight, canCenterVertically };
     boxSizes.set(node, cached);
   }
-  const { textWidth, textHeight, height, displayFont, inset } = cached;
-  return { width: textWidth + inset * 2, wrapWords, inset, height, textWidth, textHeight, font: displayFont,
-    centeredTitle: cached.centeredTitle, multiline: textHeight > size * 2 };
+  const { textWidth, textHeight, height, inset } = cached;
+  return { width: textWidth + inset * 2, wrapWords, inset, height, textWidth, textHeight, font,
+    centeredTitle: options.align === 'center' && cached.canCenterVertically, multiline: textHeight > size * 2 };
 }
 
 const boxBorders = {
