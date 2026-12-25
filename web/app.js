@@ -5449,7 +5449,8 @@ function startTitle(node, draft = false, renameOnly = false, returnId) {
   input.maxLength = 220;
   input.value = node.title;
   input.spellcheck = false;
-  edit = { id: node.id, type: 'node', input, draft, renameOnly, returnId };
+  const initialTitle = node.projectTitle && isBlankMap(map);
+  edit = { id: node.id, type: 'node', input, draft, renameOnly, returnId, initialTitle };
   if (draft || view.scale < readingThreshold) {
     cameraMotion = null;
     focusForReading(item);
@@ -5462,7 +5463,7 @@ function startTitle(node, draft = false, renameOnly = false, returnId) {
     input.style.height = input.scrollHeight + 'px';
     draw();
     if (draft) keepDraftInView(node);
-    else if (!cameraMotion?.zooming) ensureVisible(node, true);
+    else if (!cameraMotion?.zooming) ensureVisible(node, !initialTitle);
   };
   input.addEventListener('input', resize);
   input.addEventListener('beforeinput', event => {
@@ -5603,7 +5604,7 @@ function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
   render();
   if (!cancel && selected === id) {
     if (draft) keepDraftInView(item);
-    else ensureVisible(item, true);
+    else ensureVisible(item, !session.initialTitle);
   }
   return !cancel;
 }
@@ -10773,17 +10774,16 @@ function createMap() {
   closeMenus();
   finishEdit();
   const draft = workspace.maps.find(item => item.nodes.length === 1 && isBlankMap(item));
-  if (draft) {
-    if (draft !== map) switchMap(draft);
-    selectNode(draft.nodes[0].id);
-    startTitle(draft.nodes[0]);
-    return;
+  const next = draft ?? blank('未命名脑图');
+  if (!draft) {
+    next.nodes.push({ id: uid(), x: 0, y: 0, title: '', color: 0, main: true, projectTitle: true });
+    workspace.maps.push(next);
   }
-  const next = blank('未命名脑图');
-  const root = { id: uid(), x: 0, y: 0, title: '', color: 0, main: true, projectTitle: true };
-  next.nodes.push(root);
-  workspace.maps.push(next);
-  switchMap(next, true);
+  if (next !== map) switchMap(next, !draft);
+  const root = next.nodes[0];
+  cameraMotion = null;
+  view.x = Math.min(338, viewport.width * .45) - root.x * view.scale;
+  view.y = viewport.height * .37 - root.y * view.scale;
   selectNode(root.id);
   startTitle(root);
 }
