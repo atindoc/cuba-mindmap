@@ -79,6 +79,8 @@ body.shortcut-mode {
   & .toolbar:not(:has(#management[open], #status:not([hidden]))) { display: none; }
   & #board .toolbar { border: 0; background: transparent; box-shadow: none; }
 }
+/* Wait for applyTheme() before painting the toolbar and search controls. */
+body:not([data-theme]) :is(#workbench, #sidebar) { display: none; }
 #workbench {
   position: absolute; z-index: 6; top: 50%; left: 8px; transform: translateY(-50%);
   width: 30px; height: 56px; color: var(--ink);
