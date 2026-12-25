@@ -4781,8 +4781,7 @@ function drawTextDrag(preview, start, end, camera, limit = Infinity) {
     left: camera.x + left * camera.scale + 'px', top: camera.y + top * camera.scale + 'px',
     width: width * camera.scale + 'px', height: height * camera.scale + 'px',
   });
-  const label = preview.firstElementChild ?? preview.appendChild(document.createElement('span'));
-  label.textContent = Math.round(width) + ' × ' + Math.round(height);
+  preview.textContent = Math.round(width) + ' × ' + Math.round(height);
   return { x: left + width / 2, y: top + height / 2, frameSize: { width, height } };
 }
 
