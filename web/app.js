@@ -5009,6 +5009,11 @@ function createBoxEditor(node, options) {
   input.setAttribute('aria-multiline', 'true');
   input.setAttribute('aria-label', '编辑文本框');
   input.spellcheck = false;
+  // Keep a selection drag inside the editor. Otherwise releasing over the
+  // padding or canvas sends the click to the board and closes the editor.
+  input.addEventListener('pointerdown', event => {
+    if (event.button === 0 && event.pointerType !== 'touch') input.setPointerCapture(event.pointerId);
+  });
   if (!options.parts && node.content.note.includes('\n')) {
     for (const line of node.content.note.split('\n')) {
       const block = document.createElement('div');
