@@ -5449,8 +5449,7 @@ function startTitle(node, draft = false, renameOnly = false, returnId) {
   input.maxLength = 220;
   input.value = node.title;
   input.spellcheck = false;
-  const initialTitle = node.projectTitle && isBlankMap(map);
-  edit = { id: node.id, type: 'node', input, draft, renameOnly, returnId, initialTitle };
+  edit = { id: node.id, type: 'node', input, draft, renameOnly, returnId };
   if (draft || view.scale < readingThreshold) {
     cameraMotion = null;
     focusForReading(item);
@@ -5463,7 +5462,7 @@ function startTitle(node, draft = false, renameOnly = false, returnId) {
     input.style.height = input.scrollHeight + 'px';
     draw();
     if (draft) keepDraftInView(node);
-    else if (!cameraMotion?.zooming) ensureVisible(node, !initialTitle);
+    else if (!cameraMotion?.zooming) ensureVisible(node, true);
   };
   input.addEventListener('input', resize);
   input.addEventListener('beforeinput', event => {
@@ -5604,7 +5603,7 @@ function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
   render();
   if (!cancel && selected === id) {
     if (draft) keepDraftInView(item);
-    else ensureVisible(item, !session.initialTitle);
+    else ensureVisible(item, true);
   }
   return !cancel;
 }
@@ -9739,8 +9738,9 @@ function nextAtlasSlot(last, label = '') {
   const { links } = atlasGraph;
   const width = atlasScroll.clientWidth / atlasScale;
   const center = atlasLeft + width / 2;
-  const x = last?.x ?? center;
-  const y = last?.y ?? atlasTop + atlasScroll.clientHeight / (2 * atlasScale);
+  const first = !atlasGraph.places.length;
+  const x = last?.x ?? (first ? atlasLeft + width * .54 : center);
+  const y = last?.y ?? atlasTop + atlasScroll.clientHeight * (first ? .37 : .5) / atlasScale;
   // Leave room for a two-line title while the new entry is still blank.
   const size = measure({ mapLabel: true, title: label, appearance: { shape: 'ellipse' } }, label);
   const w = Math.max(96, size.width / 2) + 12, h = Math.max(42, size.height / 2) + 12;
@@ -9782,7 +9782,7 @@ function addAtlasPlace(point, fields = {}) {
   atlasDraft = place;
   selectPlace(place);
   if (point) revealAtlasElement(atlasCards.get(place));
-  else {
+  else if (places.length > 1) {
     // Frame the new entry near the middle, with the previous entry beside it.
     const width = atlasScroll.clientWidth / atlasScale;
     const offset = last ? clamp((last.x - place.x) / 3, -width * .1, width * .1) : 0;
@@ -10774,16 +10774,17 @@ function createMap() {
   closeMenus();
   finishEdit();
   const draft = workspace.maps.find(item => item.nodes.length === 1 && isBlankMap(item));
-  const next = draft ?? blank('未命名脑图');
-  if (!draft) {
-    next.nodes.push({ id: uid(), x: 0, y: 0, title: '', color: 0, main: true, projectTitle: true });
-    workspace.maps.push(next);
+  if (draft) {
+    if (draft !== map) switchMap(draft);
+    selectNode(draft.nodes[0].id);
+    startTitle(draft.nodes[0]);
+    return;
   }
-  if (next !== map) switchMap(next, !draft);
-  const root = next.nodes[0];
-  cameraMotion = null;
-  view.x = Math.min(338, viewport.width * .45) - root.x * view.scale;
-  view.y = viewport.height * .37 - root.y * view.scale;
+  const next = blank('未命名脑图');
+  const root = { id: uid(), x: 0, y: 0, title: '', color: 0, main: true, projectTitle: true };
+  next.nodes.push(root);
+  workspace.maps.push(next);
+  switchMap(next, true);
   selectNode(root.id);
   startTitle(root);
 }
