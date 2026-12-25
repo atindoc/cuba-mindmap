@@ -1436,6 +1436,15 @@ body[data-theme="macintosh"] #atlas-scroll {
 }
 :is(#board, #atlas)[data-theme="macintosh"] {
   --text-focus: var(--ink);
+  & :is(#text-box-preview, .text-box-preview) {
+    border: 3px solid var(--ink); background: #ffffff70;
+    box-shadow: inset 0 0 0 1px #fff, 4px 4px var(--ink);
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    & > span {
+      background: var(--ink); color: #fff; padding: 3px 9px;
+      font: 700 13px/1.4 var(--theme-font); font-variant-numeric: tabular-nums;
+    }
+  }
   & .text-box:not(.borderless)::before { border-width: 1px; }
   & :is(#text-format, #atlas-format) [data-format="question"]:not(:hover, [aria-pressed="true"]) { color: var(--ink); }
 }
