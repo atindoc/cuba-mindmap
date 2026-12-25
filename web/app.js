@@ -5726,7 +5726,8 @@ function rememberWorkbenchArrow() {
 }
 
 function chooseWorkbenchValue(value) {
-  const range = workbenchMode === 'color' && edit?.colorRange;
+  const range = workbenchMode === 'color' && (edit?.type === 'box'
+    ? boxSelection(edit.input) ?? edit.colorRange : edit?.colorRange);
   if (range) {
     if (edit.type === 'code') {
       const [start, end] = range;
@@ -5736,6 +5737,7 @@ function chooseWorkbenchValue(value) {
     setWorkbenchMode('');
     return;
   }
+  if (!atlasOwnsTools && workbenchMode === 'color') dyeSelectedBox(value);
   if (!atlasOwnsTools && workbenchMode === 'color' && displayedCode && boxSelection(codePreviewContent)) {
     const node = byId(displayedCode.id);
     if (node && dyeCode(node.content.code, codePreviewContent, null, value)) {
@@ -5863,7 +5865,8 @@ function renderWorkbenchPanel() {
   const mode = workbenchMode;
   const active = activeWorkbenchMode();
   setFreePenActive(freePenActive());
-  if (active) board.dataset.workbench = active;
+  if (mode === 'color') board.dataset.workbench = 'color';
+  else if (active) board.dataset.workbench = active;
   else delete board.dataset.workbench;
   workbenchPanel.hidden = workbenchTools.hidden || !mode || mode === 'text';
   workbenchPanel.dataset.tool = mode;
@@ -6047,13 +6050,36 @@ function nearbyBoxBorder(event, directId) {
   return closest;
 }
 
+// A drag can end on the padding or outside the box. Use the selection's owner.
+function selectedBoxText() {
+  const anchor = window.getSelection()?.anchorNode;
+  const box = anchor?.parentElement?.closest('.text-box[data-node]');
+  const item = box && nodes.get(box.dataset.node);
+  const range = item && boxSelection(item.title);
+  return range ? { item, range } : null;
+}
+
+function dyeSelectedBox(color) {
+  const selection = selectedBoxText();
+  if (!selection) return false;
+  const { item, range } = selection;
+  item.node.content.textBox.parts = readBoxContent(item.title, range, color);
+  window.getSelection().removeAllRanges();
+  clearMultiple();
+  selected = item.node.id;
+  activeEdge = null;
+  render();
+  persist();
+  return true;
+}
+
 function dyeTextBox(item, event, color) {
   const { node, title, element } = item;
   const options = node.content.textBox;
   const { clientX: x, clientY: y } = event;
   const bounds = element.getBoundingClientRect();
   const edge = Math.min(x - bounds.left, bounds.right - x, y - bounds.top, bounds.bottom - y);
-  const range = title.contains(event.target) && (boxSelection(title) ?? boxWordAt(title, x, y));
+  const range = title.contains(event.target) && boxWordAt(title, x, y);
   const inset = Math.min(boxDyeMargin, bounds.width / 4, bounds.height / 4);
   if (!range && options.border !== false && edge <= inset) {
     // Show the painted border without the selection ring, even on a repeat click.
@@ -6181,7 +6207,7 @@ workbenchPanel.addEventListener('lostpointercapture', finishShapeDrag);
 
 // Keep the contenteditable selection intact while opening the palette.
 workbench.addEventListener('pointerdown', event => {
-  if ((edit?.type === 'box' || selectedCodeText() || boxSelection(codePreviewContent)) &&
+  if ((edit?.type === 'box' || selectedCodeText() || boxSelection(codePreviewContent) || selectedBoxText()) &&
       event.target.closest('#workbench-toggle, [data-tool="color"], .workbench-swatch, .workbench-custom')) {
     event.preventDefault();
   }
@@ -6925,6 +6951,7 @@ board.addEventListener('click', event => {
   if (event.target.closest(controls)) return;
   const id = pointerNodeId(event);
   elbowPick = null;
+  if (workbenchMode === 'color' && !mode && selectedBoxText()) return;
   if (mode === 'pen' && gestureHeld(event, 'multiSelect') && isInkNode(byId(id))) {
     toggleSelection(id);
     focusBoard();
@@ -6948,6 +6975,10 @@ board.addEventListener('click', event => {
         pickElbowLeg(edge, event);
         if (!applyWorkbenchStyle([edge])) render();
       }
+      focusBoard();
+      return;
+    }
+    if (mode === 'color' && dyeSelectedBox(workbenchChoices.color)) {
       focusBoard();
       return;
     }
@@ -7749,8 +7780,8 @@ board.addEventListener('pointerdown', event => {
   }
   const stylingNode = id && mode === 'color';
   // Let the browser select characters instead of dragging the card.
-  if (stylingNode && (isTextBox(byId(id)) && nodes.get(id).title.contains(event.target) ||
-      byId(id)?.content?.code && nodes.get(id).codeContent?.contains(event.target))) return;
+  if (workbenchMode === 'color' && boxHit && nodes.get(id).title.contains(event.target)) return;
+  if (stylingNode && byId(id)?.content?.code && nodes.get(id).codeContent?.contains(event.target)) return;
   if ((!mode || mode === 'arrow') && event.button === 0 && !selectionMode && !multiple.size &&
       !modified && !event.target.closest(controls)) {
     const node = byId(selected);
