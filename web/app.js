@@ -438,12 +438,13 @@ let focusRoots = new Set();
 // Each Zen session shares an immutable entry snapshot with its undo records.
 let focusExisting = new Set();
 let visibleNodes = null;
-const SELECTION_TOOL = 'cuba.selection.tool';
-let selectionTool = 'lasso';
+// The old key also recorded temporary L shortcuts. Only remember explicit menu choices.
+const SELECTION_TOOL = 'cuba.selection.menuTool';
+let preferredSelectionTool = 'box';
 try {
-  const savedTool = localStorage.getItem(SELECTION_TOOL);
-  if (savedTool === 'box' || savedTool === 'lasso') selectionTool = savedTool;
-} catch { /* Keep the last selection tool in memory when storage is unavailable. */ }
+  if (localStorage.getItem(SELECTION_TOOL) === 'lasso') preferredSelectionTool = 'lasso';
+} catch { /* Use box selection when storage is unavailable. */ }
+let selectionTool = preferredSelectionTool;
 const undoStack = [];
 const redoStack = [];
 let edit = null;
@@ -10619,7 +10620,10 @@ atlas.onkeydown = event => {
 function setSelectionMode(enabled) {
   if (enabled && workbenchMode) setWorkbenchMode('');
   selectionMode = enabled;
-  if (!enabled) menuSelection = false;
+  if (!enabled) {
+    menuSelection = false;
+    selectionTool = preferredSelectionTool;
+  }
   $('select-box').setAttribute('aria-pressed', String(enabled && selectionTool === 'box'));
   $('select-lasso').setAttribute('aria-pressed', String(enabled && selectionTool === 'lasso'));
   board.classList.toggle('selecting', enabled);
@@ -10644,8 +10648,9 @@ function closeSubmenu(id, button) {
 function activateSelection(tool, toggle = false, fromMenu = false) {
   finishEdit();
   const enabled = !toggle || !selectionMode || selectionTool !== tool;
-  if (selectionTool !== tool) {
-    selectionTool = tool;
+  selectionTool = tool;
+  if (fromMenu && preferredSelectionTool !== tool) {
+    preferredSelectionTool = tool;
     try { localStorage.setItem(SELECTION_TOOL, tool); }
     catch { /* Selection still follows the chosen tool for this page. */ }
   }
@@ -10679,7 +10684,7 @@ $('selection-menu').addEventListener('click', () => {
   closeSubmenu('mcp-panel', 'mcp-open');
   if (menuSelection) { closeSubmenu('selection-choices', 'selection-menu'); return; }
   const choices = $('selection-choices');
-  activateSelection(selectionTool, false, true);
+  activateSelection(preferredSelectionTool, false, true);
   choices.hidden = false;
   $('selection-menu').setAttribute('aria-expanded', 'true');
 });
