@@ -471,7 +471,8 @@ const leafParents = new Map();
 function projectState(captureView = false) {
   const draft = (edit?.draft || edit?.freshBox) ? edit.id : null;
   const maps = draft ? workspace.maps.map(item => item.id === map.id ? {
-    ...item, nodes: item.nodes.filter(node => node.id !== draft),
+    ...item, nodes: item.nodes.filter(node => node.id !== draft).map(node =>
+      edit.originalY?.has(node) ? { ...node, y: edit.originalY.get(node) } : node),
     edges: item.edges.filter(edge => edge.from !== draft && edge.to !== draft),
   } : item) : workspace.maps;
   const state = { maps: JSON.stringify(maps),
@@ -1382,6 +1383,25 @@ function spiralRoute(a, b) {
   return { a, b, commands, samples, arrival: { tx, ty, length: scale / 4 } };
 }
 
+// Pass a single corner with one cubic. Linear x makes the guide parameter
+// exact, and ordered y handles prevent a second bend near the arrow.
+function verticalDetour([a, guide, b], boxes) {
+  if (!a.ny || a.ny !== -b.ny || (b.y - a.y) * a.ny <= 0) return null;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const t = (guide.x - a.x) / dx;
+  if (!(t > .1 && t < .9)) return null;
+  const handle = ((guide.y - a.y) / dy - t ** 3) / (3 * t * (1 - t));
+  const bend = clamp(handle, .18, .82);
+  const c1 = { x: a.x + dx / 3, y: a.y + dy * bend };
+  const c2 = { x: b.x - dx / 3, y: c1.y };
+  const samples = cubicSamples(a, c1, c2, b);
+  if (!clearPath(samples, boxes)) return null;
+  const length = pointDistance(c2, b);
+  return { a, b, samples, single: true,
+    commands: [['bezierCurveTo', c1.x, c1.y, c2.x, c2.y, b.x, b.y]],
+    arrival: { tx: (b.x - c2.x) / length, ty: (b.y - c2.y) / length, length } };
+}
+
 function smoothDetour(points, boxes, reachHint) {
   points = points.filter((point, i) => !i || pointDistance(point, points[i - 1]) > .1);
   if (points.length < 2) return null;
@@ -1627,11 +1647,15 @@ function validPort(side, offset) {
 }
 
 // Compare clear space between faces, using resting sizes so hover cannot flip the axis.
-function branchAxis(from, to) {
+function branchAxis(from, to, preferred) {
   const dx = Math.abs(to.node.x - from.node.x), dy = Math.abs(to.node.y - from.node.y);
   const w = (from.width + to.width) / 2, h = (from.height + to.height) / 2;
   if (dx < w && dy < h) return dx * h >= dy * w ? 'x' : 'y';
-  return dx - w >= dy - h ? 'x' : 'y';
+  const gapX = dx - w, gapY = dy - h;
+  // Keep an inherited face through diagonal moves while there is room to turn.
+  if (preferred?.[1] === Math.sign(to.node.y - from.node.y) && gapY >= 16 && gapX <= gapY * 2) return 'y';
+  if (preferred?.[0] === Math.sign(to.node.x - from.node.x) && gapX >= 16 && gapY <= gapX * 2) return 'x';
+  return gapX >= gapY ? 'x' : 'y';
 }
 
 // Siblings can align by center or by the edge facing their parent.
@@ -1640,8 +1664,8 @@ function alignedSiblings(position, size, otherPosition, otherSize, side) {
     Math.abs(position - otherPosition - side * (size - otherSize) / 2) <= 28;
 }
 
-function siblingAxis(from, to, peers) {
-  const axis = branchAxis(from, to);
+function siblingAxis(from, to, peers, preferred) {
+  const axis = branchAxis(from, to, preferred);
   if (!peers?.length) return axis;
   // A distant end of a column (or row) can be closer to another parent face.
   const cross = axis === 'x' ? 'y' : 'x';
@@ -1673,7 +1697,7 @@ function updateBranchGroups() {
         edge.endPort || edge.endCorner || !isVisible(edge.from) || !isVisible(edge.to)) continue;
     const from = nodes.get(edge.from), to = nodes.get(edge.to);
     if (!from || !to || photoOwner(from.node) || photoOwner(to.node)) continue;
-    const axis = siblingAxis(from, to, edge.branch && siblings.get(edge.from));
+    const axis = siblingAxis(from, to, edge.branch && siblings.get(edge.from), edge.startPort);
     const horizontal = axis === 'x', cross = horizontal ? 'y' : 'x';
     const size = horizontal ? 'width' : 'height';
     const delta = to.node[axis] - from.node[axis], side = Math.sign(delta);
@@ -1717,8 +1741,8 @@ function chooseRoute(edge, from, to) {
   const dx = to.node.x - from.node.x, dy = to.node.y - from.node.y;
   if (Math.hypot(dx, dy) < 12) return null;
   const sx = Math.sign(dx) || 1, sy = Math.sign(dy) || 1;
-  const horiz = branchAxis(nodes.get(from.node.id) ?? from, nodes.get(to.node.id) ?? to) === 'x';
   const manual = validPort(edge.startPort, edge.startOffset) ? edge.startPort : null;
+  const horiz = branchAxis(nodes.get(from.node.id) ?? from, nodes.get(to.node.id) ?? to, manual) === 'x';
   const endPort = validPort(edge.endPort, edge.endOffset) ? edge.endPort : null;
   const useManual = manual && (edge.startPortPinned || manual[horiz ? 0 : 1] === (horiz ? sx : sy));
   const boxes = [routingBox(from, 2), routingBox(to, 2)];
@@ -1759,7 +1783,8 @@ function chooseRoute(edge, from, to) {
     const match = ({ a, b }) => a.nx * ax + a.ny * ay + b.nx * bx + b.ny * by;
     const ordered = [...ports].sort((a, b) => match(b) - match(a));
     for (const { a, b } of ordered) {
-      const route = smoothDetour([a, ...guide, b], boxes, [.26, .37].includes(saved.reach) ? saved.reach : undefined);
+      const route = (saved.single && guide.length === 1 ? verticalDetour([a, guide[0], b], boxes) : null) ??
+        smoothDetour([a, ...guide, b], boxes, [.26, .37].includes(saved.reach) ? saved.reach : undefined);
       if (route) return route;
     }
   }
@@ -1836,14 +1861,14 @@ function planConnectionGuide(edge, checkExisting = false) {
   const dx = to.node.x - from.node.x, dy = to.node.y - from.node.y, span = dx * dx + dy * dy;
   for (const obstacles of siblingWall ? [[...boxes, siblingWall], boxes] : [boxes]) {
     if (clearPath(route.samples, obstacles)) return;
-    let guide = null, reach = 0, score = Infinity;
+    let guide = null, reach = 0, single = false, score = Infinity;
     for (const padding of [18, 30, 46]) {
       const path = visibleDetour(a, b, obstacles, padding);
       if (!path || path.length > 14) continue;
-      const candidate = smoothDetour(path, obstacles);
+      const candidate = (path.length === 3 ? verticalDetour(path, obstacles) : null) ?? smoothDetour(path, obstacles);
       if (!candidate) continue;
       const cost = routeCost(candidate) + (path.length - 2) * 12;
-      if (cost < score) { guide = path.slice(1, -1); reach = candidate.reach; score = cost; }
+      if (cost < score) { guide = path.slice(1, -1); reach = candidate.reach; single = candidate.single; score = cost; }
     }
     if (!guide) continue;
     // Store a lane relative to the two endpoints. Moving a third card never reshapes an existing edge.
@@ -1851,7 +1876,7 @@ function planConnectionGuide(edge, checkExisting = false) {
       const rx = x - from.node.x, ry = y - from.node.y;
       return [(rx * dx + ry * dy) / span, (ry * dx - rx * dy) / span];
     });
-    edge.routeGuide = { points, normals: [a.nx, a.ny, b.nx, b.ny], reach };
+    edge.routeGuide = { points, normals: [a.nx, a.ny, b.nx, b.ny], reach, single };
     return;
   }
 }
@@ -4332,9 +4357,13 @@ function liftSiblingColumn(parent, siblings, last, size) {
     const box = nodeObstacle(node);
     if (box && (overlaps(box, slot, -step) || fixed.some(other => overlaps(box, other, -lift)))) return null;
   }
-  // The lift is part of the layout even if the new row is later discarded.
-  for (const node of moving) node.y -= lift;
-  return { x, y };
+  // Center provisionally until the new row is accepted.
+  const originalY = new Map();
+  for (const node of moving) {
+    originalY.set(node, node.y);
+    node.y -= lift;
+  }
+  return { x, y, originalY };
 }
 
 function addRelative(child, placedSide = null) {
@@ -4352,7 +4381,7 @@ function addRelative(child, placedSide = null) {
   if (child && latest && !placedSide && parent.branchSideReference !== latest.id) {
     const edge = edgeBetween(parent.id, latest.id);
     const axis = branchGroups.get(edge)?.axis ??
-      siblingAxis(nodes.get(parent.id), nodes.get(latest.id), siblings.map(node => nodes.get(node.id)));
+      siblingAxis(nodes.get(parent.id), nodes.get(latest.id), siblings.map(node => nodes.get(node.id)), edge?.startPort);
     if (axis === 'y') {
       const side = Math.sign(latest.y - parent.y);
       const position = childRowSlot(parent, siblings, size, side);
@@ -4367,7 +4396,7 @@ function addRelative(child, placedSide = null) {
   if (lifted) {
     const start = nearestBranchStart(parent.id, Math.sign(lifted.x - parent.x), lifted);
     createNode(lifted.x, lifted.y, { parent, returnId: previous.id, frameSize, placedSide, start });
-    edit.shiftedColumn = true;
+    edit.originalY = lifted.originalY;
     return;
   }
   const boxes = nodeObstacles();
@@ -5586,7 +5615,10 @@ function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
     // A pointer that lands elsewhere is about to pick its own target; restoring
     // the parent here would flash it as selected and pan the camera first.
     if (wasSelected && !pointer) selected = returnTo?.id ?? null;
-    if (!draft || session.shiftedColumn) persist();
+    if (session.originalY) {
+      for (const [node, y] of session.originalY) node.y = y;
+    }
+    if (!draft) persist();
     render();
     if (draft) {
       if (!cameraMotion?.zooming) cameraMotion = null;
