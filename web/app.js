@@ -2027,8 +2027,8 @@ const savedNodeFonts = {
 };
 const workbench = $('workbench'), workbenchToggle = $('workbench-toggle');
 const workbenchTools = $('workbench-tools'), workbenchPanel = $('workbench-panel');
-const workbenchColors = [
-  ['墨黑', '#242527'], ['朱红', '#f02f38'], ['金黄', '#f7c928'],
+const workbenchColors = mode => [
+  ['墨黑', '#242527'], ['朱红', '#f02f38'], mode === 'color' ? ['深金黄', '#805f00'] : ['金黄', '#f7c928'],
   ['叶绿', '#2ccd73'], ['湖蓝', '#1ebdca'], ['群青', '#3484e0'], ['葡萄紫', '#b358ca'],
 ];
 const neoPenSwatches = [
@@ -5813,7 +5813,7 @@ function workbenchPalette(mode) {
   const value = workbenchChoices[mode];
   const colors = workbenchGroup(mode === 'pen' ? '笔色' : '染色颜色', 'workbench-colors');
   const theme = selectedTheme();
-  let palette = workbenchColors;
+  let palette = workbenchColors(mode);
   if (theme === themes.brutalist) {
     palette = mode === 'pen' ? neoPenSwatches : [...neoNodeSwatches, ['墨黑', neo.ink], ['纯白', neo.paper]];
   }
