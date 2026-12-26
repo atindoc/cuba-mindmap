@@ -14,7 +14,7 @@
   <script src="./theme/cosmos.js" defer></script>
   <script src="./theme/atlas.js" defer></script>
   <script src="./vendor/hls.light.min.js" defer></script>
-  <script src="./app.js?v=06280ffd8324" defer></script>
+  <script src="./app.js?v=e15913fb53d0" defer></script>
 </head>
 <body>
   <main id="board" class="board" aria-label="Cuba 思维导图" tabindex="0">
@@ -233,6 +233,19 @@
       </div>
     </div>
   </section>
+  <dialog id="paste-dialog" aria-labelledby="paste-heading">
+    <form method="dialog">
+      <div class="dialog-heading">
+        <h1 id="paste-heading">选择要粘贴的内容</h1>
+        <button class="icon-button" aria-label="取消" data-icon="close" value=""></button>
+      </div>
+      <p>剪贴板同时包含文字和媒体，无法判断哪项更新。</p>
+      <div class="inline-form">
+        <button value="text">粘贴文字</button>
+        <button value="media">粘贴图片或视频</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="import-dialog" aria-labelledby="import-heading">
     <form method="dialog" class="dialog-heading">
       <h1 id="import-heading">导入为新脑图</h1>

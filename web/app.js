@@ -14561,7 +14561,40 @@ function pastedImageSize(shape) {
   return size;
 }
 
-function pasteTransfer(transfer, prevent, { mapId, point }) {
+// The browser exposes representations of one clipboard item, without copy times.
+// Keep only the last board paste in memory. Compare file bytes only on ambiguity.
+let lastBoardPaste = null;
+
+async function samePasteFiles(before, after) {
+  if (before.length !== after.length) return false;
+  for (const [i, file] of after.entries()) {
+    const old = before[i];
+    if (old.size !== file.size || old.type !== file.type) return false;
+    for (let offset = 0; offset < file.size; offset += 65536) {
+      const [a, b] = await Promise.all([old, file].map(async blob =>
+        new Uint8Array(await blob.slice(offset, offset + 65536).arrayBuffer())));
+      if (a.length !== b.length || a.some((byte, index) => byte !== b[index])) return false;
+    }
+  }
+  return true;
+}
+
+async function mixedPasteChoice(previous, current) {
+  if (previous) {
+    const sameText = previous.plain === current.plain;
+    const sameMedia = previous.source === current.source &&
+      await samePasteFiles(previous.files, current.files).catch(() => null);
+    if (sameMedia !== null && sameText !== sameMedia) return sameText ? 'media' : 'text';
+    if (sameText && sameMedia && previous.choice) return previous.choice;
+  }
+  if (current !== lastBoardPaste || !canPasteToBoard()) return;
+  const dialog = $('paste-dialog');
+  dialog.returnValue = '';
+  dialog.showModal();
+  return new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true }));
+}
+
+async function pasteTransfer(transfer, prevent, { mapId, point }) {
   const plain = transfer.getData('text/plain');
   const token = transfer.getData('application/x-cuba-node');
   const files = transferFiles(transfer);
@@ -14570,20 +14603,26 @@ function pasteTransfer(transfer, prevent, { mapId, point }) {
   if (clipboard?.token && (token ? token === clipboard.token && (!plain || plain === clipboard.text) :
       !files.length && !doc && plain === clipboard.text)) {
     prevent();
+    lastBoardPaste = null;
     pasteNodes(point);
     return;
   }
-  // A clipboard can expose a previous screenshot alongside newly copied prose.
-  // Keep URL lists on the existing link and media path.
   const text = plain.trim();
-  if (text && (files.length || doc?.querySelector('img, video, iframe')) &&
-      !text.split(/\r?\n/).every(line => !line.trim() || safeURL(line.trim()) || /^www\.\S+$/i.test(line.trim()))) {
-    prevent();
-    addTextNode(plain, mapId, point);
-    return;
-  }
   const links = pastedLinks(transfer, undefined, doc);
   const remote = draggedImage(transfer, doc, links);
+  const previous = lastBoardPaste;
+  const current = lastBoardPaste = { plain, files, source: files.length ? '' : remote?.data || remote?.url };
+  // URL lists and their media previews describe the same resource.
+  if (text && (files.length || current.source) &&
+      !text.split(/\r?\n/).every(line => !line.trim() || safeURL(line.trim()) || /^www\.\S+$/i.test(line.trim()))) {
+    prevent();
+    current.choice = await mixedPasteChoice(previous, current);
+    if (current !== lastBoardPaste || map.id !== mapId || !current.choice) return;
+    if (current.choice === 'text') {
+      addTextNode(plain, mapId, point);
+      return;
+    }
+  }
   // Browsers often offer a flattened PNG alongside the animated source URL.
   const preferSource = remote?.kind === 'video' || (remote && files.length === 1 && files[0].type === 'image/png' &&
     /\.(?:gif|webp|apng|avif)(?:$|[?#])/i.test(remote.url));
