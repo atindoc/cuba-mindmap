@@ -14562,14 +14562,26 @@ function pastedImageSize(shape) {
 }
 
 function pasteTransfer(transfer, prevent, { mapId, point }) {
-  if (clipboard?.token && (transfer.getData('application/x-cuba-node') === clipboard.token ||
-      transfer.getData('text/plain') === clipboard.text)) {
+  const plain = transfer.getData('text/plain');
+  const token = transfer.getData('application/x-cuba-node');
+  const files = transferFiles(transfer);
+  const doc = transferDocument(transfer);
+  // Only use the plain-text fallback for browsers that strip custom types.
+  if (clipboard?.token && (token ? token === clipboard.token && (!plain || plain === clipboard.text) :
+      !files.length && !doc && plain === clipboard.text)) {
     prevent();
     pasteNodes(point);
     return;
   }
-  const files = transferFiles(transfer);
-  const doc = transferDocument(transfer);
+  // A clipboard can expose a previous screenshot alongside newly copied prose.
+  // Keep URL lists on the existing link and media path.
+  const text = plain.trim();
+  if (text && (files.length || doc?.querySelector('img, video, iframe')) &&
+      !text.split(/\r?\n/).every(line => !line.trim() || safeURL(line.trim()) || /^www\.\S+$/i.test(line.trim()))) {
+    prevent();
+    addTextNode(plain, mapId, point);
+    return;
+  }
   const links = pastedLinks(transfer, undefined, doc);
   const remote = draggedImage(transfer, doc, links);
   // Browsers often offer a flattened PNG alongside the animated source URL.
@@ -14595,12 +14607,9 @@ function pasteTransfer(transfer, prevent, { mapId, point }) {
         dropMedia(mapId, dest, [{ ...entry, kind, size: kind === 'image' ? size : undefined, title: entry.title || (kind === 'video' ? '视频' : '图片') }], null, true);
       } else addWebNode(entry, dest, false);
     }
-  } else if (transfer.getData('text/plain').trim()) {
+  } else if (text) {
     prevent();
-    addTextNode(transfer.getData('text/plain'), mapId, point);
-  } else if (clipboard && !transfer.getData('text/plain')) {
-    prevent();
-    pasteNodes(point);
+    addTextNode(plain, mapId, point);
   }
 }
 
