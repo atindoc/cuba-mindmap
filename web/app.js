@@ -202,6 +202,7 @@ const arrowStyles = {
   line: { label: '无头箭头', spacing: 0, noHead: true },
   solid: { label: '实线箭头', dots: [], spacing: 0 },
   elbow: { label: '直角箭头', spacing: 0 },
+  hook: { label: '勾形箭头', spacing: 0 },
   dotted: { label: '密点箭头', dots: [4, 8, 12, 16], spacing: 2, headSteps: 2 },
   sparse: { label: '疏点箭头', dots: [4, 13], spacing: 3.5, headSteps: 1 },
 };
@@ -1546,6 +1547,22 @@ function metroTrack(points) {
     arrival: { tx, ty, length } };
 }
 
+// Bias the quadratic toward its tail for a short dip and a long rising tip.
+function hookRoute(a, b, bend = .62) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const turn = bend * (Math.sign(dx) || 1);
+  const c = { x: a.x + dx * .12 - dy * turn, y: a.y + dy * .12 + dx * turn };
+  const length = pointDistance(c, b);
+  if (!length) return null;
+  const count = clamp(Math.ceil(length / 6), 24, 160);
+  const samples = Array.from({ length: count + 1 }, (_, i) => {
+    const t = i / count, u = 1 - t;
+    return { x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y };
+  });
+  return { a, b, c, samples, commands: [['quadraticCurveTo', c.x, c.y, b.x, b.y]],
+    arrival: { tx: (b.x - c.x) / length, ty: (b.y - c.y) / length, length } };
+}
+
 const elbowRadius = 16;
 
 // Prefer a vertical departure and a horizontal arrival. If the cards
@@ -1943,6 +1960,13 @@ function edgeGeometry(edge, preview = false) {
   let route = edge.appearance?.arrowStyle === 'elbow' ? elbowRoute(source, target.node, target, edge) :
     outlineRoute(edge, source, target) ??
     (edge.routeGuide?.points?.length ? null : branchRoute(source, target, branch)) ?? chooseRoute(edge, source, target);
+  if (route && edge.appearance?.arrowStyle === 'hook') {
+    const boxes = [routingBox(source, 2), routingBox(target, 2)];
+    for (const bend of [.62, -.62, .32, -.32]) {
+      const hook = hookRoute(route.a, route.b, bend);
+      if (hook && clearPath(hook.samples, boxes)) { route = hook; break; }
+    }
+  }
   // Never let a degenerate path interrupt the frame before cards are drawn.
   if (route && route.samples.length < 2) route = chooseRoute({}, source, target);
   let geometry = null;
@@ -2818,7 +2842,7 @@ function drawNode({ node, width, height, shadow, shift, element }, paint, theme,
 }
 
 function edgeGrip(samples, point) {
-  let distance = Infinity, position = 0, length = 0, segment = 1;
+  let distance = Infinity, position = 0, length = 0, segment = 1, fraction = 0;
   for (let i = 1; i < samples.length; i++) {
     const a = samples[i - 1], b = samples[i];
     const dx = b.x - a.x, dy = b.y - a.y;
@@ -2830,11 +2854,12 @@ function edgeGrip(samples, point) {
     if (delta < distance) {
       distance = delta;
       segment = i;
+      fraction = t;
       position = length + segmentLength * t;
     }
     length += segmentLength;
   }
-  return { distance, position, length, segment };
+  return { distance, position, length, segment, fraction };
 }
 
 function edgeAt(event, nodeId) {
@@ -2964,7 +2989,8 @@ function draw() {
   }
   updateBranchGroups();
   if (!freePenLayer.hidden) drawTemporaryInk();
-  if (liveStroke && liveStroke.stroke.kind !== 'nib' && liveStroke.stroke.kind !== 'free') drawStroke(liveStroke.stroke, liveStroke.stroke.color, false, true);
+  const forkGuide = liveStroke?.fork?.target ? liveStroke.fork : null;
+  if (liveStroke && !forkGuide && liveStroke.stroke.kind !== 'nib' && liveStroke.stroke.kind !== 'free') drawStroke(liveStroke.stroke, liveStroke.stroke.color, false, true);
   for (const edge of map.edges) {
     const geometry = edgeGeometry(edge);
     if (geometry) {
@@ -2973,7 +2999,7 @@ function draw() {
       drawArrow(edge, geometry, paint);
     }
   }
-  const guide = branchLink ?? returningBranch;
+  const guide = forkGuide ?? branchLink ?? returningBranch;
   const source = guide && nodes.get(guide.from);
   // Like saved connections, previews go under the node face and its border.
   if (source) drawBranchGuide(guide, source);
@@ -3017,6 +3043,17 @@ function draw() {
   }
   if (liveStroke?.moved && liveStroke.stroke.kind === 'arrow') {
     const [[x, y], [a, b]] = liveStroke.stroke.points;
+    if (liveStroke.junction) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, y, 4 / view.scale, 0, Math.PI * 2);
+      ctx.fillStyle = theme?.paper ?? '#fff';
+      ctx.fill();
+      ctx.lineWidth = 1.5 / view.scale;
+      ctx.strokeStyle = liveStroke.stroke.color;
+      ctx.stroke();
+      ctx.restore();
+    }
     const pad = 48 / view.scale;
     if (y === b) drawAlignmentGuide(Math.min(x, a) - pad, y, Math.max(x, a) + pad, y, theme);
     else if (x === a) drawAlignmentGuide(x, Math.min(y, b) - pad, x, Math.max(y, b) + pad, theme);
@@ -3238,17 +3275,17 @@ function cancelBranchLink() {
   requestAnimationFrame(retract);
 }
 
-function canTargetBranch({ node, element }) {
+function canTargetBranch({ node, element }, link = branchLink) {
   return isVisible(node.id) && !element.hidden && !element.dataset.imagePending &&
-    node.id !== branchLink.from && !photoOwner(node) && !(branchLink.workbench && node.draft) &&
-    !edgeBetween(branchLink.from, node.id);
+    node.id !== link.from && !photoOwner(node) && !(link.workbench && node.draft) &&
+    !edgeBetween(link.from, node.id);
 }
 
-function branchTarget(point) {
-  const previous = branchLink.target;
+function branchTarget(point, link = branchLink) {
+  const previous = link.target;
   let best = null, score = Infinity;
   for (const item of nodes.values()) {
-    if (!canTargetBranch(item)) continue;
+    if (!canTargetBranch(item, link) || (link.fork && isInkNode(item.node))) continue;
     const id = item.node.id;
     const dx = Math.abs(point.x - item.node.x), dy = Math.abs(point.y - item.node.y);
     const distance = Math.hypot(Math.max(0, dx - item.width / 2), Math.max(0, dy - item.height / 2)) * view.scale;
@@ -3410,6 +3447,7 @@ function drawBranchGuide(link, start) {
       return;
     }
   }
+  if (link.fork) return;
   const { side, point } = link;
   const source = sourceFrame(start, nodeFeedback.get(start)?.current ?? 1, linePaint(link.edge));
   const a = cornerPort(source, link.edge.startCorner, false) ??
@@ -3417,6 +3455,7 @@ function drawBranchGuide(link, start) {
   const metro = selectedTheme()?.routing === 'metro';
   const b = { ...point, nx: 0, ny: 0 };
   const route = link.edge.appearance?.arrowStyle === 'elbow' ? elbowRoute(source, b, null, link.edge) :
+    link.edge.appearance?.arrowStyle === 'hook' ? hookRoute(a, b) :
     metro ? metroDirect(a, b, []) : freeBranchRoute(a, b, side);
   if (!route) return;
   const { samples, commands, arrival } = route;
@@ -5929,6 +5968,7 @@ function renderWorkbenchPanel() {
       const option = workbenchButton('', style, workbenchChoices.arrow, chooseWorkbenchValue);
       let glyph = noHead ? '<path d="M4 9h22"/>' : '<path d="M4 9h22m-4-4 4 4-4 4"/>';
       if (style === 'elbow') glyph = '<path d="M4 16V8Q4 5 7 5H26m-4-4 4 4-4 4"/>';
+      if (style === 'hook') glyph = '<path d="M3 7Q5 24 27 3m-6 0h6v6"/>';
       const dash = brutalistDash(style);
       if (dash) {
         glyph = '<path d="M3 9h21" stroke-linecap="butt" stroke-dasharray="5 ' +
@@ -6302,6 +6342,28 @@ function inkScale(node) {
 function arrowGeometry({ points, width, style, horizontalFirst = false }, dash) {
   const [[x, y], [endX, endY]] = points;
   const radius = width / 2;
+  if (style === 'hook' && (x !== endX || y !== endY)) {
+    const { c, samples, arrival } = hookRoute({ x, y }, { x: endX, y: endY });
+    const { tx, ty, length } = arrival;
+    const head = Math.min(length, Math.max(8, width * 3));
+    const baseX = endX - tx * head, baseY = endY - ty * head;
+    const path = new Path2D();
+    path.moveTo(endX, endY);
+    path.lineTo(baseX - ty * head * .45, baseY + tx * head * .45);
+    path.lineTo(baseX + ty * head * .45, baseY - tx * head * .45);
+    path.closePath();
+    // Stop inside the head so a thick round cap never protrudes at the tip.
+    const t = 1 - head / (2.5 * length), u = 1 - t;
+    const shaft = new Path2D();
+    shaft.moveTo(x, y);
+    shaft.quadraticCurveTo(u * x + t * c.x, u * y + t * c.y,
+      u * u * x + 2 * u * t * c.x + t * t * endX, u * u * y + 2 * u * t * c.y + t * t * endY);
+    const xs = samples.map(p => p.x), ys = samples.map(p => p.y);
+    const pad = Math.max(radius, head * .45);
+    return { path, shaft, samples: samples.map(p => ({ ...p, radius })), bounds: {
+      left: Math.min(...xs) - pad, right: Math.max(...xs) + pad,
+      top: Math.min(...ys) - pad, bottom: Math.max(...ys) + pad } };
+  }
   if (style === 'elbow' && x !== endX && y !== endY) {
     const bend = horizontalFirst ? [endX, y] : [x, endY];
     const [bx, by] = bend;
@@ -6480,11 +6542,17 @@ function strokeGeometry(stroke, preview = false) {
 }
 
 function drawStroke(stroke, color = stroke.color, selectedArrow = false, preview = false) {
-  const { path, bristles } = strokeGeometry(stroke, preview);
+  const { path, shaft, bristles } = strokeGeometry(stroke, preview);
   ctx.save();
   ctx.globalAlpha = stroke.kind === 'arrow' ? 1 : penOpacity(stroke.kind, color);
   ctx.fillStyle = color;
   ctx.fill(path);
+  if (shaft) {
+    ctx.strokeStyle = color;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = selectedArrow ? selectedLineWidth(stroke.width) : stroke.width;
+    ctx.stroke(shaft);
+  }
   if (selectedArrow) {
     // Outline the existing path so dots stay in place when selected.
     ctx.strokeStyle = color;
@@ -6611,13 +6679,54 @@ function strokeInSelection(node, region, polygon) {
   });
 }
 
+// Snap in screen pixels. Project onto the painted segment so a new branch
+// can start anywhere along a shaft, including between dots or on a curve.
+function arrowJunction(point) {
+  let best = null, distance = Infinity;
+  function consider(samples, style, edge) {
+    const grip = edgeGrip(samples, point);
+    const elbow = style === 'elbow' && workbenchChoices.arrow === 'elbow';
+    const nearTail = pointDistance(point, samples[0]) * view.scale <= (elbow ? 20 : 10);
+    const tolerance = elbow && grip.segment === 1 ? 22 : 10;
+    if (grip.distance >= distance || (!nearTail && grip.distance > (tolerance / view.scale) ** 2)) return;
+    // Treat the rounded part of an elbow as the end of the trunk.
+    const bend = elbow && grip.segment > 1 && grip.segment < samples.length - 1;
+    const i = nearTail || bend ? 1 : grip.segment;
+    const a = samples[i - 1], b = samples[i], t = nearTail ? 0 : bend ? 1 : grip.fraction;
+    const horizontal = Math.abs(b.x - a.x) > Math.abs(b.y - a.y);
+    distance = grip.distance;
+    best = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t,
+      horizontal: elbow ? horizontal : undefined, trunk: elbow && i === 1 ? edge : null,
+      align: elbow && i === 1 ? samples.at(-1) : null };
+  }
+  for (const item of nodes.values()) {
+    const { node } = item;
+    if (!isFreeArrow(node) || !isVisible(node.id) || item.element.hidden) continue;
+    const scale = inkScale(node), pad = 22 / view.scale;
+    if (Math.abs(point.x - node.x) > item.width / 2 + pad ||
+        Math.abs(point.y - node.y) > item.height / 2 + pad) continue;
+    const ink = node.content.ink;
+    consider(strokeGeometry(ink).samples.map(p => ({ x: node.x + p.x * scale, y: node.y + p.y * scale })), ink.style);
+  }
+  for (const edge of map.edges) {
+    const route = edgeGeometry(edge);
+    if (route) consider(route.samples, edge.appearance?.arrowStyle, edge);
+  }
+  return best;
+}
+
 function startFreeArrow(event, original = null, endpoint = 1) {
   const start = worldPoint(event);
-  const points = original ? arrowEndpoints(original) : [start, start];
+  const junction = original || event.altKey ? null : arrowJunction(start);
+  const origin = junction ?? start;
+  const trunk = junction?.trunk;
+  const fork = trunk && { from: trunk.from, workbench: true, fork: true,
+    edge: { ...newEdge(trunk.from), startPort: trunk.startPort, startOffset: trunk.startOffset } };
+  const points = original ? arrowEndpoints(original) : [origin, origin];
   const ink = original?.content.ink;
   cameraMotion = null;
   strokeBlocksClick = true;
-  liveStroke = { pointer: event.pointerId, project: map, original, endpoint, start,
+  liveStroke = { pointer: event.pointerId, project: map, original, endpoint, start, junction, fork,
     stroke: { kind: 'arrow', style: ink?.style ?? workbenchChoices.arrow,
       horizontalFirst: ink?.horizontalFirst,
       width: ink ? ink.width * inkScale(original) : arrowWidth,
@@ -6645,13 +6754,24 @@ function addStrokePoint(event, last = false) {
       if (dy <= dx) point.y = y;
       else point.x = x;
     }
-    if (stroke.style === 'elbow') {
+    const junction = liveStroke.junction;
+    if (junction?.horizontal != null) {
+      stroke.horizontalFirst = junction.horizontal;
+      const axis = junction.horizontal ? 'x' : 'y';
+      if (junction.align && Math.abs(point[axis] - junction.align[axis]) * view.scale <= alignmentTolerance) {
+        point[axis] = junction.align[axis];
+      }
+    } else if (stroke.style === 'elbow') {
       // When the bend flattens, keep the visible segment and turn at the moving end.
       const [px, py] = points[endpoint];
       if (px === x || py === y) {
         const horizontal = px === x && py === y ? dx > dy : py === y;
         stroke.horizontalFirst = endpoint === 1 ? horizontal : !horizontal;
       }
+    }
+    if (liveStroke.fork) {
+      const { fork } = liveStroke;
+      fork.target = fork.edge.to = branchTarget(point, fork)?.node.id;
     }
     points[endpoint] = [point.x, point.y, .5];
     return;
@@ -6903,10 +7023,14 @@ function endStroke(event, cancel = false) {
     }
     if (stroke.points.length < 2) cancel = true;
   } else if (!cancel) addStrokePoint(event, true);
-  const { project, stroke, pointer, original, moved } = liveStroke;
+  const { project, stroke, pointer, original, moved, junction, fork } = liveStroke;
+  if (fork) routeCache.delete(fork.edge.id);
   if (stroke.kind === 'arrow') {
     const [[x, y], [a, b]] = stroke.points;
-    if (!cancel && !moved && !original && project === map && isFreeArrow(byId(selected))) {
+    if (!cancel && !moved && junction) {
+      // A click still selects or restyles the hit arrow.
+      strokeBlocksClick = false;
+    } else if (!cancel && !moved && !original && project === map && isFreeArrow(byId(selected))) {
       selectNode(null);
     }
     if (!moved || Math.hypot(a - x, b - y) * view.scale < 4) cancel = true;
@@ -6923,6 +7047,19 @@ function endStroke(event, cancel = false) {
     return;
   }
   if (!cancel && project === map) {
+    // A fork from a node connector to another card remains attached to
+    // the same source when either card moves.
+    if (fork?.target) {
+      const edge = connect(fork.from, fork.target, false, fork.edge);
+      if (edge) {
+        clearMultiple();
+        selected = null;
+        activeEdge = edge.id;
+        persist();
+        render();
+        return;
+      }
+    }
     const node = inkNodeFromStroke(stroke);
     if (original) {
       // Convert the preview back to local units and preserve the arrow's identity.
@@ -7826,7 +7963,7 @@ board.addEventListener('pointerdown', event => {
   // Let the browser select characters instead of dragging the card.
   if (workbenchMode === 'color' && boxHit && nodes.get(id).title.contains(event.target)) return;
   if (stylingNode && byId(id)?.content?.code && nodes.get(id).codeContent?.contains(event.target)) return;
-  if ((!mode || mode === 'arrow') && event.button === 0 && !selectionMode && !multiple.size &&
+  if (!mode && event.button === 0 && !selectionMode && !multiple.size &&
       !modified && !event.target.closest(controls)) {
     const node = byId(selected);
     if (isFreeArrow(node) && isVisible(node.id)) {
@@ -7841,13 +7978,12 @@ board.addEventListener('pointerdown', event => {
       }
     }
   }
-  const movingArrow = mode === 'arrow' && isFreeArrow(byId(id));
-  if (mode && mode !== 'shape' && !movingArrow && !selectingStroke && !stylingNode && event.button === 0) {
+  if (mode && mode !== 'shape' && !selectingStroke && !stylingNode && event.button === 0) {
     if (event.target.closest(controls)) return;
     event.preventDefault();
     if (isEmptyDraft(id)) return;
     focusBoard();
-    if (mode === 'arrow' && (!id || (boxHit && id !== selected && !multiple.has(id))) && !event.target.closest('[data-edge]') && !edgeAt(event)) {
+    if (mode === 'arrow' && (!id || isFreeArrow(byId(id)) || (boxHit && id !== selected && !multiple.has(id)))) {
       startFreeArrow(event);
     }
     if (mode === 'text') startTextDrag(event);
@@ -10327,6 +10463,7 @@ function atlasLinkPoints(link) {
   const elbow = link.style === 'elbow' && from.x !== to.x;
   const a = atlasBoundary(from, elbow ? { x: to.x, y: from.y } : to);
   const b = atlasBoundary(to, elbow ? { x: from.x, y: to.y } : from);
+  if (link.style === 'hook') return hookRoute(a, b)?.samples ?? [a, b];
   if (!elbow) return [a, b];
   const x = (from.x + to.x) / 2;
   return [a, { x, y: a.y }, { x, y: b.y }, b];
