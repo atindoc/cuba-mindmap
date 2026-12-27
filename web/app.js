@@ -3615,15 +3615,13 @@ function attachmentRow(anchor, batch, index, gap, bottom) {
     const availableWidth = open
       ? Math.min(anchor.width * 1.1, Math.max(cellWidth * 1.45, stackWidth * 1.3))
       : cellWidth;
-    // Fit the entire code card before applying the user's zoom. Both limits
-    // constrain one scale, so the preview never crops just the bottom.
-    const availableHeight = code ? anchor.height * 2
-      : Math.max(anchor.width * 1.6, anchor.height * 1.2) * (open ? 1.15 : 1);
-    const fitted = photo.node.media?.siteIcon || photo.node.media?.flowIcon
-      ? Math.min(availableWidth, open ? 128 : 64) / Math.max(photo.width, photo.height)
-      : Math.min(availableWidth / photo.width, availableHeight / photo.height, code ? 1 : Infinity);
+    const availableHeight = Math.max(anchor.width * 1.6, anchor.height * 1.2) * (open ? 1.15 : 1);
+    const fitted = photo.node.media?.siteIcon || photo.node.media?.flowIcon ? Math.min(availableWidth, open ? 128 : 64) / Math.max(photo.width, photo.height) :
+      code ? Math.min(1, availableWidth / photo.width) : Math.min(availableWidth / photo.width, availableHeight / photo.height);
     const scale = fitted * collectedScale(photo.node.attachmentScale);
-    const width = photo.width * scale, height = photo.height * scale;
+    const width = photo.width * scale;
+    // Keep collected code short while preserving its text scale and full preview.
+    const height = code ? Math.min(photo.height * scale, anchor.height * 2) : photo.height * scale;
     // Every photo slips behind the card's top edge so even a wide row
     // reads as collected into the node, but only a shallow sliver is
     // hidden so the picture itself stays easy to read. Only the row
