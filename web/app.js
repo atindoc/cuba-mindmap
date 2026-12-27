@@ -471,8 +471,7 @@ const leafParents = new Map();
 function projectState(captureView = false) {
   const draft = (edit?.draft || edit?.freshBox) ? edit.id : null;
   const maps = draft ? workspace.maps.map(item => item.id === map.id ? {
-    ...item, nodes: item.nodes.filter(node => node.id !== draft).map(node =>
-      edit.originalY?.has(node) ? { ...node, y: edit.originalY.get(node) } : node),
+    ...item, nodes: item.nodes.filter(node => node.id !== draft),
     edges: item.edges.filter(edge => edge.from !== draft && edge.to !== draft),
   } : item) : workspace.maps;
   const state = { maps: JSON.stringify(maps),
@@ -4219,7 +4218,7 @@ function childDirection(node, children) {
 
 function layoutNode(node) {
   const { width, height } = nodes.get(node.id) ?? measure(node);
-  return { x: node.x, y: node.y, width, height, caption: captionSpace(node) };
+  return { x: node.x, y: node.y, width, height, caption: captionSpace(node), autoColumnY: node.autoColumnY };
 }
 
 function nodeObstacle(node) {
@@ -4295,7 +4294,10 @@ function childNodeSlot(parent, siblings, size, boxes, side) {
   const column = onSide.filter(node => alignedSiblings(node.x, node.width, latest.x, latest.width, side));
   const earlier = column.at(-2);
   const dy = latest.y - (earlier?.y ?? parent.y);
-  const direction = dy < -Math.max(24, latest.height * .5) ? -1 : 1;
+  // A lone child lifted for a new row still grows downward. A manual move
+  // changes its relative offset, and two siblings always define their own order.
+  const lifted = !earlier && Math.abs(dy - latest.autoColumnY) < .01;
+  const direction = !lifted && dy < -Math.max(24, latest.height * .5) ? -1 : 1;
   const top = Math.min(...column.map(node => node.y - node.height / 2));
   const bottom = Math.max(...column.map(node => node.y + node.height / 2 + (node.caption ?? 0)));
   const y = direction > 0 ? bottom + size.height / 2 + siblingGap : top - size.height / 2 - siblingGap;
@@ -4357,13 +4359,10 @@ function liftSiblingColumn(parent, siblings, last, size) {
     const box = nodeObstacle(node);
     if (box && (overlaps(box, slot, -step) || fixed.some(other => overlaps(box, other, -lift)))) return null;
   }
-  // Center provisionally until the new row is accepted.
-  const originalY = new Map();
-  for (const node of moving) {
-    originalY.set(node, node.y);
-    node.y -= lift;
-  }
-  return { x, y, originalY };
+  // The lift is part of the layout even if the new row is later discarded.
+  for (const node of moving) node.y -= lift;
+  if (column.length === 1) last.autoColumnY = last.y - parent.y;
+  return { x, y };
 }
 
 function addRelative(child, placedSide = null) {
@@ -4396,7 +4395,7 @@ function addRelative(child, placedSide = null) {
   if (lifted) {
     const start = nearestBranchStart(parent.id, Math.sign(lifted.x - parent.x), lifted);
     createNode(lifted.x, lifted.y, { parent, returnId: previous.id, frameSize, placedSide, start });
-    edit.originalY = lifted.originalY;
+    edit.shiftedColumn = true;
     return;
   }
   const boxes = nodeObstacles();
@@ -5615,10 +5614,7 @@ function finishEdit(cancel = false, removeEmpty = false, pointer = false) {
     // A pointer that lands elsewhere is about to pick its own target; restoring
     // the parent here would flash it as selected and pan the camera first.
     if (wasSelected && !pointer) selected = returnTo?.id ?? null;
-    if (session.originalY) {
-      for (const [node, y] of session.originalY) node.y = y;
-    }
-    if (!draft) persist();
+    if (!draft || session.shiftedColumn) persist();
     render();
     if (draft) {
       if (!cameraMotion?.zooming) cameraMotion = null;
