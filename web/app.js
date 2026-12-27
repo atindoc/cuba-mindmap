@@ -2027,7 +2027,7 @@ const savedNodeFonts = {
 const workbench = $('workbench'), workbenchToggle = $('workbench-toggle');
 const workbenchTools = $('workbench-tools'), workbenchPanel = $('workbench-panel');
 const workbenchColors = mode => [
-  ['墨黑', '#242527'], ['朱红', '#f02f38'], mode === 'color' ? ['深金黄', '#805f00'] : ['金黄', '#f7c928'],
+  ['墨黑', '#242527'], ['朱红', '#f02f38'], mode === 'color' ? ['金黄', '#e5a50a'] : ['金黄', '#f7c928'],
   ['叶绿', '#2ccd73'], ['湖蓝', '#1ebdca'], ['群青', '#3484e0'], ['葡萄紫', '#b358ca'],
 ];
 const neoPenSwatches = [
