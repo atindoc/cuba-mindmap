@@ -3028,10 +3028,7 @@ function drawElbowTrunks() {
               at(leg.end, radius), at(leg.end, reach)];
             branches.set(leg.owner, { trunk, leg, radius, samples });
           }
-          ctx.fillStyle = paint.color;
-          const low = Math.min(sign * start, sign * last), length = last - start;
-          if (axis === 'x') ctx.fillRect(low, cross - paint.width / 2, length, paint.width);
-          else ctx.fillRect(cross - paint.width / 2, low, paint.width, length);
+          fillElbowFork(trunk, last, branches);
         }
         k = next;
       }
@@ -3040,24 +3037,62 @@ function drawElbowTrunks() {
   return branches;
 }
 
+// Fill the stem and matching arms together. Separate fills compound
+// antialiasing at the tangent, leaving a dark patch on the straight edge.
+function fillElbowFork(trunk, last, branches) {
+  const { axis, sign, cross, start, paint, members } = trunk;
+  const colors = new Map([[paint.color, []]]);
+  for (const leg of members) {
+    const free = isFreeArrow(leg.owner);
+    const arm = branches.get(leg.owner);
+    const color = leg.paint.color;
+    let width = leg.paint.width;
+    if (free && (leg.owner.id === selected || multiple.has(leg.owner.id))) {
+      width = selectedLineWidth(leg.owner.content.ink.width) * leg.scale;
+    } else if (!free && leg.owner.id === activeEdge) {
+      if (macintoshEdgeSelected(leg.owner)) width = selectedLineWidth(width);
+      else {
+        ctx.beginPath();
+        traceElbowArm(arm, width + 4, false);
+        ctx.fillStyle = '#b69ac650';
+        ctx.fill();
+      }
+    }
+    if (!colors.has(color)) colors.set(color, []);
+    colors.get(color).push({ arm, width, free });
+  }
+  for (const [color, arms] of colors) {
+    ctx.beginPath();
+    if (color === paint.color) {
+      const low = Math.min(sign * start, sign * last), length = last - start;
+      if (axis === 'x') ctx.rect(low, cross - paint.width / 2, length, paint.width);
+      else ctx.rect(cross - paint.width / 2, low, paint.width, length);
+    }
+    for (const { arm, width, free } of arms) traceElbowArm(arm, width, free);
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+}
+
 // Both sides of the curve leave the same trunk tangentially. Selection
 // widens only the outgoing arm, without a square cap on the shared stem.
-function drawElbowArm({ trunk, leg, radius }, paint, free) {
+function traceElbowArm({ trunk, leg, radius }, width, free) {
   const { axis, sign, cross } = trunk;
   const side = Math.sign(leg.target - cross) || 1;
   const reach = Math.abs(leg.target - cross);
-  const stem = trunk.paint.width / 2, half = paint.width / 2;
+  // Keep the same winding as ctx.rect even when the transform mirrors an
+  // arm. Opposite windings would punch holes in the overlap.
+  const winding = axis === 'y' ? -side * sign : side * sign;
+  const stem = winding * trunk.paint.width / 2, half = winding * width / 2;
   const head = free ? Math.min(reach, Math.max(8 * leg.scale, 3 * leg.paint.width)) : 0;
   ctx.save();
   if (axis === 'y') ctx.transform(side, 0, 0, sign, cross, sign * leg.end);
   else ctx.transform(0, side, sign, 0, sign * leg.end, cross);
-  ctx.fillStyle = paint.color;
-  ctx.beginPath();
   ctx.moveTo(-stem, -radius);
   ctx.quadraticCurveTo(-stem, half, radius, half);
   ctx.lineTo(reach - head, half);
   if (free) {
-    const wing = head * .45 + half - leg.paint.width / 2;
+    const wing = winding * (head * .45 + (width - leg.paint.width) / 2);
     ctx.lineTo(reach - head, wing);
     ctx.lineTo(reach, 0);
     ctx.lineTo(reach - head, -wing);
@@ -3066,7 +3101,6 @@ function drawElbowArm({ trunk, leg, radius }, paint, free) {
   ctx.lineTo(radius, -half);
   ctx.quadraticCurveTo(stem, -half, stem, -radius);
   ctx.closePath();
-  ctx.fill();
   ctx.restore();
 }
 
@@ -3108,13 +3142,7 @@ function draw() {
     const geometry = edgeGeometry(edge);
     if (geometry) {
       const paint = linePaint(edge);
-      const branch = elbowBranches.get(edge);
-      if (branch) {
-        if (edge.id === activeEdge && !macintoshEdgeSelected(edge)) {
-          drawElbowArm(branch, { color: '#b69ac650', width: paint.width + 4 }, false);
-        }
-        drawElbowArm(branch, paint, false);
-      } else drawEdge(edge, geometry, paint);
+      if (!elbowBranches.has(edge)) drawEdge(edge, geometry, paint);
       drawArrow(edge, geometry, paint);
     }
   }
@@ -6691,13 +6719,7 @@ function drawInkNode(item) {
   const scale = inkScale(node);
   const active = node.id === selected || multiple.has(node.id);
   const arrow = isFreeArrow(node);
-  const branch = elbowBranches.get(node);
-  if (branch) {
-    const { paint } = branch.leg;
-    const width = active ? selectedLineWidth(node.content.ink.width) * scale : paint.width;
-    drawElbowArm(branch, { color: paint.color, width }, true);
-    return;
-  }
+  if (elbowBranches.has(node)) return;
   ctx.save();
   ctx.translate(node.x, node.y);
   ctx.scale(scale, scale);
