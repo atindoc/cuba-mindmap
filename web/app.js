@@ -2961,17 +2961,17 @@ function drawAlignmentGuide(x1, y1, x2, y2, theme) {
 }
 
 // Use the same world coordinates for dragging lone elbows and grouping forks.
-function elbowLeg(owner) {
+function elbowLeg(owner, allowFlat = false) {
   const ink = owner?.content?.ink;
   if (ink ? ink.style !== 'elbow' : owner?.appearance?.arrowStyle !== 'elbow') return;
   const samples = ink ? strokeGeometry(ink).samples : edgeGeometry(owner)?.samples;
-  if (!samples || samples.length < 3) return;
+  if (!samples || (samples.length < 3 && !(allowFlat && ink))) return;
   const scale = ink ? inkScale(owner) : 1;
   const x = ink ? owner.x : 0, y = ink ? owner.y : 0;
   const a = samples[0], tip = samples.at(-1);
   const axis = samples.at(-2).y === tip.y ? 'y' : 'x';
-  const sign = Math.sign(tip[axis] - a[axis]);
-  if (!sign) return;
+  // A free elbow released exactly level with its start can still be dragged across it.
+  const sign = Math.sign(tip[axis] - a[axis]) || 1;
   const cross = axis === 'x' ? y + a.y * scale : x + a.x * scale;
   const offset = axis === 'x' ? x : y;
   const start = sign * (offset + a[axis] * scale), end = sign * (offset + tip[axis] * scale);
@@ -8071,7 +8071,7 @@ function forkGrip(point, id, mode) {
   const owner = isFreeArrow(node) ? node : activeEdge && edgeById(activeEdge);
   if (!owner || (mode && isFreeArrow(node) && id !== selected)) return;
   const branch = elbowBranches.get(owner);
-  const leg = branch?.leg ?? elbowLeg(owner);
+  const leg = branch?.leg ?? elbowLeg(owner, true);
   if (!leg) return;
   const trunk = branch?.trunk ?? { ...leg, members: [leg] };
   const { axis, sign, cross, members } = trunk;
@@ -8112,10 +8112,8 @@ function slideFork(state, dx, dy) {
       const i = axis === 'x' ? 0 : 1;
       points[0][i] = (trunk.sign * trunk.start - (i ? y : x)) / scale;
       points[0][1 - i] = (cross - (i ? x : y)) / scale;
-      if (!onStem && node === owner) {
-        const end = ink.points[1][i] + delta / scale;
-        points[1][i] = points[0][i] + trunk.sign * Math.max(1, (end - points[0][i]) * trunk.sign);
-      }
+      // Keep the bend axis, but let the arm pass through the origin and reverse.
+      if (!onStem && node === owner) points[1][i] += delta / scale;
       const centered = inkNodeFromStroke({ ...ink, points });
       node.x = x + centered.x * scale;
       node.y = y + centered.y * scale;
