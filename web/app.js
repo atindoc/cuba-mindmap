@@ -3555,6 +3555,10 @@ function collectedScale(value) {
   return Number.isFinite(value) ? Math.max(minCollectedScale, value) : 1;
 }
 
+function codePreviewFraction(fraction) {
+  return Number.isFinite(fraction) ? clamp(fraction, .2, 1) : 1;
+}
+
 function attachmentOwnerId(node) {
   return node?.media?.kind === 'image' ? node.media.ownerId : node?.content?.code?.ownerId;
 }
@@ -3621,7 +3625,8 @@ function attachmentRow(anchor, batch, index, gap, bottom) {
     const scale = fitted * collectedScale(photo.node.attachmentScale);
     const width = photo.width * scale;
     // Keep collected code short while preserving its text scale and full preview.
-    const height = code ? Math.min(photo.height * scale, anchor.height * 2) : photo.height * scale;
+    const height = code ? Math.min(photo.height * scale, anchor.height * 2) * codePreviewFraction(photo.node.attachmentHeightRatio)
+      : photo.height * scale;
     // Every photo slips behind the card's top edge so even a wide row
     // reads as collected into the node, but only a shallow sliver is
     // hidden so the picture itself stays easy to read. Only the row
@@ -7593,7 +7598,11 @@ function attachmentResizeHit(event) {
   if (!target && event.target.closest(controls) && !resizeFrame.contains(event.target)) return null;
   const collected = Boolean(item.photoBounds);
   const bounds = item.element.getBoundingClientRect();
-  const side = attachmentBorderSide(bounds, event, collected);
+  let side = attachmentBorderSide(bounds, event, collected);
+  // Keep side and corner grips for zoom. The center of the selected code
+  // preview also adjusts its height, leaving the rest available for moving it.
+  if (!side && collected && item.node.content?.code && target === item.element &&
+      Math.abs(event.clientX - (bounds.left + bounds.right) / 2) <= Math.min(24, bounds.width / 6)) side = 'n';
   return side ? { item, side } : null;
 }
 
@@ -7673,6 +7682,11 @@ function resizeNodeGeometry(state, dx, dy) {
   const node = item.node;
   if (state.attachment) {
     const { bounds, previousScale } = state.attachment;
+    if (state.attachment.fullHeight) {
+      const ratio = (bounds.bottom - bounds.top - dy) / state.attachment.fullHeight;
+      node.attachmentHeightRatio = codePreviewFraction(ratio);
+      return;
+    }
     const run = horizontal * (bounds.right - bounds.left) / 2;
     const rise = vertical * (bounds.bottom - bounds.top);
     const change = (run * dx + rise * dy) / (run * run + rise * rise);
@@ -7855,8 +7869,16 @@ board.addEventListener('pointerdown', event => {
         previous: node.media ? { width: node.media.width, height: node.media.height, captionWidth: node.media.captionWidth } : node.frameSize } };
     if (!handle && node.appearance?.shape === 'sector') drag.resize.sectorEdge = true;
     if (isTextBox(node)) drag.resize.textStyle = node.content.textBox;
-    if (item.photoBounds) drag.resize.attachment = { bounds: item.photoBounds, previousScale: node.attachmentScale };
-    board.setPointerCapture(event.pointerId);
+    if (item.photoBounds) {
+      const bounds = item.photoBounds;
+      const attachment = drag.resize.attachment = { bounds, previousScale: node.attachmentScale };
+      if (node.content?.code && side === 'n') {
+        attachment.previousRatio = node.attachmentHeightRatio;
+        attachment.fullHeight = (bounds.bottom - bounds.top) / codePreviewFraction(node.attachmentHeightRatio);
+      }
+    }
+    // Leave a plain center click available to toggle the full code preview.
+    if (!drag.resize.attachment?.fullHeight) board.setPointerCapture(event.pointerId);
     focusBoard();
     drawResizeFrame();
     return;
@@ -8043,6 +8065,10 @@ function moveDrag(event) {
     return;
   }
   if (drag.resize) {
+    if (!drag.moved && drag.resize.attachment?.fullHeight) {
+      if (Math.abs(dy) < 3) return;
+      board.setPointerCapture(event.pointerId);
+    }
     if (!drag.moved && Math.hypot(dx, dy) < 2) return;
     drag.moved = true;
     resizeFromBorder(drag.resize, dx / drag.scale, dy / drag.scale);
@@ -8230,8 +8256,12 @@ function endDrag(event, cancel = false) {
     drag = null;
     resizeHover = null;
     if (board.hasPointerCapture(event.pointerId)) board.releasePointerCapture(event.pointerId);
+    if (!moved && attachment?.fullHeight) return;
     if (cancel && moved) {
-      if (attachment) {
+      if (attachment?.fullHeight) {
+        if (attachment.previousRatio === undefined) delete node.attachmentHeightRatio;
+        else node.attachmentHeightRatio = attachment.previousRatio;
+      } else if (attachment) {
         if (attachment.previousScale === undefined) delete node.attachmentScale;
         else node.attachmentScale = attachment.previousScale;
       } else {

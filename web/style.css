@@ -1043,7 +1043,7 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
   --code-leading: 1.55;
 }
 .map-node.code-card {
-  display: block; padding: var(--code-padding);
+  display: block; padding: var(--card-inset, var(--code-padding));
   border: var(--code-border-width) solid var(--code-border);
   border-radius: var(--code-radius); background: var(--code-bg); color: var(--code-ink);
   box-shadow: var(--code-shadow); text-align: left; white-space: pre-wrap;
@@ -1058,6 +1058,9 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
 .map-node.code-card > .code-content {
   width: 100%; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4;
 }
+/* Keep the inset inside the clipped content so it cannot impose a minimum height. */
+.map-node.code-card.collected-photo { padding: 0; }
+.map-node.code-card.collected-photo > .code-content { padding: var(--card-inset, var(--code-padding)); }
 /* Paint the outline on press, before the click starts the preview animation. */
 .map-node.code-card:is(.collected-photo:active, .code-previewed, .attachment-selected) {
   border-color: #000;
@@ -1066,7 +1069,7 @@ body[data-theme="steampunk"] .menu-items { border-style: double; border-width: 3
 }
 
 .map-node.code-card.compact-code {
-  padding: 8px 10px;
+  --card-inset: 8px 10px;
   font-size: calc((var(--code-size) + 1px) * var(--content-scale, 1));
 }
 /* Explicit code colors override the theme ink and muted comments. */
@@ -1156,7 +1159,7 @@ body[data-theme="brutalist"] :is(.map-node.code-card, #code-preview) {
   --code-leading: 1.65;
 }
 /* Preserve the text inset after thinning the frame on single-line cards too. */
-body[data-theme="brutalist"] .map-node.code-card.compact-code { padding: 10px 12px; }
+body[data-theme="brutalist"] .map-node.code-card.compact-code { --card-inset: 10px 12px; }
 /* Code sits between the desktop and the white node faces in brightness. */
 body[data-theme="macintosh"] :is(.map-node.code-card, #code-preview) {
   --code-bg: #ededed;
