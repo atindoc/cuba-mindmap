@@ -3550,8 +3550,9 @@ function canHoldAttachments(node) {
   return node && !node.media && !node.content?.web && !node.content?.code && !isTextBox(node) && !isInkNode(node);
 }
 
+const minCollectedScale = .2;
 function collectedScale(value) {
-  return Number.isFinite(value) ? clamp(value, .4, 2.3) : 1;
+  return Number.isFinite(value) ? Math.max(minCollectedScale, value) : 1;
 }
 
 function attachmentOwnerId(node) {
@@ -3614,13 +3615,15 @@ function attachmentRow(anchor, batch, index, gap, bottom) {
     const availableWidth = open
       ? Math.min(anchor.width * 1.1, Math.max(cellWidth * 1.45, stackWidth * 1.3))
       : cellWidth;
-    const availableHeight = Math.max(anchor.width * 1.6, anchor.height * 1.2) * (open ? 1.15 : 1);
-    const fitted = photo.node.media?.siteIcon || photo.node.media?.flowIcon ? Math.min(availableWidth, open ? 128 : 64) / Math.max(photo.width, photo.height) :
-      code ? Math.min(1, availableWidth / photo.width) : Math.min(availableWidth / photo.width, availableHeight / photo.height);
+    // Fit the entire code card before applying the user's zoom. Both limits
+    // constrain one scale, so the preview never crops just the bottom.
+    const availableHeight = code ? anchor.height * 2
+      : Math.max(anchor.width * 1.6, anchor.height * 1.2) * (open ? 1.15 : 1);
+    const fitted = photo.node.media?.siteIcon || photo.node.media?.flowIcon
+      ? Math.min(availableWidth, open ? 128 : 64) / Math.max(photo.width, photo.height)
+      : Math.min(availableWidth / photo.width, availableHeight / photo.height, code ? 1 : Infinity);
     const scale = fitted * collectedScale(photo.node.attachmentScale);
-    const width = photo.width * scale;
-    // Keep collected code short while preserving its text scale and full preview.
-    const height = code ? Math.min(photo.height * scale, anchor.height * 2) : photo.height * scale;
+    const width = photo.width * scale, height = photo.height * scale;
     // Every photo slips behind the card's top edge so even a wide row
     // reads as collected into the node, but only a shallow sliver is
     // hidden so the picture itself stays easy to read. Only the row
@@ -7579,7 +7582,7 @@ function attachmentBorderSide(bounds, event, collected) {
   const vertical = y <= midY ? (Math.abs(y - top) <= gap ? 'n' : '') : (Math.abs(y - bottom) <= gap ? 's' : '');
   const horizontal = x < midX ? (Math.abs(x - left) <= gap ? 'w' : '') : (Math.abs(x - right) <= gap ? 'e' : '');
   if (!collected) return vertical + horizontal;
-  return (vertical === 'n' && x >= midX ? 'n' : '') + (horizontal === 'e' && y <= midY ? 'e' : '');
+  return (vertical === 'n' ? 'n' : '') + horizontal;
 }
 
 function attachmentResizeHit(event) {
@@ -15518,7 +15521,7 @@ function mcpEdit(actions, session, composing = null) {
     }
     if (code) node.content = { ...node.content, code: attachment };
     else node.media = attachment;
-    if (a.scale !== undefined) node.attachmentScale = mcpRange(a.scale, .4, 2.3);
+    if (a.scale !== undefined) node.attachmentScale = mcpRange(a.scale, minCollectedScale, 2.3);
   }
   const pendingStyle = new Map();
   function applyContext() {
@@ -15862,7 +15865,7 @@ function mcpGuide(api) {
       art: 'Choose purposeful art. Use search imageId, or independently search or generate original artwork using available tools and register_image. For icons pass a simple 24-unit SVG stroke path. Attach imageId to root, branch or topic. To paste an existing image use edit_canvas op image with imageId=canvas image node id and optional owner. No system clipboard reading.',
     } : { upgrade: 'Upgrade cuba-mcp.mjs for style-aware composition and images.' }),
     organization: 'Preserve original text, images and links unless asked. Group chapters by branch. Set folded, comment, exclamation, shape and #RRGGBB color on topics. Layout preserves ink, reserves room for collected items, and moves free boxes. Draw annotations after layout.',
-    collect: 'For existing image or code id use collect with owner=topic or note id and optional scale 0.4–2.3. Collect again to move. No duplicates. Up to four thumbnails per row above owner. Original edges remain but may hide while collected. release with id and optional x,y restores standalone card. Use view_canvas preview or dismiss. Image pixels are unavailable; do not guess from generic filenames.',
+    collect: 'For existing image or code id use collect with owner=topic or note id and optional scale 0.2–2.3. Collect again to move. No duplicates. Up to four thumbnails per row above owner. Original edges remain but may hide while collected. release with id and optional x,y restores standalone card. Use view_canvas preview or dismiss. Image pixels are unavailable; do not guess from generic filenames.',
     code: 'code with text, language, optional title, owner creates a code snippet. update with text replaces code verbatim. Read full code or note with read_canvas detailId and offset before changing. Never run snippets.',
     textbox: 'textbox with text and x,y creates free text for headings, callouts or captions. update uses text. width 80–2400, size 12–72, bold, italic, align left/center/right, color for ink, fill, fillColor, stroke for outline and border none/solid/dashed. Replacing text removes inline formatting.',
     drawing: 'draw uses 2–500 absolute [x,y] points and color #RRGGBB. pen options below give width ranges. Choose marker for highlights, nib for straight segments. pen=arrow needs two points and width 2–16. Use link instead for arrows that track cards.',
