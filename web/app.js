@@ -2960,35 +2960,42 @@ function drawAlignmentGuide(x1, y1, x2, y2, theme) {
   ctx.restore();
 }
 
+// Use the same world coordinates for dragging lone elbows and grouping forks.
+function elbowLeg(owner) {
+  const ink = owner?.content?.ink;
+  if (ink ? ink.style !== 'elbow' : owner?.appearance?.arrowStyle !== 'elbow') return;
+  const samples = ink ? strokeGeometry(ink).samples : edgeGeometry(owner)?.samples;
+  if (!samples || samples.length < 3) return;
+  const scale = ink ? inkScale(owner) : 1;
+  const x = ink ? owner.x : 0, y = ink ? owner.y : 0;
+  const a = samples[0], tip = samples.at(-1);
+  const axis = samples.at(-2).y === tip.y ? 'y' : 'x';
+  const sign = Math.sign(tip[axis] - a[axis]);
+  if (!sign) return;
+  const cross = axis === 'x' ? y + a.y * scale : x + a.x * scale;
+  const offset = axis === 'x' ? x : y;
+  const start = sign * (offset + a[axis] * scale), end = sign * (offset + tip[axis] * scale);
+  const target = axis === 'x' ? y + tip.y * scale : x + tip.x * scale;
+  const paint = ink ? { width: ink.width * scale, color: cssInk(owner.appearance?.color) || ink.color }
+    : baseLinePaint(owner);
+  return { owner, axis, sign, cross, start, end, target, paint, scale };
+}
+
 // Group by the painted shaft, including old forks whose centers differ by
 // a stroke width. Measure through the bend so branches can join at a turn.
 let elbowBranches = new Map();
 function drawElbowTrunks() {
   const lanes = new Map(), branches = new Map();
-  function add(owner, samples, paint, scale = 1, x = 0, y = 0) {
-    if (!samples || samples.length < 3) return;
-    const a = samples[0], tip = samples.at(-1);
-    const axis = samples.at(-2).y === tip.y ? 'y' : 'x';
-    const sign = Math.sign(tip[axis] - a[axis]);
-    if (!sign) return;
-    const cross = axis === 'x' ? y + a.y * scale : x + a.x * scale;
-    const offset = axis === 'x' ? x : y;
-    const start = sign * (offset + a[axis] * scale), end = sign * (offset + tip[axis] * scale);
-    const target = axis === 'x' ? y + tip.y * scale : x + tip.x * scale;
-    const key = axis + sign;
+  function add(owner) {
+    const leg = elbowLeg(owner);
+    if (!leg) return;
+    const key = leg.axis + leg.sign;
     if (!lanes.has(key)) lanes.set(key, []);
-    lanes.get(key).push({ owner, axis, sign, cross, start, end, target, paint, scale });
+    lanes.get(key).push(leg);
   }
-  for (const edge of map.edges) {
-    if (edge.appearance?.arrowStyle !== 'elbow') continue;
-    const route = edgeGeometry(edge);
-    if (route) add(edge, route.samples, baseLinePaint(edge));
-  }
+  for (const edge of map.edges) add(edge);
   for (const { node } of nodes.values()) {
-    if (node.content?.ink?.style !== 'elbow' || !isVisible(node.id) || liveStroke?.original === node) continue;
-    const ink = node.content.ink, scale = inkScale(node);
-    add(node, strokeGeometry(ink).samples, { width: ink.width * scale,
-      color: cssInk(node.appearance?.color) || ink.color }, scale, node.x, node.y);
+    if (isFreeArrow(node) && isVisible(node.id) && liveStroke?.original !== node) add(node);
   }
   for (const lane of lanes.values()) {
     lane.sort((a, b) => a.cross - b.cross);
@@ -8040,9 +8047,11 @@ function resizeNodeGeometry(state, dx, dy) {
 function forkGrip(point, id, mode) {
   const node = byId(id);
   const owner = isFreeArrow(node) ? node : activeEdge && edgeById(activeEdge);
+  if (!owner || (mode && isFreeArrow(node) && id !== selected)) return;
   const branch = elbowBranches.get(owner);
-  if (!branch || (mode && isFreeArrow(node) && id !== selected)) return;
-  const { trunk, leg } = branch;
+  const leg = branch?.leg ?? elbowLeg(owner);
+  if (!leg) return;
+  const trunk = branch?.trunk ?? { ...leg, members: [leg] };
   const { axis, sign, cross, members } = trunk;
   const across = axis === 'x' ? 'y' : 'x';
   const gap = 8 / view.scale;
@@ -8050,7 +8059,9 @@ function forkGrip(point, id, mode) {
   const onArm = Math.abs(along - leg.end) <= gap + leg.paint.width / 2 &&
     (side - cross) * Math.sign(leg.target - cross) > gap &&
     Math.abs(side - cross) < Math.abs(leg.target - cross) - gap;
-  const onStem = !mode && Math.abs(side - cross) <= gap && along >= trunk.start - gap && along <= leg.end;
+  // Keep the start handle available for direct endpoint editing.
+  const onStem = !mode && Math.abs(side - cross) <= gap &&
+    along >= trunk.start + (branch ? -gap : 9 / view.scale) && along <= leg.end;
   if (!onArm && !onStem) return;
   if (!isFreeArrow(owner)) {
     if (!onArm) return;
